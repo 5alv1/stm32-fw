@@ -1,0 +1,107 @@
+/* dma.c - waiting, events and interrupts; the registers are in dma_v*.c. */
+#include "dma_ll.h"
+
+/* Controller 1 or 2, channels or streams 0..8. */
+#define SLOTS    18u
+#define SLOT(r)  ((DMA_ROUTE_CTRL(r) - 1u) * 9u + DMA_ROUTE_CH(r))
+
+static volatile uint32_t seen[SLOTS];
+static volatile dma_fn handlers[SLOTS];
+
+static size_t item_size(uint32_t flags)
+{
+    return (flags & DMA_32BIT) ? 4u : (flags & DMA_16BIT) ? 2u : 1u;
+}
+
+enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem, size_t count,
+                         uint32_t flags)
+{
+    if (count == 0u || count > 0xFFFFu / item_size(flags)) {
+        return FW_ERR_RANGE;
+    }
+    dma_ll_stop(route);
+    seen[SLOT(route)] = 0;
+    __DMB(); /* what the CPU wrote to the buffer is in memory */
+    return dma_ll_start(route, periph, mem, count, flags, handlers[SLOT(route)] != NULL);
+}
+
+uint32_t dma_events(uint32_t route)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    seen[SLOT(route)] |= dma_ll_take_events(route);
+    uint32_t events = seen[SLOT(route)];
+    __set_PRIMASK(primask);
+    return events;
+}
+
+size_t dma_remaining(uint32_t route)
+{
+    return dma_ll_remaining(route);
+}
+
+enum fw_status dma_wait(uint32_t route)
+{
+    uint32_t start = millis();
+    size_t left = dma_ll_remaining(route);
+    for (;;) {
+        uint32_t events = dma_events(route);
+        if (events & DMA_EV_ERROR) {
+            dma_ll_stop(route);
+            return FW_ERR_BUS;
+        }
+        if (events & DMA_EV_DONE) {
+            __DMB(); /* before the CPU reads what arrived */
+            return FW_OK;
+        }
+        size_t now = dma_ll_remaining(route);
+        if (now != left) {
+            left = now;
+            start = millis();
+        } else if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+            dma_ll_stop(route);
+            return FW_ERR_TIMEOUT;
+        }
+    }
+}
+
+void dma_stop(uint32_t route)
+{
+    dma_ll_stop(route);
+}
+
+void dma_on_event(uint32_t route, uint32_t priority, dma_fn handler)
+{
+    handlers[SLOT(route)] = handler;
+    if (handler) {
+        NVIC_SetPriority(dma_ll_irqn(route), priority);
+        NVIC_EnableIRQ(dma_ll_irqn(route));
+    }
+}
+
+/* One interrupt may serve several channels: only those with a handler are
+ * looked at, so polled ones keep their flags. */
+static void dispatch(unsigned ctrl, unsigned first, unsigned last)
+{
+    for (unsigned ch = first; ch <= last; ch++) {
+        uint32_t route = DMA_ROUTE(ctrl, ch, 0u);
+        dma_fn fn = handlers[SLOT(route)];
+        if (!fn) {
+            continue;
+        }
+        uint32_t events = dma_ll_take_events(route);
+        if (events) {
+            seen[SLOT(route)] |= events;
+            fn(events);
+        }
+    }
+}
+
+/* Weak, so an application's own handler replaces it; see tim.c. */
+#define DMA_HANDLER(name, ctrl, first, last)   \
+    void name(void);                           \
+    __attribute__((weak)) void name(void)      \
+    {                                          \
+        dispatch(ctrl, first, last);           \
+    }
+DMA_VECTORS(DMA_HANDLER)

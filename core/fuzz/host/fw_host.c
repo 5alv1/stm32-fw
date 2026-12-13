@@ -6,6 +6,7 @@
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "dma.h"
 #include "flash.h"
 #include "fuzz.h"
 #include "gpio_irq.h"
@@ -439,4 +440,116 @@ void flash_read(uint32_t addr, void *data, size_t len)
     if (len) {
         memcpy(data, storage + (addr - FLASH_STORAGE_ADDR), len);
     }
+}
+
+/* ---- DMA: a transfer is over as soon as it starts ----------------------- */
+static uint32_t dma_seen[2][9];
+static dma_fn dma_handlers[2][9];
+
+#define DMA_AT(table, r) table[DMA_ROUTE_CTRL(r) - 1u][DMA_ROUTE_CH(r)]
+
+enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem, size_t count,
+                         uint32_t flags)
+{
+    (void)periph;
+    size_t width = (flags & DMA_32BIT) ? 4u : (flags & DMA_16BIT) ? 2u : 1u;
+    size_t len = (flags & DMA_MEM_INC) ? count * width : width;
+    if (count == 0u || count > 0xFFFFu / width) {
+        return FW_ERR_RANGE;
+    }
+    DMA_AT(dma_seen, route) = DMA_EV_HALF | DMA_EV_DONE;
+    if (flags & DMA_TO_PERIPH) {
+        touch(mem, len);
+    } else {
+        /* What the stream cannot fill stays as it was, and never completes. */
+        if (fuzz_take((void *)mem, len) != len) {
+            DMA_AT(dma_seen, route) = 0;
+        }
+    }
+    return FW_OK;
+}
+
+uint32_t dma_events(uint32_t route)
+{
+    return DMA_AT(dma_seen, route);
+}
+
+size_t dma_remaining(uint32_t route)
+{
+    (void)route;
+    return 0;
+}
+
+enum fw_status dma_wait(uint32_t route)
+{
+    return (DMA_AT(dma_seen, route) & DMA_EV_DONE) ? FW_OK : FW_ERR_TIMEOUT;
+}
+
+void dma_stop(uint32_t route)
+{
+    (void)route;
+}
+
+void dma_on_event(uint32_t route, uint32_t priority, dma_fn handler)
+{
+    (void)priority;
+    DMA_AT(dma_handlers, route) = handler;
+}
+
+void fuzz_irq_dma(uint32_t route)
+{
+    if (DMA_AT(dma_handlers, route) && DMA_AT(dma_seen, route)) {
+        DMA_AT(dma_handlers, route)(DMA_AT(dma_seen, route));
+    }
+}
+
+enum fw_status uart_dma_tx(USART_TypeDef *u, uint32_t route, const void *data, size_t len)
+{
+    (void)u;
+    return dma_start(route, NULL, data, len, DMA_TO_PERIPH | DMA_MEM_INC);
+}
+
+enum fw_status uart_dma_rx(USART_TypeDef *u, uint32_t route, void *buf, size_t len, uint32_t flags)
+{
+    (void)u;
+    return dma_start(route, NULL, buf, len, DMA_FROM_PERIPH | DMA_MEM_INC | flags);
+}
+
+void uart_dma_stop(USART_TypeDef *u, uint32_t tx_route, uint32_t rx_route)
+{
+    (void)u, (void)tx_route, (void)rx_route;
+}
+
+enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
+                             void *rx, size_t len)
+{
+    if (len == 0u || len > 0xFFFFu) {
+        return FW_ERR_RANGE;
+    }
+    DMA_AT(dma_seen, tx_route) = DMA_AT(dma_seen, rx_route) = DMA_EV_HALF | DMA_EV_DONE;
+    return spi_transfer(s, tx, rx, len);
+}
+
+enum fw_status spi_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
+{
+    (void)s, (void)tx_route;
+    return dma_wait(rx_route);
+}
+
+enum fw_status adc_dma_start(ADC_TypeDef *a, uint32_t route, unsigned channel, uint16_t *buf,
+                             size_t count)
+{
+    (void)a, (void)channel;
+    enum fw_status st = dma_start(route, NULL, buf, count,
+                                  DMA_FROM_PERIPH | DMA_MEM_INC | DMA_16BIT);
+    for (size_t i = 0; st == FW_OK && i < count; i++) {
+        buf[i] &= 0x0FFFu; /* 12 bits */
+    }
+    return st;
+}
+
+enum fw_status adc_dma_stop(ADC_TypeDef *a, uint32_t route)
+{
+    (void)a, (void)route;
+    return FW_OK;
 }

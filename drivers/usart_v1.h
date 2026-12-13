@@ -19,6 +19,16 @@ static inline bool usart_ll_tx_ready(USART_TypeDef *u) { return u->SR & USART_SR
 static inline bool usart_ll_tx_done(USART_TypeDef *u) { return u->SR & USART_SR_TC; }
 static inline void usart_ll_tx(USART_TypeDef *u, uint8_t b) { u->DR = b; }
 
+static inline volatile void *usart_ll_tx_reg(USART_TypeDef *u) { return (volatile void *)(uintptr_t)&u->DR; }
+static inline volatile void *usart_ll_rx_reg(USART_TypeDef *u) { return (volatile void *)(uintptr_t)&u->DR; }
+
+/* Forget a stale byte and overrun before DMA reception starts. */
+static inline void usart_ll_rx_clear(USART_TypeDef *u)
+{
+    (void)u->SR;
+    (void)u->DR;
+}
+
 /* A byte was lost in the hardware. Ask before usart_ll_rx_irq(), which clears it. */
 static inline bool usart_ll_rx_overrun(USART_TypeDef *u) { return u->SR & USART_SR_ORE; }
 

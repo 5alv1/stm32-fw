@@ -185,6 +185,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 |---|---|---|
 | `gpio.h` | `gpio_config`, `pin_write/read/toggle` | pins come from `BOARD_PINS` |
 | `gpio_irq.h` | `gpio_irq_enable/disable`, optional handler argument, or your `gpio_irq_handler(line)` | the driver owns the `EXTI*_IRQHandler` vectors |
+| `dma.h` | `uart_write_dma`, `spi_transfer_dma`, `adc_start_dma`, ... | background transfers |
 | `flash.h` | `flash_erase`, `flash_write`, `flash_read` | storage area at the end of flash |
 | `power.h` | `pwr_sleep`, `pwr_stop`, `pwr_standby` | no timed wake-up yet |
 | `uart.h` | `uart_init`, `uart_write`, `uart_read`, `uart_getc`, `uart_rx_start` | polled, or interrupt-buffered receive; `console.h` stays the debug UART |

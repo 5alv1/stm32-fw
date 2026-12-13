@@ -23,6 +23,10 @@ if (adc_init(ADC_ADC1) == FW_OK && adc_read(ADC1, 4u, &raw) == FW_OK) {
 
 Instance: `ADC_ADC1`.
 
+## With DMA
+
+`adc_start_dma` for continuous conversion, see [DMA](dma.md).
+
 ## Useful macros
 
 The ADC has no macros of its own. `ADC_ADC1_CLK_HZ` gives the bus clock it is

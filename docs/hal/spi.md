@@ -45,6 +45,10 @@ pin_write(PIN_CS, true);
 
 Instances: `SPI_SPI1`, `SPI_SPI2`.
 
+## With DMA
+
+`spi_transfer_dma` with `spi_dma_wait`, see [DMA](dma.md).
+
 ## Useful macros
 
 | Macro | Gives |

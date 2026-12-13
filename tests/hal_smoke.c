@@ -38,6 +38,11 @@ static void on_byte(void)
     events++;
 }
 
+static void on_dma(uint32_t ev)
+{
+    events += ev;
+}
+
 static void on_tick(void)
 {
     events++;
@@ -102,6 +107,20 @@ int main(void)
     if (events == 1234u) {
         pwr_standby(PWR_WKUP(1));
     }
+
+    static uint16_t samples[8];
+    dma_on_event(ADC_ADC1_DMA, 2u, on_dma);
+    events += uart_write_dma(UART_USART1, buf, sizeof buf);
+    events += uart_read_dma(UART_USART1, buf, sizeof buf);
+    events += uart_read_dma_circular(UART_USART1, buf, sizeof buf);
+    events += dma_wait(UART_USART1_TX_DMA);
+    events += dma_events(UART_USART1_RX_DMA);
+    events += dma_remaining(UART_USART1_RX_DMA);
+    uart_stop_dma(UART_USART1);
+    events += spi_transfer_dma(SPI_SPI1, buf, NULL, sizeof buf);
+    events += spi_dma_wait(SPI_SPI1);
+    events += adc_start_dma(ADC_ADC1, 4u, samples, FW_ARRAY_LEN(samples));
+    events += adc_stop_dma(ADC_ADC1);
 
     wdg_start(500u);
     for (;;) {

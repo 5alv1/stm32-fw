@@ -134,6 +134,31 @@ enum fw_status uart_flush(USART_TypeDef *u)
     return FW_OK;
 }
 
+enum fw_status uart_dma_tx(USART_TypeDef *u, uint32_t route, const void *data, size_t len)
+{
+    u->CR3 |= USART_CR3_DMAT;
+    return dma_start(route, usart_ll_tx_reg(u), data, len, DMA_TO_PERIPH | DMA_MEM_INC);
+}
+
+enum fw_status uart_dma_rx(USART_TypeDef *u, uint32_t route, void *buf, size_t len, uint32_t flags)
+{
+    uart_rx_stop(u); /* the interrupt must not take bytes away */
+    usart_ll_rx_clear(u);
+    enum fw_status st = dma_start(route, usart_ll_rx_reg(u), buf, len,
+                                  DMA_FROM_PERIPH | DMA_MEM_INC | flags);
+    if (st == FW_OK) {
+        u->CR3 |= USART_CR3_DMAR;
+    }
+    return st;
+}
+
+void uart_dma_stop(USART_TypeDef *u, uint32_t tx_route, uint32_t rx_route)
+{
+    u->CR3 &= ~(USART_CR3_DMAT | USART_CR3_DMAR);
+    dma_stop(tx_route);
+    dma_stop(rx_route);
+}
+
 int uart_getc(USART_TypeDef *u)
 {
     struct uart_rx *p = port_of(u);

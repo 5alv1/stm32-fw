@@ -127,6 +127,57 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* CR bits that select the page at `off` bytes into the flash. */
 #define CHIP_FLASH_PAGE_SEL(off) (((off) / 2048u) << FLASH_CR_PNB_Pos)
 
+/* DMA (dma.h) ----------------------------------------------------------- */
+#define FW_DMA_VERSION 1
+#define CHIP_DMA(ctrl)         DMA1
+#define CHIP_DMA_CHANNEL(ctrl, ch) \
+    ((DMA_Channel_TypeDef *)(uintptr_t)(DMA1_Channel1_BASE + 0x14u * ((ch) - 1u)))
+#define CHIP_DMA_CMAR(ch)      ((ch)->CMAR)
+#define CHIP_DMA_CLK_ENABLE(ctrl)           \
+    do {                                    \
+        RCC->AHBENR |= RCC_AHBENR_DMA1EN;   \
+        (void)RCC->AHBENR;                  \
+    } while (0)
+/* DMAMUX channel n feeds DMA channel n + 1. */
+#define CHIP_DMA_SELECT(ctrl, ch, req) ((DMAMUX1_Channel0 + ((ch) - 1u))->CCR = (req))
+#define CHIP_DMA_IRQN(ctrl, ch)                                  \
+    ((ch) == 1u   ? DMA1_Channel1_IRQn                           \
+     : (ch) <= 3u ? DMA1_Channel2_3_IRQn                         \
+                  : DMA1_Ch4_7_DMAMUX1_OVR_IRQn)
+#define DMA_VECTORS(X)                                 \
+    X(DMA1_Channel1_IRQHandler, 1u, 1u, 1u)            \
+    X(DMA1_Channel2_3_IRQHandler, 1u, 2u, 3u)          \
+    X(DMA1_Ch4_7_DMAMUX1_OVR_IRQHandler, 1u, 4u, 7u)
+/* Routes (request numbers from ST's stm32g0xx_ll_dmamux.h). Seven channels:
+ * SPI2 shares 4 and 5 with USART1. */
+#ifndef UART_USART1_TX_DMA
+#define UART_USART1_TX_DMA     DMA_ROUTE(1, 4, 51)
+#endif
+#ifndef UART_USART1_RX_DMA
+#define UART_USART1_RX_DMA     DMA_ROUTE(1, 5, 50)
+#endif
+#ifndef UART_USART2_TX_DMA
+#define UART_USART2_TX_DMA     DMA_ROUTE(1, 6, 53)
+#endif
+#ifndef UART_USART2_RX_DMA
+#define UART_USART2_RX_DMA     DMA_ROUTE(1, 7, 52)
+#endif
+#ifndef SPI_SPI1_TX_DMA
+#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 3, 17)
+#endif
+#ifndef SPI_SPI1_RX_DMA
+#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 2, 16)
+#endif
+#ifndef SPI_SPI2_TX_DMA
+#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 5, 19)
+#endif
+#ifndef SPI_SPI2_RX_DMA
+#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 4, 18)
+#endif
+#ifndef ADC_ADC1_DMA
+#define ADC_ADC1_DMA           DMA_ROUTE(1, 1, 5)
+#endif
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) \
     ((line) < 2u ? EXTI0_1_IRQn : (line) < 4u ? EXTI2_3_IRQn : EXTI4_15_IRQn)

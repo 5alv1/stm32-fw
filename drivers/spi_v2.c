@@ -1,5 +1,5 @@
 /* spi_v2.c - SPI with FIFO and CR2.DS data size (F0, F3, F7, G0, G4, L4, L5). */
-#include "spi.h"
+#include "spi_dma.h"
 
 void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
 {
@@ -32,4 +32,25 @@ enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len
         }
     }
     return fw_wait_clear(&s->SR, SPI_SR_BSY);
+}
+
+enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
+                             void *rx, size_t len)
+{
+    (void)s->DR; /* nothing stale in the receive register */
+    s->CR2 |= SPI_CR2_RXDMAEN;
+    enum fw_status st = spi_dma_channels(&s->DR, &s->DR, tx_route, rx_route, tx, rx, len);
+    if (st == FW_OK) {
+        s->CR2 |= SPI_CR2_TXDMAEN;
+    } else {
+        s->CR2 &= ~SPI_CR2_RXDMAEN;
+    }
+    return st;
+}
+
+enum fw_status spi_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
+{
+    enum fw_status st = spi_dma_complete(tx_route, rx_route);
+    s->CR2 &= ~(SPI_CR2_TXDMAEN | SPI_CR2_RXDMAEN);
+    return st != FW_OK ? st : fw_wait_clear(&s->SR, SPI_SR_BSY);
 }

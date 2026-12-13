@@ -90,6 +90,62 @@
 #define CHIP_FLASH_WRITE_SIZE 16u /* one ECC word */
 #define CHIP_FLASH_PAGE_SIZE 0x2000u
 
+/* DMA (dma.h) ----------------------------------------------------------- */
+#define FW_DMA_VERSION 3
+#define CHIP_DMA_CHANNEL(ctrl, ch)                                                    \
+    ((DMA_Channel_TypeDef *)(uintptr_t)(((ctrl) == 1u ? GPDMA1_CH0_BASE : GPDMA2_CH0_BASE) + \
+                                        0x80u * (ch)))
+#define CHIP_DMA_CLK_ENABLE(ctrl)                                                     \
+    do {                                                                              \
+        RCC->AHB1ENR |= (ctrl) == 1u ? RCC_AHB1ENR_GPDMA1EN : RCC_AHB1ENR_GPDMA2EN;   \
+        (void)RCC->AHB1ENR;                                                           \
+    } while (0)
+#define CHIP_DMA_IRQN(ctrl, ch) \
+    ((IRQn_Type)((int)((ctrl) == 1u ? GPDMA1_CH0_IRQn : GPDMA2_CH0_IRQn) + (int)(ch)))
+#define DMA_VECTORS(X) \
+    X(GPDMA1_CH0_IRQHandler, 1u, 0u, 0u) X(GPDMA1_CH1_IRQHandler, 1u, 1u, 1u) \
+    X(GPDMA1_CH2_IRQHandler, 1u, 2u, 2u) X(GPDMA1_CH3_IRQHandler, 1u, 3u, 3u) \
+    X(GPDMA1_CH4_IRQHandler, 1u, 4u, 4u) X(GPDMA1_CH5_IRQHandler, 1u, 5u, 5u) \
+    X(GPDMA1_CH6_IRQHandler, 1u, 6u, 6u) X(GPDMA1_CH7_IRQHandler, 1u, 7u, 7u) \
+    X(GPDMA2_CH0_IRQHandler, 2u, 0u, 0u) X(GPDMA2_CH1_IRQHandler, 2u, 1u, 1u) \
+    X(GPDMA2_CH2_IRQHandler, 2u, 2u, 2u) X(GPDMA2_CH3_IRQHandler, 2u, 3u, 3u) \
+    X(GPDMA2_CH4_IRQHandler, 2u, 4u, 4u) X(GPDMA2_CH5_IRQHandler, 2u, 5u, 5u) \
+    X(GPDMA2_CH6_IRQHandler, 2u, 6u, 6u) X(GPDMA2_CH7_IRQHandler, 2u, 7u, 7u)
+/* Routes (request numbers from ST's stm32g5xx_ll_dma.h). */
+#ifndef UART_USART1_TX_DMA
+#define UART_USART1_TX_DMA     DMA_ROUTE(1, 5, 22)
+#endif
+#ifndef UART_USART1_RX_DMA
+#define UART_USART1_RX_DMA     DMA_ROUTE(1, 6, 21)
+#endif
+#ifndef UART_USART2_TX_DMA
+#define UART_USART2_TX_DMA     DMA_ROUTE(2, 0, 24)
+#endif
+#ifndef UART_USART2_RX_DMA
+#define UART_USART2_RX_DMA     DMA_ROUTE(2, 1, 23)
+#endif
+#ifndef UART_LPUART1_TX_DMA
+#define UART_LPUART1_TX_DMA    DMA_ROUTE(2, 2, 46)
+#endif
+#ifndef UART_LPUART1_RX_DMA
+#define UART_LPUART1_RX_DMA    DMA_ROUTE(2, 3, 45)
+#endif
+#ifndef SPI_SPI1_TX_DMA
+#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 2, 7)
+#endif
+#ifndef SPI_SPI1_RX_DMA
+#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 1, 6)
+#endif
+#ifndef SPI_SPI2_TX_DMA
+#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 4, 9)
+#endif
+#ifndef SPI_SPI2_RX_DMA
+#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 3, 8)
+#endif
+#ifndef ADC_ADC1_DMA
+#define ADC_ADC1_DMA           DMA_ROUTE(1, 0, 0)
+#endif
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \
@@ -158,5 +214,10 @@
 #define ADC_CLOCK_SETUP() ((void)0)
 /* A channel must be preselected before it can be converted. */
 #define ADC_PRESELECT(adc, ch) ((adc)->PCSEL |= 1u << (ch))
+/* Continuous conversions, DMNGT = 3 (DMA requests that never stop), newest
+ * value wins. */
+#define ADC_CFG_STREAM (ADC_CFGR1_DMNGT | ADC_CFGR1_CONT | ADC_CFGR1_OVRMOD)
+#define ADC_STREAM_ON(a)  ((a)->CFGR1 |= ADC_CFG_STREAM)
+#define ADC_STREAM_OFF(a) ((a)->CFGR1 &= ~ADC_CFG_STREAM)
 
 #endif

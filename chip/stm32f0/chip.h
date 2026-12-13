@@ -109,6 +109,53 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
 #define CHIP_FLASH_PAGE_SIZE 1024u
 #endif
 
+/* DMA (dma.h) ----------------------------------------------------------- */
+#define FW_DMA_VERSION 1
+#define CHIP_DMA(ctrl)         DMA1
+#define CHIP_DMA_CHANNEL(ctrl, ch) \
+    ((DMA_Channel_TypeDef *)(uintptr_t)(DMA1_Channel1_BASE + 0x14u * ((ch) - 1u)))
+#define CHIP_DMA_CMAR(ch)      ((ch)->CMAR)
+#define CHIP_DMA_CLK_ENABLE(ctrl)          \
+    do {                                   \
+        RCC->AHBENR |= RCC_AHBENR_DMAEN;   \
+        (void)RCC->AHBENR;                 \
+    } while (0)
+#define CHIP_DMA_SELECT(ctrl, ch, req) ((void)0) /* fixed wiring */
+#define CHIP_DMA_IRQN(ctrl, ch) \
+    ((ch) == 1u ? DMA1_Channel1_IRQn : (ch) <= 3u ? DMA1_Channel2_3_IRQn : DMA1_Channel4_5_IRQn)
+#define DMA_VECTORS(X)                    \
+    X(DMA1_Channel1_IRQHandler, 1u, 1u, 1u)   \
+    X(DMA1_Channel2_3_IRQHandler, 1u, 2u, 3u) \
+    X(DMA1_Channel4_5_IRQHandler, 1u, 4u, 5u)
+/* Routes: fixed by the hardware, so SPI2 and USART2 cannot run together. */
+#ifndef UART_USART1_TX_DMA
+#define UART_USART1_TX_DMA     DMA_ROUTE(1, 2, 0)
+#endif
+#ifndef UART_USART1_RX_DMA
+#define UART_USART1_RX_DMA     DMA_ROUTE(1, 3, 0)
+#endif
+#ifndef UART_USART2_TX_DMA
+#define UART_USART2_TX_DMA     DMA_ROUTE(1, 4, 0)
+#endif
+#ifndef UART_USART2_RX_DMA
+#define UART_USART2_RX_DMA     DMA_ROUTE(1, 5, 0)
+#endif
+#ifndef SPI_SPI1_TX_DMA
+#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 3, 0)
+#endif
+#ifndef SPI_SPI1_RX_DMA
+#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 2, 0)
+#endif
+#ifndef SPI_SPI2_TX_DMA
+#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 5, 0)
+#endif
+#ifndef SPI_SPI2_RX_DMA
+#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 4, 0)
+#endif
+#ifndef ADC_ADC1_DMA
+#define ADC_ADC1_DMA           DMA_ROUTE(1, 1, 0)
+#endif
+
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                               \
     do {                                                  \
