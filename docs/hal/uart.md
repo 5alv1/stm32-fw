@@ -12,6 +12,7 @@ virtual COM port on the Nucleo boards. Read it with `./fw monitor`.
 | `void console_init(void)` | Sets up the port and its receive interrupt |
 | `void console_putc(char c)` | Sends a character; `\n` goes out as `\r\n` |
 | `void console_puts(const char *s)` | Sends a string |
+| `void console_flush(void)` | Waits until everything sent has left |
 | `void console_put_u32(uint32_t v)` | Sends a decimal number |
 | `void console_put_hex(uint32_t v)` | Sends `0x` and 8 hex digits |
 | `int console_getc(void)` | Next received byte, or -1 if none; never blocks |
@@ -37,6 +38,7 @@ Sending is polled. Receiving is polled too, unless you give the port a buffer
 | `enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len)` | Sends `len` bytes |
 | `enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)` | Receives exactly `len` bytes |
 | `int uart_getc(USART_TypeDef *u)` | A received byte, or -1 if none |
+| `enum fw_status uart_flush(USART_TypeDef *u)` | Waits until the last byte has left |
 | `uart_rx_start(stem, buf, priority)` | Receives into `buf` from the interrupt, see below |
 | `void uart_rx_stop(USART_TypeDef *u)` | Back to polled reception |
 | `uint32_t uart_rx_lost(USART_TypeDef *u)` | Bytes lost since `uart_rx_start` |

@@ -185,6 +185,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 |---|---|---|
 | `gpio.h` | `gpio_config`, `pin_write/read/toggle` | pins come from `BOARD_PINS` |
 | `gpio_irq.h` | `gpio_irq_enable/disable`, optional handler argument, or your `gpio_irq_handler(line)` | the driver owns the `EXTI*_IRQHandler` vectors |
+| `power.h` | `pwr_sleep`, `pwr_stop`, `pwr_standby` | no timed wake-up yet |
 | `uart.h` | `uart_init`, `uart_write`, `uart_read`, `uart_getc`, `uart_rx_start` | polled, or interrupt-buffered receive; `console.h` stays the debug UART |
 | `spi.h` | `spi_init`, `spi_transfer` | controller, 8-bit, you drive chip select |
 | `i2c.h` | `i2c_init`, `i2c_write`, `i2c_read`, `i2c_write_read` | controller, 7-bit, up to 400 kHz |

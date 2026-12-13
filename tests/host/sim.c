@@ -6,6 +6,8 @@
 #include "sim.h"
 
 void (*sim_hw)(void);
+void (*sim_wfi)(void);
+uint32_t sim_primask;
 uint32_t SystemCoreClock = HCLK_HZ;
 
 static void map(uintptr_t base, size_t size)

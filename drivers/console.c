@@ -71,6 +71,12 @@ void console_putc(char c)
     usart_ll_tx(CON_REG, (uint8_t)c);
 }
 
+void console_flush(void)
+{
+    while (!usart_ll_tx_done(CON_REG)) {
+    }
+}
+
 void console_puts(const char *s)
 {
     while (*s) {

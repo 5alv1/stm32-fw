@@ -3,8 +3,10 @@
  * build test only: no pins are configured, don't flash it. */
 #include "adc.h"
 #include "clock.h"
+#include "console.h"
 #include "gpio_irq.h"
 #include "i2c.h"
+#include "power.h"
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
@@ -83,6 +85,17 @@ int main(void)
     events += adc_init(ADC_ADC1);
     events += adc_read(ADC1, 4u, &raw);
     events += raw;
+
+    events += uart_flush(USART1);
+    console_flush();
+    events += pwr_woke_from_standby();
+    pwr_sleep();
+#if FW_WORLD != FW_WORLD_NS
+    pwr_stop();
+#endif
+    if (events == 1234u) {
+        pwr_standby(PWR_WKUP(1));
+    }
 
     wdg_start(500u);
     for (;;) {

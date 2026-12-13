@@ -105,6 +105,22 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 /* Every instance above, for the driver's receive interrupt handlers. */
 #define UART_VECTORS(X) X(UART_USART1) X(UART_USART2) X(UART_USART6)
 
+/* low-power modes (power.h) ---------------------------------------------- */
+#define CHIP_PWR_CLK_ENABLE()                  \
+    do {                                       \
+        RCC->APB1ENR |= RCC_APB1ENR_PWREN;     \
+        (void)RCC->APB1ENR;                    \
+    } while (0)
+/* Stop with the regulator in low-power mode; PDDS picks Standby instead. */
+#define CHIP_PWR_SET_STOP()       (PWR->CR = (PWR->CR & ~PWR_CR_PDDS) | PWR_CR_LPDS)
+#define CHIP_PWR_SET_STANDBY()    (PWR->CR |= PWR_CR_PDDS)
+#define CHIP_PWR_CLEAR_WAKEUP()   (PWR->CR |= PWR_CR_CWUF | PWR_CR_CSBF)
+#define CHIP_PWR_WOKE_STANDBY()   ((PWR->CSR & PWR_CSR_SBF) != 0u)
+#define CHIP_PWR_CLEAR_STANDBY()  (PWR->CR |= PWR_CR_CSBF)
+/* Bit n-1 stands for pin WKUPn. */
+#define CHIP_WAKEUP_PINS          0x01u
+#define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CSR |= (m) ? PWR_CSR_EWUP : 0u)
+
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                        \
     do {                                           \

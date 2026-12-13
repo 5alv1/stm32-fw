@@ -1,0 +1,64 @@
+# Low-power modes
+
+`power.h`
+
+| Function | CPU | Clocks | RAM and registers | Ends with |
+|---|---|---|---|---|
+| `pwr_sleep()` | halted | running | kept | any interrupt |
+| `pwr_stop()` | off | stopped | kept | an EXTI (pin) interrupt |
+| `pwr_standby(pins)` | off | stopped | lost | a wake-up pin or reset |
+
+```c
+console_puts("sleeping\n");
+console_flush();               /* or the message is cut off */
+pwr_stop();                    /* returns after the button interrupt */
+```
+
+## Stop
+
+Set up what should wake the chip first, normally
+[`gpio_irq_enable`](interrupts.md). `pwr_stop` returns after the clocks have
+been set up again, and the handler of the waking interrupt runs as it returns.
+
+To sleep only while there is nothing to do, check with interrupts masked, or an
+event that arrives between the check and the sleep is slept through:
+
+```c
+__disable_irq();
+if (!button_pressed) {
+    pwr_stop();
+}
+__enable_irq();
+```
+
+- `millis()` stands still during Stop, and so do timers and UARTs: bytes
+  received meanwhile are lost.
+- The independent watchdog keeps running and will reset the chip.
+- Not available in a TrustZone non-secure image.
+- A debugger usually loses the connection while the chip is stopped.
+
+The mode used is Stop with the low-power regulator on F0 and F4, Stop 1 on G0,
+Stop 2 on L5 and Stop on G5.
+
+## Standby
+
+```c
+if (pwr_woke_from_standby()) {
+    /* woken by a pin, not powered on */
+}
+pwr_standby(PWR_WKUP(1));      /* does not return */
+```
+
+Waking restarts the program from reset, with RAM cleared. `PWR_WKUP(n)` selects
+pin `WKUPn`, rising edge; combine several with `|`. Which pad that is, and
+whether your board wires anything to it, is in the datasheet. A pin number the
+chip does not have fails the build.
+
+There is no timed wake-up: that needs the RTC or LPTIM, which have no driver.
+
+## Useful macros
+
+| Name | Gives |
+|---|---|
+| `PWR_WKUP(n)` | Mask bit of wake-up pin n |
+| `CHIP_WAKEUP_PINS` | Mask of the wake-up pins this chip has |

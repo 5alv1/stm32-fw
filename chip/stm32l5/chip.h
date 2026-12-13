@@ -111,6 +111,22 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* Every instance above, for the driver's receive interrupt handlers. */
 #define UART_VECTORS(X) X(UART_USART1) X(UART_USART2) X(UART_USART3) X(UART_LPUART1)
 
+/* low-power modes (power.h) ---------------------------------------------- */
+#define CHIP_PWR_CLK_ENABLE()          \
+    do {                               \
+        RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN; \
+        (void)RCC->APB1ENR1;              \
+    } while (0)
+/* RCC has no say here: PWR_CR1.LPMS picks the mode (Stop 2, or Standby). */
+#define CHIP_PWR_SET_STOP()       (PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | 2u)
+#define CHIP_PWR_SET_STANDBY()    (PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | 3u)
+#define CHIP_PWR_CLEAR_WAKEUP()   (PWR->SCR = PWR_SCR_CWUF | PWR_SCR_CSBF)
+#define CHIP_PWR_WOKE_STANDBY()   ((PWR->SR1 & PWR_SR1_SBF) != 0u)
+#define CHIP_PWR_CLEAR_STANDBY()  (PWR->SCR = PWR_SCR_CSBF)
+/* Bit n-1 stands for pin WKUPn. */
+#define CHIP_WAKEUP_PINS          0x1Fu
+#define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CR3 |= (uint32_t)(m))
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \

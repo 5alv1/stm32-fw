@@ -70,6 +70,21 @@
 /* Every instance above, for the driver's receive interrupt handlers. */
 #define UART_VECTORS(X) X(UART_USART1) X(UART_USART2) X(UART_LPUART1)
 
+/* low-power modes (power.h) ---------------------------------------------- */
+#define CHIP_PWR_CLK_ENABLE()     ((void)0) /* PWR is always clocked */
+#define CHIP_PWR_SET_STOP()       (PWR->LPMCR &= ~PWR_LPMCR_LPMS)
+#define CHIP_PWR_SET_STANDBY()    (PWR->LPMCR |= PWR_LPMCR_LPMS)
+#define CHIP_PWR_CLEAR_WAKEUP()           \
+    do {                                  \
+        PWR->WUSCR = PWR_WUSCR_CWUF;      \
+        PWR->LPMCR |= PWR_LPMCR_CSSF;     \
+    } while (0)
+#define CHIP_PWR_WOKE_STANDBY()   ((PWR->PMSR & PWR_PMSR_SBF) != 0u)
+#define CHIP_PWR_CLEAR_STANDBY()  (PWR->LPMCR |= PWR_LPMCR_CSSF)
+/* Bit n-1 stands for pin WKUPn; there is no WKUP3. */
+#define CHIP_WAKEUP_PINS          0xFBu
+#define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->WUCR |= (uint32_t)(m))
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \
