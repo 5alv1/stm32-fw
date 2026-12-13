@@ -127,6 +127,31 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define CHIP_WAKEUP_PINS          0x1Fu
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CR3 |= (uint32_t)(m))
 
+/* flash (flash.h) ------------------------------------------------------- */
+#define FW_FLASH_VERSION 3
+#define CHIP_FLASH_WRITE_SIZE 8u
+#define CHIP_FLASH_KEYR  FLASH->NSKEYR
+#define CHIP_FLASH_SR    FLASH->NSSR
+#define CHIP_FLASH_CR    FLASH->NSCR
+#define CHIP_FLASH_LOCK  FLASH_NSCR_NSLOCK
+#define CHIP_FLASH_PG    FLASH_NSCR_NSPG
+#define CHIP_FLASH_PER   FLASH_NSCR_NSPER
+#define CHIP_FLASH_STRT  FLASH_NSCR_NSSTRT
+#define CHIP_FLASH_BUSY  FLASH_NSSR_NSBSY
+#define CHIP_FLASH_ERRORS                                                            \
+    (FLASH_NSSR_NSOPERR | FLASH_NSSR_NSPROGERR | FLASH_NSSR_NSWRPERR |               \
+     FLASH_NSSR_NSPGAERR | FLASH_NSSR_NSSIZERR | FLASH_NSSR_NSPGSERR)
+#define CHIP_FLASH_PAGE_FIELDS (FLASH_NSCR_NSPNB | FLASH_NSCR_NSBKER)
+/* Dual bank (DBANK option, the default): two banks of 2 KB pages. Single bank:
+ * 4 KB pages. */
+#define CHIP_FLASH_DBANK() ((FLASH->OPTR & FLASH_OPTR_DBANK) != 0u)
+#define CHIP_FLASH_PAGE_SIZE() (CHIP_FLASH_DBANK() ? 2048u : 4096u)
+#define CHIP_FLASH_PAGE_SEL(off)                                                     \
+    (CHIP_FLASH_DBANK()                                                              \
+         ? ((((off) % (FW_FLASH_SIZE / 2u)) / 2048u) << FLASH_NSCR_NSPNB_Pos) |      \
+               ((off) >= FW_FLASH_SIZE / 2u ? FLASH_NSCR_NSBKER : 0u)                \
+         : ((off) / 4096u) << FLASH_NSCR_NSPNB_Pos)
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \

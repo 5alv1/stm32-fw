@@ -7,3 +7,6 @@ FLASH_SIZE     := 0x10000
 RAM_SIZE       := 0x2000
 OPENOCD_TARGET := target/stm32f0x.cfg
 PROBERS_CHIP   := STM32F030R8Tx
+
+# Kept free of code at the end of flash for flash.h: one 1 KB page.
+FLASH_STORAGE  ?= 0x400

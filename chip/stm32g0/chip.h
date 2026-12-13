@@ -108,6 +108,25 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define CHIP_WAKEUP_PINS          0x3Bu
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CR3 |= (uint32_t)(m))
 
+/* flash (flash.h) ------------------------------------------------------- */
+#define FW_FLASH_VERSION 3
+#define CHIP_FLASH_WRITE_SIZE 8u
+#define CHIP_FLASH_KEYR  FLASH->KEYR
+#define CHIP_FLASH_SR    FLASH->SR
+#define CHIP_FLASH_CR    FLASH->CR
+#define CHIP_FLASH_LOCK  FLASH_CR_LOCK
+#define CHIP_FLASH_PG    FLASH_CR_PG
+#define CHIP_FLASH_PER   FLASH_CR_PER
+#define CHIP_FLASH_STRT  FLASH_CR_STRT
+#define CHIP_FLASH_BUSY  (FLASH_SR_BSY1 | FLASH_SR_CFGBSY)
+#define CHIP_FLASH_ERRORS                                                        \
+    (FLASH_SR_OPERR | FLASH_SR_PROGERR | FLASH_SR_WRPERR | FLASH_SR_PGAERR |     \
+     FLASH_SR_SIZERR | FLASH_SR_PGSERR | FLASH_SR_MISERR | FLASH_SR_FASTERR)
+#define CHIP_FLASH_PAGE_FIELDS (FLASH_CR_PNB)
+#define CHIP_FLASH_PAGE_SIZE() 2048u
+/* CR bits that select the page at `off` bytes into the flash. */
+#define CHIP_FLASH_PAGE_SEL(off) (((off) / 2048u) << FLASH_CR_PNB_Pos)
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) \
     ((line) < 2u ? EXTI0_1_IRQn : (line) < 4u ? EXTI2_3_IRQn : EXTI4_15_IRQn)

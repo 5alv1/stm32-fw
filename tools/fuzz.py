@@ -124,7 +124,8 @@ def host_commands(tree, harness, board, cc, engine):
         srcs.append(STANDALONE)
     flags = ["-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Wshadow", "-fno-omit-frame-pointer",
              "-DFW_HOST_FUZZ=1", '-DFW_DEVICE_HEADER="fw_host_device.h"', f"-DFW_BOARD_{board}",
-             "-DFW_FLASH_SIZE=0x100000", "-DFW_RAM_SIZE=0x40000"]
+             "-DFW_FLASH_SIZE=0x100000", "-DFW_RAM_SIZE=0x40000",
+             "-DFW_FLASH_BASE=0x08000000", "-DFW_FLASH_STORAGE=0x1000"]
     flags += (ENGINE_FLAGS.replace("fuzzer", "fuzzer-no-link") if engine == "libfuzzer"
               else SANITIZERS).split()
     flags += ["-fno-sanitize-recover=all"]

@@ -9,3 +9,6 @@ BOARD_DEFS     := -DCHIP_SYSCLK_MAX=84000000u -DCHIP_APB1_MAX=42000000u \
                   -DCHIP_APB2_MAX=84000000u -DCHIP_VCO_MIN=192000000u
 OPENOCD_TARGET := target/stm32f4x.cfg
 PROBERS_CHIP   := STM32F401RETx
+
+# Kept free of code at the end of flash for flash.h: the last sector (128 KB).
+FLASH_STORAGE  ?= 0x20000

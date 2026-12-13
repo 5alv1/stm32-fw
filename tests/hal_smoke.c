@@ -4,6 +4,7 @@
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "flash.h"
 #include "gpio_irq.h"
 #include "i2c.h"
 #include "power.h"
@@ -87,6 +88,11 @@ int main(void)
     events += raw;
 
     events += uart_flush(USART1);
+#if FW_WORLD != FW_WORLD_S
+    events += flash_erase(FLASH_STORAGE_ADDR, sizeof buf);
+    events += flash_write(FLASH_STORAGE_ADDR, buf, sizeof buf);
+#endif
+    flash_read(FLASH_STORAGE_ADDR, buf, sizeof buf);
     console_flush();
     events += pwr_woke_from_standby();
     pwr_sleep();

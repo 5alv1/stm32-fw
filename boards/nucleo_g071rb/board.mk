@@ -7,3 +7,6 @@ FLASH_SIZE     := 0x20000
 RAM_SIZE       := 0x9000
 OPENOCD_TARGET := target/stm32g0x.cfg
 PROBERS_CHIP   := STM32G071RBTx
+
+# Kept free of code at the end of flash for flash.h: one 2 KB page.
+FLASH_STORAGE  ?= 0x800

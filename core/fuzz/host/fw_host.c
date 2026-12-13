@@ -6,6 +6,7 @@
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "flash.h"
 #include "fuzz.h"
 #include "gpio_irq.h"
 #include "i2c.h"
@@ -398,4 +399,44 @@ void pwr_standby_enter(uint32_t pins)
 bool pwr_woke_from_standby(void)
 {
     return false;
+}
+
+/* ---- flash: an array stands in for the storage area --------------------- */
+static uint8_t storage[4096];
+
+static bool in_storage(uint32_t addr, size_t len)
+{
+    return addr >= FLASH_STORAGE_ADDR && len <= sizeof storage &&
+           addr - FLASH_STORAGE_ADDR <= sizeof storage - len;
+}
+
+/* Contents survive from one input to the next, like the real thing. */
+enum fw_status flash_erase(uint32_t addr, size_t len)
+{
+    if (!in_storage(addr, len)) {
+        return FW_ERR_RANGE;
+    }
+    if (len) {
+        memset(storage, 0xFF, sizeof storage); /* one page */
+    }
+    return FW_OK;
+}
+
+enum fw_status flash_write(uint32_t addr, const void *data, size_t len)
+{
+    if (addr % FLASH_WRITE_SIZE != 0u || !in_storage(addr, len)) {
+        return FW_ERR_RANGE;
+    }
+    if (len) {
+        memcpy(storage + (addr - FLASH_STORAGE_ADDR), data, len);
+    }
+    return FW_OK;
+}
+
+void flash_read(uint32_t addr, void *data, size_t len)
+{
+    FUZZ_CHECK(in_storage(addr, len));
+    if (len) {
+        memcpy(data, storage + (addr - FLASH_STORAGE_ADDR), len);
+    }
 }
