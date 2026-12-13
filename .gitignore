@@ -8,3 +8,4 @@ compile_commands.json
 fw.env
 .cache/
 __pycache__/
+*.env
