@@ -8,11 +8,11 @@
  * show it greyed out (not as errors) when browsing with another chip. */
 #if FW_USART_VERSION == 1
 
-static inline void usart_ll_init(USART_TypeDef *u, uint32_t brr)
+static inline void usart_ll_init(USART_TypeDef *u, uint32_t brr, bool rx_irq)
 {
     u->CR1 = 0;
     u->BRR = brr;
-    u->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
+    u->CR1 = USART_CR1_TE | USART_CR1_RE | (rx_irq ? USART_CR1_RXNEIE : 0u) | USART_CR1_UE;
 }
 
 static inline bool usart_ll_tx_ready(USART_TypeDef *u) { return u->SR & USART_SR_TXE; }

@@ -13,6 +13,9 @@
 #include "clock_util.h"
 
 #define FW_USART_VERSION 2
+#define FW_SPI_VERSION   2
+#define FW_I2C_VERSION   2
+#define CHIP_LSI_HZ      32000u
 #define CHIP_RESET_HZ    16000000u /* HSI16 */
 #define CHIP_HSI_HZ      16000000u
 #define CHIP_SYSCLK_MAX  64000000u
@@ -85,5 +88,61 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define UART_USART2_IRQN         USART2_IRQn
 #define UART_USART2_ISR          USART2_IRQHandler
 #define UART_USART2_BRR_MUL      1u
+
+/* EXTI lines ------------------------------------------------------------ */
+#define EXTI_LINE_IRQN(line) \
+    ((line) < 2u ? EXTI0_1_IRQn : (line) < 4u ? EXTI2_3_IRQn : EXTI4_15_IRQn)
+#define EXTI_VECTORS(X)              \
+    X(EXTI0_1_IRQHandler, 0u, 1u)    \
+    X(EXTI2_3_IRQHandler, 2u, 3u)    \
+    X(EXTI4_15_IRQHandler, 4u, 15u)
+
+/* SPI instances --------------------------------------------------------- */
+#define SPI_SPI1_REG          SPI1
+#define SPI_SPI1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_SPI1EN)
+#define SPI_SPI1_CLK_HZ       APB1_HZ
+
+#define SPI_SPI2_REG          SPI2
+#define SPI_SPI2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_SPI2EN)
+#define SPI_SPI2_CLK_HZ       APB1_HZ
+
+/* I2C instances --------------------------------------------------------- */
+#define I2C_I2C1_REG          I2C1
+#define I2C_I2C1_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_I2C1EN)
+#define I2C_I2C1_CLK_HZ       APB1_HZ
+
+#define I2C_I2C2_REG          I2C2
+#define I2C_I2C2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_I2C2EN)
+#define I2C_I2C2_CLK_HZ       APB1_HZ
+
+/* timer instances ------------------------------------------------------- */
+#define TIM_TIM1_REG          TIM1
+#define TIM_TIM1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_TIM1EN)
+#define TIM_TIM1_CLK_HZ       APB2_TIM_HZ
+#define TIM_TIM1_IRQN         TIM1_BRK_UP_TRG_COM_IRQn
+#define TIM_TIM1_ISR          TIM1_BRK_UP_TRG_COM_IRQHandler
+
+#define TIM_TIM2_REG          TIM2
+#define TIM_TIM2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_TIM2EN)
+#define TIM_TIM2_CLK_HZ       APB1_TIM_HZ
+#define TIM_TIM2_IRQN         TIM2_IRQn
+#define TIM_TIM2_ISR          TIM2_IRQHandler
+
+#define TIM_TIM3_REG          TIM3
+#define TIM_TIM3_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_TIM3EN)
+#define TIM_TIM3_CLK_HZ       APB1_TIM_HZ
+#define TIM_TIM3_IRQN         TIM3_IRQn
+#define TIM_TIM3_ISR          TIM3_IRQHandler
+
+#define TIM_TIM14_REG          TIM14
+#define TIM_TIM14_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_TIM14EN)
+#define TIM_TIM14_CLK_HZ       APB2_TIM_HZ
+#define TIM_TIM14_IRQN         TIM14_IRQn
+#define TIM_TIM14_ISR          TIM14_IRQHandler
+
+/* ADC instances --------------------------------------------------------- */
+#define ADC_ADC1_REG          ADC1
+#define ADC_ADC1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_ADCEN)
+#define ADC_ADC1_CLK_HZ       APB2_HZ
 
 #endif

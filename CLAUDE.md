@@ -43,7 +43,7 @@ the chip.
 | app | `app/`, `secure/` | application, `config.h` (`CFG_*`) | no register access |
 | board | `boards/<b>/` | `board.mk` (chip, memory, debug target), `board.h` (crystal, `BOARD_CONSOLE`, `BOARD_PINS`), optional `board.c` | facts about the PCB only |
 | chip | `chip/<family>/` | `chip.h` (clock math + limits + `UART_<INST>_*` + `GPIO_CLK_ENABLE`), `rcc.c`, `tz.c` | facts about the silicon family |
-| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`) | no family `#ifdef`s; family differences go through chip.h macros |
+| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`) | no family `#ifdef`s; family differences go through chip.h macros |
 | core | `core/`, `include/` | startup, linker template, SysTick, runtime helpers, public headers | generic Cortex-M only |
 | tools | `tools/`, `fw` | generators, fetch, checks, CLI | Python stdlib only, POSIX sh |
 
@@ -60,6 +60,13 @@ Per-instance peripheral data uses token pasting: `BOARD_CONSOLE` is a stem like
 Frequencies (`SYSCLK_HZ`, `APB1_HZ`, ...) are compile-time constants. Keep it
 that way: on Cortex-M0 there's no hardware divide, and constant BRR values
 avoid pulling in division helpers.
+
+Driver API (README "Drivers"): the register pointer is the handle; `*_init` is a
+macro taking a `<PERIPH>_<INSTANCE>` stem so dividers are computed and asserted
+at compile time; blocking calls return `enum fw_status` (`include/status.h`).
+Each chip picks its IP versions in `chip.mk` (`DRIVER_SRCS`) and `FW_*_VERSION`
+in `chip.h`. A new API also goes into `tests/hal_smoke.c`, or its macros are
+never compiled.
 
 ## Conventions
 
@@ -108,17 +115,24 @@ avoid pulling in division helpers.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
+- GNU ld needs `--section-start=.gnu.sgstubs=...` as well (Makefile, secure
+  link): the script's address alone gives "no address assigned to the veneers".
+- F0's I2C1 kernel clock is HSI (8 MHz) after reset, not PCLK. G5's SPI1/2,
+  I2C1 and ADC kernel clocks default to bus clocks (DFP `Descriptors/clock`).
 - Ubuntu's plain `gdb` is x86-only (`set architecture arm` fails); `fw doctor`
   detects this.
 
 ## Verification status
 
-Verified here, with clang 18 / lld 18 and clangd 18: builds, vector tables,
-TrustZone binaries, zero clangd diagnostics with both the gcc and clang
-compile databases.
+Verified with clang 18 / lld 18 and clangd 18 (before the drivers were added):
+builds, vector tables, TrustZone binaries, zero clangd diagnostics. Verified on
+the owner's machine (2026-12-13) with GCC 13.2: all of `selfcheck.sh` including
+the driver smoke test. That machine has no `ld.lld` or `clangd`, so the clang
+link and clangd checks have not run on the drivers (clang-18 compiles them
+without diagnostics).
 
-**Not verified:** anything on real hardware, and the GCC toolchain build (it
-was blocked in the authoring sandbox). Your first tasks on the owner's machine:
+**Not verified:** anything on real hardware. Check first on the G5: `adc_v3`
+calibration sequence and `spi_v3`, both written from headers only. First tasks:
 
 1. `./fw doctor`, then `TOOLCHAINS="gcc clang" tools/selfcheck.sh`. Fix
    anything GCC-specific: warnings flagged as failures, `-nostartfiles`,
@@ -147,9 +161,9 @@ was blocked in the authoring sandbox). Your first tasks on the owner's machine:
 4. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST
    website, cmsis-svd project) and set `FW_SVD`.
-5. **More drivers**, by IP version: timers/PWM, SPI, I2C (v1 F1/F4 vs v2
-   everywhere else), ADC, DMA (F0/L5 channel style vs DMAMUX vs G5 GPDMA,
-   the most varied block).
+5. **DMA** (F4 streams, F0 fixed channels, G0/L5 DMAMUX, G5 GPDMA). Request
+   numbers are not in the CMSIS headers: take them from the reference manuals.
+   Then DMA/interrupt variants of the UART, SPI, I2C and ADC drivers.
 6. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
 7. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.

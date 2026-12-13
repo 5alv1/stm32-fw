@@ -163,6 +163,46 @@ so the two don't fight. Remove that line if you prefer Microsoft's engine
 
 ---
 
+## Drivers
+
+A small HAL in this repo's own style. There are no handle structs: the CMSIS
+register pointer is the handle, and `*_init` macros take an instance name from
+`chip.h` (`SPI_SPI1`, `TIM_TIM3`, ...) so dividers and timings are computed and
+checked by the compiler.
+
+| Header | API | Notes |
+|---|---|---|
+| `gpio.h` | `gpio_config`, `pin_write/read/toggle` | pins come from `BOARD_PINS` |
+| `gpio_irq.h` | `gpio_irq_enable/disable`, your `gpio_irq_handler(line)` | the driver owns the `EXTI*_IRQHandler` vectors |
+| `uart.h` | `uart_init`, `uart_write`, `uart_read`, `uart_getc` | polled; `console.h` stays the debug UART |
+| `spi.h` | `spi_init`, `spi_transfer` | controller, 8-bit, you drive chip select |
+| `i2c.h` | `i2c_init`, `i2c_write`, `i2c_read`, `i2c_write_read` | controller, 7-bit, up to 400 kHz |
+| `timer.h` | `timer_start`, `timer_stop`, `timer_ack`, `pwm_init`, `pwm_set` | handler is `TIM_TIMx_ISR` |
+| `adc.h` | `adc_init`, `adc_read` | single conversion, 12 bit |
+| `wdg.h` | `wdg_start`, `wdg_feed` | independent watchdog |
+
+```c
+spi_init(SPI_SPI1, 1000000u, 0);          /* at most 1 MHz, mode 0 */
+if (spi_transfer(SPI1, tx, rx, sizeof tx) != FW_OK) { /* timed out */ }
+```
+
+Blocking calls return `enum fw_status` and give up after `CFG_IO_TIMEOUT_MS`;
+they need `time_init()`. Add each signal to `BOARD_PINS` with the AF number from
+the datasheet. With TrustZone, list any interrupt the non-secure image handles
+in `BOARD_TZ_NS_IRQS`.
+
+`chip.h` lists only common instances (for example `SPI1/2`, `I2C1/2`, `ADC1`).
+To use another, add its `_REG` / `_CLK_ENABLE()` / `_CLK_HZ` lines.
+
+Not implemented: DMA, interrupt-driven transfers (except console RX), SPI/I2C
+target mode, I2S, CAN, USB, RTC, flash programming, low-power modes, CRC, RNG,
+DAC.
+
+**None of these drivers has run on hardware.** `tests/hal_smoke.c` only proves
+that every call compiles and links on every board.
+
+---
+
 ## Layout
 
 ```
@@ -176,6 +216,7 @@ boards/<name>/         what the PCB has: board.mk (chip, memory, debug target)
 chip/<family>/         what the chip family is: chip.h (clock-tree math, limits,
                        clock-enable table, UART table), rcc.c, tz.c
 drivers/               peripheral drivers grouped by IP *version*, not family
+tests/                 driver smoke test (build only)
 include/               public headers (fw.h is the one to include)
 core/                  startup, linker script template, SysTick, runtime helpers
 tools/                 vector-table generator, vendor fetch, hex rebase, udev rules

@@ -13,6 +13,9 @@
 #include "clock_util.h"
 
 #define FW_USART_VERSION 2
+#define FW_SPI_VERSION   2
+#define FW_I2C_VERSION   2
+#define CHIP_LSI_HZ      32000u
 #define CHIP_RESET_HZ    4000000u /* MSI range 6 */
 #define CHIP_HSI_HZ      16000000u
 #define CHIP_MSI_HZ      4000000u
@@ -104,5 +107,69 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define UART_LPUART1_IRQN         LPUART1_IRQn
 #define UART_LPUART1_ISR          LPUART1_IRQHandler
 #define UART_LPUART1_BRR_MUL      256u
+
+/* EXTI lines ------------------------------------------------------------ */
+#define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
+#define EXTI_VECTORS(X)                                                  \
+    X(EXTI0_IRQHandler, 0u, 0u)     X(EXTI1_IRQHandler, 1u, 1u)          \
+    X(EXTI2_IRQHandler, 2u, 2u)     X(EXTI3_IRQHandler, 3u, 3u)          \
+    X(EXTI4_IRQHandler, 4u, 4u)     X(EXTI5_IRQHandler, 5u, 5u)          \
+    X(EXTI6_IRQHandler, 6u, 6u)     X(EXTI7_IRQHandler, 7u, 7u)          \
+    X(EXTI8_IRQHandler, 8u, 8u)     X(EXTI9_IRQHandler, 9u, 9u)          \
+    X(EXTI10_IRQHandler, 10u, 10u)  X(EXTI11_IRQHandler, 11u, 11u)       \
+    X(EXTI12_IRQHandler, 12u, 12u)  X(EXTI13_IRQHandler, 13u, 13u)       \
+    X(EXTI14_IRQHandler, 14u, 14u)  X(EXTI15_IRQHandler, 15u, 15u)
+
+/* SPI instances --------------------------------------------------------- */
+#define SPI_SPI1_REG          SPI1
+#define SPI_SPI1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_SPI1EN)
+#define SPI_SPI1_CLK_HZ       APB2_HZ
+
+#define SPI_SPI2_REG          SPI2
+#define SPI_SPI2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_SPI2EN)
+#define SPI_SPI2_CLK_HZ       APB1_HZ
+
+/* I2C instances --------------------------------------------------------- */
+#define I2C_I2C1_REG          I2C1
+#define I2C_I2C1_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_I2C1EN)
+#define I2C_I2C1_CLK_HZ       APB1_HZ
+
+#define I2C_I2C2_REG          I2C2
+#define I2C_I2C2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_I2C2EN)
+#define I2C_I2C2_CLK_HZ       APB1_HZ
+
+/* timer instances ------------------------------------------------------- */
+#define TIM_TIM1_REG          TIM1
+#define TIM_TIM1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_TIM1EN)
+#define TIM_TIM1_CLK_HZ       APB2_TIM_HZ
+#define TIM_TIM1_IRQN         TIM1_UP_IRQn
+#define TIM_TIM1_ISR          TIM1_UP_IRQHandler
+
+#define TIM_TIM2_REG          TIM2
+#define TIM_TIM2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN)
+#define TIM_TIM2_CLK_HZ       APB1_TIM_HZ
+#define TIM_TIM2_IRQN         TIM2_IRQn
+#define TIM_TIM2_ISR          TIM2_IRQHandler
+
+#define TIM_TIM3_REG          TIM3
+#define TIM_TIM3_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_TIM3EN)
+#define TIM_TIM3_CLK_HZ       APB1_TIM_HZ
+#define TIM_TIM3_IRQN         TIM3_IRQn
+#define TIM_TIM3_ISR          TIM3_IRQHandler
+
+#define TIM_TIM6_REG          TIM6
+#define TIM_TIM6_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_TIM6EN)
+#define TIM_TIM6_CLK_HZ       APB1_TIM_HZ
+#define TIM_TIM6_IRQN         TIM6_IRQn
+#define TIM_TIM6_ISR          TIM6_IRQHandler
+
+/* ADC instances --------------------------------------------------------- */
+#define ADC_ADC1_REG          ADC1
+#define ADC_ADC1_CLK_ENABLE() (RCC->AHB2ENR |= RCC_AHB2ENR_ADCEN)
+#define ADC_ADC1_CLK_HZ       HCLK_HZ
+
+/* Synchronous ADC clock HCLK / 4, so no RCC kernel-clock mux is needed. */
+#define ADC_CLOCK_SETUP() (ADC12_COMMON->CCR |= ADC_CCR_CKMODE)
+#define ADC_PRESELECT(adc, ch) ((void)(adc), (void)(ch))
 
 #endif

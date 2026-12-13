@@ -128,7 +128,8 @@ ifeq ($(TZ),1)
       -mcmse $(TZ_DEFS),\
       -DFLASH_ORG=$(S_FLASH_ORG) -DFLASH_LEN=$(S_FLASH_LEN) -DRAM_ORG=$(S_RAM_ORG) -DRAM_LEN=$(TZ_S_RAM) \
       -DNSC_ORG=$(NSC_ORG) -DNSC_LEN=$(TZ_NSC),\
-      -Wl$(comma)--cmse-implib -Wl$(comma)--out-implib=$(SEC_IMPLIB),))
+      -Wl$(comma)--cmse-implib -Wl$(comma)--out-implib=$(SEC_IMPLIB) \
+      -Wl$(comma)--section-start=.gnu.sgstubs=$(NSC_ORG),))
   $(eval $(call IMAGE,nonsecure,NS,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS),\
       $(TZ_DEFS),\
       -DFLASH_ORG=$(NS_FLASH_ORG) -DFLASH_LEN=$(NS_FLASH_LEN) -DRAM_ORG=$(NS_RAM_ORG) -DRAM_LEN=$(NS_RAM_LEN),\
@@ -184,4 +185,4 @@ vendor-check:
 
 format:
 	@command -v clang-format >/dev/null || { echo "clang-format not installed"; exit 1; }
-	find app secure core chip drivers include boards -name '*.[ch]' | xargs clang-format -i
+	find app secure core chip drivers include boards tests -name '*.[ch]' | xargs clang-format -i

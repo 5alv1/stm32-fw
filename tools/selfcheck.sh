@@ -27,8 +27,8 @@ for tc in $TOOLCHAINS; do
     for b in $boards; do
         for tz in 0 1; do
             if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
-            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc" TZ="$tz" BUILD_DIR="build/selfcheck-$tc" 2>&1) || { bad "$tc $b TZ=$tz"; echo "$log" | grep -m5 error; continue; }
-            if echo "$log" | grep -q "warning:"; then bad "$tc $b TZ=$tz has warnings"; echo "$log" | grep -m5 warning:; else echo "  ok   $tc $b TZ=$tz"; fi
+            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc" TZ="$tz" BUILD_DIR="build/selfcheck-$tc" 2>&1) || { bad "$tc $b TZ=$tz"; echo "$log" | grep -m5 -i error || true; continue; }
+            if echo "$log" | grep -q "warning:"; then bad "$tc $b TZ=$tz has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $tc $b TZ=$tz"; fi
         done
     done
 done
@@ -36,6 +36,18 @@ done
 tc=${TOOLCHAINS##* }
 case $tc in clang) NM=llvm-nm; OBJDUMP=llvm-objdump; OBJCOPY=llvm-objcopy ;;
             *) NM=${ARM_GCC_PREFIX:-arm-none-eabi-}nm; OBJDUMP=${ARM_GCC_PREFIX:-arm-none-eabi-}objdump; OBJCOPY=${ARM_GCC_PREFIX:-arm-none-eabi-}objcopy ;; esac
+
+# Every driver API on every board: macros nobody expands are never compiled.
+echo "== driver smoke test (${TOOLCHAINS# })"
+for tc_s in $TOOLCHAINS; do
+    for b in $boards; do
+        for tz in 0 1; do
+            if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
+            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc_s" TZ="$tz" APP_SRCS=tests/hal_smoke.c BUILD_DIR="build/selfcheck-smoke" 2>&1) || { bad "$tc_s $b TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
+            if echo "$log" | grep -q "warning:"; then bad "$tc_s $b TZ=$tz smoke has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $tc_s $b TZ=$tz"; fi
+        done
+    done
+done
 
 echo "== vector tables ($tc)"
 for b in $boards; do
@@ -58,7 +70,7 @@ if [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"
     ./fw compdb >/dev/null
     n=0; total=0
-    for f in $(find app secure core chip drivers include boards -name '*.[ch]' | sort); do
+    for f in $(find app secure core chip drivers include boards tests -name '*.[ch]' | sort); do
         total=$((total + 1))
         diag=$("$CLANGD" --check="$f" --compile-commands-dir=. 2>&1 | grep -E '^E\[[^]]*\] \[[A-Za-z_-]+\] Line' || true)
         if [ -n "$diag" ]; then n=$((n + 1)); bad "$f"; echo "$diag" | head -3; fi

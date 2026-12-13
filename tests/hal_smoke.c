@@ -1,0 +1,68 @@
+/* hal_smoke.c - calls every driver API on instances all supported chips have,
+ * so each macro is expanded and each driver is linked on every board. It is a
+ * build test only: no pins are configured, don't flash it. */
+#include "adc.h"
+#include "clock.h"
+#include "gpio_irq.h"
+#include "i2c.h"
+#include "spi.h"
+#include "timer.h"
+#include "uart.h"
+#include "wdg.h"
+
+static volatile uint32_t events;
+
+void gpio_irq_handler(unsigned line)
+{
+    events |= 1u << line;
+}
+
+void TIM_TIM3_ISR(void)
+{
+    timer_ack(TIM3);
+    events++;
+}
+
+int main(void)
+{
+    uint8_t buf[4] = {0};
+    uint16_t raw = 0;
+
+    board_early_init();
+#if FW_WORLD != FW_WORLD_NS
+    clock_init();
+#endif
+    pins_init();
+    time_init();
+
+    gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 1u);
+
+    uart_init(UART_USART1, 115200u);
+    events += uart_write(USART1, buf, sizeof buf);
+    events += uart_read(USART1, buf, sizeof buf);
+    events += (uint32_t)uart_getc(USART1);
+
+    spi_init(SPI_SPI1, 1000000u, 0);
+    events += spi_transfer(SPI1, buf, buf, sizeof buf);
+
+    i2c_init(I2C_I2C1, 100000u);
+    i2c_init(I2C_I2C2, 400000u);
+    events += i2c_write(I2C1, 0x50, buf, sizeof buf);
+    events += i2c_read(I2C1, 0x50, buf, sizeof buf);
+    events += i2c_write_read(I2C2, 0x50, buf, 1, buf, sizeof buf);
+
+    timer_start(TIM_TIM3, 1000u, 1u);
+    pwm_init(TIM_TIM1, 1, 20000u);
+    pwm_set(TIM1, 1u, 250u);
+
+    events += adc_init(ADC_ADC1);
+    events += adc_read(ADC1, 4u, &raw);
+    events += raw;
+
+    wdg_start(500u);
+    for (;;) {
+        wdg_feed();
+        gpio_irq_disable(PIN_BUTTON);
+        timer_stop(TIM3);
+    }
+}

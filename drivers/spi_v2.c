@@ -1,0 +1,35 @@
+/* spi_v2.c - SPI with FIFO and CR2.DS data size (F0, F3, F7, G0, G4, L4, L5). */
+#include "spi.h"
+
+void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
+{
+    s->CR1 = 0;
+    /* DS = 0b0111: 8-bit frames. FRXTH: RXNE after one byte, not two. */
+    s->CR2 = (7u << SPI_CR2_DS_Pos) | SPI_CR2_FRXTH;
+    s->CR1 = SPI_CR1_MSTR | SPI_CR1_SSM | SPI_CR1_SSI | (div_bits << SPI_CR1_BR_Pos) |
+             ((mode & 2u) ? SPI_CR1_CPOL : 0u) | ((mode & 1u) ? SPI_CR1_CPHA : 0u);
+    s->CR1 |= SPI_CR1_SPE;
+}
+
+enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len)
+{
+    const uint8_t *out = tx;
+    uint8_t *in = rx;
+    /* An 8-bit access moves one byte; a 16-bit one would pack two. */
+    volatile uint8_t *dr = (volatile uint8_t *)&s->DR;
+
+    for (size_t i = 0; i < len; i++) {
+        if (fw_wait_set(&s->SR, SPI_SR_TXE) != FW_OK) {
+            return FW_ERR_TIMEOUT;
+        }
+        *dr = out ? out[i] : 0xFFu;
+        if (fw_wait_set(&s->SR, SPI_SR_RXNE) != FW_OK) {
+            return FW_ERR_TIMEOUT;
+        }
+        uint8_t b = *dr;
+        if (in) {
+            in[i] = b;
+        }
+    }
+    return fw_wait_clear(&s->SR, SPI_SR_BSY);
+}

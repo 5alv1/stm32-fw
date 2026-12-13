@@ -1,0 +1,55 @@
+/* status.h - result codes, bounded register waits and a short busy delay.
+ *
+ * Every blocking driver call gives up after CFG_IO_TIMEOUT_MS without
+ * progress. The timeout counts SysTick ticks, so call time_init() first and
+ * don't block from an interrupt that SysTick cannot preempt. */
+#ifndef FW_STATUS_H
+#define FW_STATUS_H
+
+#include "fw.h"
+#include "fw_time.h"
+
+#ifndef CFG_IO_TIMEOUT_MS
+#define CFG_IO_TIMEOUT_MS 100u
+#endif
+
+enum fw_status {
+    FW_OK = 0,
+    FW_ERR_TIMEOUT, /* a flag never changed */
+    FW_ERR_NACK,    /* I2C: nobody acknowledged */
+    FW_ERR_BUS      /* I2C: bus error or lost arbitration */
+};
+
+/* Wait until any bit of `mask` is set in *reg. */
+static inline enum fw_status fw_wait_set(const volatile uint32_t *reg, uint32_t mask)
+{
+    uint32_t start = millis();
+    while (!(*reg & mask)) {
+        if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+            return FW_ERR_TIMEOUT;
+        }
+    }
+    return FW_OK;
+}
+
+/* Wait until every bit of `mask` is clear in *reg. */
+static inline enum fw_status fw_wait_clear(const volatile uint32_t *reg, uint32_t mask)
+{
+    uint32_t start = millis();
+    while (*reg & mask) {
+        if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+            return FW_ERR_TIMEOUT;
+        }
+    }
+    return FW_OK;
+}
+
+/* At least `us` microseconds (every iteration takes more than one cycle). For
+ * analog start-up times; needs no timer and no division at run time. */
+static inline void fw_delay_us(uint32_t us)
+{
+    for (volatile uint32_t n = us * (HCLK_HZ / 1000000u); n != 0u; n--) {
+    }
+}
+
+#endif

@@ -5,6 +5,7 @@
  * config.h: CFG_CONSOLE_BAUD, CFG_IRQ_PRIO_CONSOLE
  */
 #include "console.h"
+#include "uart.h" /* UART_BRR */
 
 #if FW_USART_VERSION == 1
 #include "usart_v1.h"
@@ -14,10 +15,8 @@
 
 #define CON_REG        FW_XCAT(BOARD_CONSOLE, _REG)
 #define CON_CLK_ENABLE FW_XCAT(BOARD_CONSOLE, _CLK_ENABLE)
-#define CON_CLK_HZ     FW_XCAT(BOARD_CONSOLE, _CLK_HZ)
 #define CON_IRQN       FW_XCAT(BOARD_CONSOLE, _IRQN)
 #define CON_ISR        FW_XCAT(BOARD_CONSOLE, _ISR)
-#define CON_BRR_MUL    FW_XCAT(BOARD_CONSOLE, _BRR_MUL)
 
 #ifndef CFG_CONSOLE_BAUD
 #define CFG_CONSOLE_BAUD 115200u
@@ -29,9 +28,7 @@
 #define CFG_CONSOLE_RX_BUF 64u
 #endif
 
-/* Computed by the compiler: the clock is a constant, so no runtime division. */
-#define CON_BRR \
-    ((uint32_t)(((uint64_t)CON_BRR_MUL * CON_CLK_HZ + CFG_CONSOLE_BAUD / 2u) / CFG_CONSOLE_BAUD))
+#define CON_BRR UART_BRR(BOARD_CONSOLE, CFG_CONSOLE_BAUD)
 
 FW_STATIC_ASSERT(CON_BRR >= 16u && CON_BRR <= 0xFFFFFu,
                  "console baud rate not reachable from this peripheral clock");
@@ -43,7 +40,7 @@ static volatile uint32_t rx_head, rx_tail;
 void console_init(void)
 {
     CON_CLK_ENABLE();
-    usart_ll_init(CON_REG, CON_BRR);
+    usart_ll_init(CON_REG, CON_BRR, true);
     NVIC_SetPriority(CON_IRQN, CFG_IRQ_PRIO_CONSOLE);
     NVIC_EnableIRQ(CON_IRQN);
 }

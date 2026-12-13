@@ -28,6 +28,14 @@
 #define CFG_CONSOLE_RX_BUF 64u
 #endif
 
+/* Drivers ------------------------------------------------------------------ */
+#ifndef CFG_IO_TIMEOUT_MS
+#define CFG_IO_TIMEOUT_MS 100u /* blocking calls give up after this long */
+#endif
+#ifndef CFG_ADC_SMP
+#define CFG_ADC_SMP 7u /* sampling time code 0..7; 7 = longest */
+#endif
+
 /* SysTick ------------------------------------------------------------------ */
 #ifndef CFG_TICK_HZ
 #define CFG_TICK_HZ 1000u

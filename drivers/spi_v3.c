@@ -1,0 +1,39 @@
+/* spi_v3.c - SPI with CFG1/CFG2 and packet flags (G5, H5, H7, U5). */
+#include "spi.h"
+
+void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
+{
+    s->CR1 = 0;
+    /* Software NSS held high, set before MASTER so no mode fault fires. */
+    s->CR1 = SPI_CR1_SSI;
+    s->CFG1 = (7u << SPI_CFG1_DSIZE_Pos) | (div_bits << SPI_CFG1_MBR_Pos);
+    s->CFG2 = SPI_CFG2_MASTER | SPI_CFG2_SSM | ((mode & 2u) ? SPI_CFG2_CPOL : 0u) |
+              ((mode & 1u) ? SPI_CFG2_CPHA : 0u);
+    s->CR2 = 0; /* TSIZE = 0: endless transfer, one CSTART covers every call */
+    s->CR1 |= SPI_CR1_SPE;
+    s->CR1 |= SPI_CR1_CSTART;
+}
+
+enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len)
+{
+    const uint8_t *out = tx;
+    uint8_t *in = rx;
+    volatile uint8_t *txdr = (volatile uint8_t *)&s->TXDR;
+    volatile uint8_t *rxdr = (volatile uint8_t *)&s->RXDR;
+
+    for (size_t i = 0; i < len; i++) {
+        if (fw_wait_set(&s->SR, SPI_SR_TXP) != FW_OK) {
+            return FW_ERR_TIMEOUT;
+        }
+        *txdr = out ? out[i] : 0xFFu;
+        /* The byte has been received only once the last clock is out. */
+        if (fw_wait_set(&s->SR, SPI_SR_RXP) != FW_OK) {
+            return FW_ERR_TIMEOUT;
+        }
+        uint8_t b = *rxdr;
+        if (in) {
+            in[i] = b;
+        }
+    }
+    return FW_OK;
+}
