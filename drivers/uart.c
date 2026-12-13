@@ -123,6 +123,17 @@ enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len)
     return FW_OK;
 }
 
+enum fw_status uart_flush(USART_TypeDef *u)
+{
+    uint32_t start = millis();
+    while (!usart_ll_tx_done(u)) {
+        if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+            return FW_ERR_TIMEOUT;
+        }
+    }
+    return FW_OK;
+}
+
 int uart_getc(USART_TypeDef *u)
 {
     struct uart_rx *p = port_of(u);

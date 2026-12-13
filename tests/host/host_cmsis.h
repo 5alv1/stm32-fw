@@ -25,13 +25,21 @@ static inline void __NOP(void) {}
 static inline void __DSB(void) { __COMPILER_BARRIER(); }
 static inline void __ISB(void) { __COMPILER_BARRIER(); }
 static inline void __DMB(void) { __COMPILER_BARRIER(); }
-static inline void __WFI(void) {}
+/* Tests look at what the driver set up when it went to sleep (sim.h). */
+extern void (*sim_wfi)(void);
+extern uint32_t sim_primask;
+static inline void __WFI(void)
+{
+    if (sim_wfi) {
+        sim_wfi();
+    }
+}
 static inline void __WFE(void) {}
 static inline void __SEV(void) {}
-static inline void __enable_irq(void) {}
-static inline void __disable_irq(void) {}
-static inline uint32_t __get_PRIMASK(void) { return 0; }
-static inline void __set_PRIMASK(uint32_t v) { (void)v; }
+static inline void __enable_irq(void) { sim_primask = 0; }
+static inline void __disable_irq(void) { sim_primask = 1; }
+static inline uint32_t __get_PRIMASK(void) { return sim_primask; }
+static inline void __set_PRIMASK(uint32_t v) { sim_primask = v; }
 static inline uint32_t __RBIT(uint32_t v) { return v; }
 static inline uint8_t __CLZ(uint32_t v) { return v ? (uint8_t)__builtin_clz(v) : 32u; }
 

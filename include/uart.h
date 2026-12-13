@@ -58,6 +58,8 @@ void uart_rx_stop(USART_TypeDef *u);
 /* Bytes lost since uart_rx_start(): buffer full, or the interrupt came late. */
 uint32_t uart_rx_lost(USART_TypeDef *u);
 enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len);
+/* Returns once the last byte has left the pin. */
+enum fw_status uart_flush(USART_TypeDef *u);
 /* Fills the whole buffer, or returns FW_ERR_TIMEOUT. */
 enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len);
 /* Returns a received byte, or -1 if none is waiting. */

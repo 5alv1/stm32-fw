@@ -1,7 +1,7 @@
 VENDOR_DEVICE_REPO := cmsis-device-l5
 CHIP_C_SRCS       := rcc.c
 DRIVER_SRCS       := drivers/gpio_v2.c drivers/pins.c drivers/console.c \
-                     drivers/uart.c drivers/tim.c drivers/iwdg.c \
+                     drivers/uart.c drivers/tim.c drivers/iwdg.c drivers/power.c \
                      drivers/exti_v2.c drivers/spi_v2.c drivers/i2c_v2.c drivers/adc_v3.c
 
 # Cortex-M33 with TrustZone. With TZEN=0 (factory default) only the

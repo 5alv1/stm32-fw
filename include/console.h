@@ -6,6 +6,8 @@
 
 void console_init(void);
 void console_putc(char c);
+/* Returns once everything sent has left the pin (before pwr_stop()). */
+void console_flush(void);
 void console_puts(const char *s);
 void console_put_u32(uint32_t v);
 void console_put_hex(uint32_t v);

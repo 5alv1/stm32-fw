@@ -3,7 +3,7 @@
 VENDOR_DEVICE_REPO := stm32g5xx-dfp
 CHIP_C_SRCS        := rcc.c
 DRIVER_SRCS        := drivers/gpio_v2.c drivers/pins.c drivers/console.c \
-                      drivers/uart.c drivers/tim.c drivers/iwdg.c \
+                      drivers/uart.c drivers/tim.c drivers/iwdg.c drivers/power.c \
                       drivers/exti_v2.c drivers/spi_v3.c drivers/i2c_v2.c drivers/adc_v3.c
 
 # TrustZone: chip/stm32g5/tz.c (GTZC MPCBB SECCFGR[]), TZEN in FLASH_OPTSR2.

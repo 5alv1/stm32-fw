@@ -18,6 +18,7 @@ are in [Basics](basics.md#useful-macros).
 | [Timers and PWM](timer.md) | Periodic interrupts and PWM outputs |
 | [ADC](adc.md) | Analog input |
 | [Watchdog](watchdog.md) | Independent watchdog |
+| [Low power](power.md) | Sleep, Stop and Standby |
 | [Fuzzing](fuzzing.md) | Harnesses, on the PC or on the board |
 | [TrustZone](trustzone.md) | Secure and non-secure images |
 

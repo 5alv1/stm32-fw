@@ -9,6 +9,7 @@
 #include "fuzz.h"
 #include "gpio_irq.h"
 #include "i2c.h"
+#include "power.h"
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
@@ -196,6 +197,8 @@ void console_putc(char c) { (void)c; }
 void console_put_u32(uint32_t v) { (void)v; }
 void console_put_hex(uint32_t v) { (void)v; }
 
+void console_flush(void) {}
+
 void console_puts(const char *s)
 {
     (void)strlen(s); /* lets the sanitizer see an unterminated string */
@@ -275,6 +278,12 @@ enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len)
 {
     (void)u;
     touch(data, len);
+    return FW_OK;
+}
+
+enum fw_status uart_flush(USART_TypeDef *u)
+{
+    (void)u;
     return FW_OK;
 }
 
@@ -375,3 +384,18 @@ enum fw_status wdg_setup(uint32_t pr, uint32_t reload)
 }
 
 void wdg_feed(void) {}
+
+/* ---- low power: the PC does not sleep ----------------------------------- */
+void pwr_stop(void) {}
+
+/* Nothing comes back from Standby but a reset, which a harness cannot model. */
+void pwr_standby_enter(uint32_t pins)
+{
+    (void)pins;
+    fuzz_fail();
+}
+
+bool pwr_woke_from_standby(void)
+{
+    return false;
+}
