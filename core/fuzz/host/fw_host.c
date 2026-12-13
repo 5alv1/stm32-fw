@@ -27,6 +27,12 @@ static size_t stream_left;
 static uint32_t now;
 static gpio_irq_fn pin_handlers[16];
 static bool pin_enabled[16];
+static struct {
+    uint8_t *buf;
+    size_t size;
+    uint32_t head, tail, lost;
+    void (*handler)(void);
+} uart_ports[4];
 static void (*tim_handlers[6])(void);
 static bool tim_enabled[6];
 
@@ -40,6 +46,7 @@ void fuzz_feed(const uint8_t *data, size_t size)
     memset(pin_enabled, 0, sizeof pin_enabled);
     memset(tim_handlers, 0, sizeof tim_handlers);
     memset(tim_enabled, 0, sizeof tim_enabled);
+    memset(uart_ports, 0, sizeof uart_ports);
 }
 
 size_t fuzz_left(void)
@@ -201,7 +208,58 @@ int console_getc(void)
 
 void uart_setup(USART_TypeDef *u, uint32_t brr)
 {
-    (void)u, (void)brr;
+    (void)brr;
+    uart_ports[u - fw_host_usart].buf = NULL;
+}
+
+void uart_rx_setup(USART_TypeDef *u, uint8_t *buf, size_t size, void (*handler)(void))
+{
+    unsigned i = (unsigned)(u - fw_host_usart);
+    uart_ports[i].buf = buf;
+    uart_ports[i].size = size;
+    uart_ports[i].head = uart_ports[i].tail = uart_ports[i].lost = 0;
+    uart_ports[i].handler = handler;
+}
+
+void uart_rx_stop(USART_TypeDef *u)
+{
+    uart_ports[u - fw_host_usart].buf = NULL;
+}
+
+uint32_t uart_rx_lost(USART_TypeDef *u)
+{
+    return uart_ports[u - fw_host_usart].lost;
+}
+
+#define UART_DECL(stem) void stem##_ISR(void) __attribute__((weak));
+UART_VECTORS(UART_DECL)
+
+void fuzz_irq_uart(USART_TypeDef *u)
+{
+    unsigned i = (unsigned)(u - fw_host_usart);
+    if (!uart_ports[i].buf) {
+        return;
+    }
+/* A handler of the application's own replaces the buffering, as on the target. */
+#define UART_CALL(stem)               \
+    if (u == stem##_REG && stem##_ISR) { \
+        stem##_ISR();                 \
+        return;                       \
+    }
+    UART_VECTORS(UART_CALL)
+    int c = take_byte();
+    if (c < 0) {
+        return;
+    }
+    if (uart_ports[i].head - uart_ports[i].tail < uart_ports[i].size) {
+        uart_ports[i].buf[uart_ports[i].head++ % uart_ports[i].size] = (uint8_t)c;
+    } else {
+        uart_ports[i].lost++;
+        return;
+    }
+    if (uart_ports[i].handler) {
+        uart_ports[i].handler();
+    }
 }
 
 /* Reads every byte, so the sanitizer checks the caller's buffer. */
@@ -220,16 +278,32 @@ enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len)
     return FW_OK;
 }
 
-enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)
-{
-    (void)u;
-    return take_all(data, len);
-}
-
 int uart_getc(USART_TypeDef *u)
 {
-    (void)u;
-    return take_byte();
+    unsigned i = (unsigned)(u - fw_host_usart);
+    if (!uart_ports[i].buf) {
+        return take_byte();
+    }
+    if (uart_ports[i].tail == uart_ports[i].head) {
+        return -1;
+    }
+    return uart_ports[i].buf[uart_ports[i].tail++ % uart_ports[i].size];
+}
+
+enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)
+{
+    if (!uart_ports[u - fw_host_usart].buf) {
+        return take_all(data, len);
+    }
+    uint8_t *p = data;
+    for (size_t i = 0; i < len; i++) {
+        int c = uart_getc(u);
+        if (c < 0) {
+            return FW_ERR_TIMEOUT;
+        }
+        p[i] = (uint8_t)c;
+    }
+    return FW_OK;
 }
 
 /* ---- SPI, I2C, ADC, watchdog -------------------------------------------- */

@@ -46,6 +46,9 @@ void fuzz_pin_set(pin_t p, bool high);
 /* Raise an interrupt the code under test has enabled. */
 void fuzz_irq_gpio(unsigned line);
 void fuzz_irq_timer(TIM_TypeDef *t);
+/* A byte arrives on a port after uart_rx_start(): the next one of the stream is
+ * buffered and the handler runs. Does nothing once the stream is used up. */
+void fuzz_irq_uart(USART_TypeDef *u);
 #endif
 
 #endif

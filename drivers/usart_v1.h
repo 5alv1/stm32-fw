@@ -19,6 +19,14 @@ static inline bool usart_ll_tx_ready(USART_TypeDef *u) { return u->SR & USART_SR
 static inline bool usart_ll_tx_done(USART_TypeDef *u) { return u->SR & USART_SR_TC; }
 static inline void usart_ll_tx(USART_TypeDef *u, uint8_t b) { u->DR = b; }
 
+/* A byte was lost in the hardware. Ask before usart_ll_rx_irq(), which clears it. */
+static inline bool usart_ll_rx_overrun(USART_TypeDef *u) { return u->SR & USART_SR_ORE; }
+
+static inline void usart_ll_rx_irq_enable(USART_TypeDef *u, bool on)
+{
+    u->CR1 = on ? (u->CR1 | USART_CR1_RXNEIE) : (u->CR1 & ~USART_CR1_RXNEIE);
+}
+
 /* Reading SR then DR also clears an overrun, so no separate step is needed. */
 static inline int usart_ll_rx_irq(USART_TypeDef *u)
 {

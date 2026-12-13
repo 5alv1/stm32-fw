@@ -67,6 +67,9 @@
 #define UART_LPUART1_ISR          LPUART1_IRQHandler
 #define UART_LPUART1_BRR_MUL      256u
 
+/* Every instance above, for the driver's receive interrupt handlers. */
+#define UART_VECTORS(X) X(UART_USART1) X(UART_USART2) X(UART_LPUART1)
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \

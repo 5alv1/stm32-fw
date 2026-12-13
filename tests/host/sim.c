@@ -1,0 +1,42 @@
+/* sim.c - the address space and clock of the host driver tests (sim.h). */
+#define _GNU_SOURCE
+#include <string.h>
+#include <sys/mman.h>
+
+#include "sim.h"
+
+void (*sim_hw)(void);
+uint32_t SystemCoreClock = HCLK_HZ;
+
+static void map(uintptr_t base, size_t size)
+{
+    if (mmap((void *)base, size, PROT_READ | PROT_WRITE,
+             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0) !=
+        (void *)base) {
+        perror("sim: mmap");
+        exit(1);
+    }
+}
+
+__attribute__((constructor)) static void sim_init(void)
+{
+    map(0x08000000u, 0x00200000u);  /* flash, erased */
+    memset((void *)(uintptr_t)0x08000000u, 0xFF, 0x00200000u);
+    map(0x40000000u, 0x20000000u);  /* peripherals, both TrustZone aliases */
+    map(0xE0000000u, 0x00100000u);  /* core: NVIC, SysTick, SCB */
+}
+
+uint32_t millis(void)
+{
+    static uint32_t now;
+    if (sim_hw) {
+        sim_hw();
+    }
+    return now++;
+}
+
+void Default_Handler(void)
+{
+    puts("sim: unhandled interrupt");
+    exit(1);
+}

@@ -1,10 +1,19 @@
-/* uart.h - polled USART/LPUART on any instance chip.h describes.
+/* uart.h - USART/LPUART on any instance chip.h describes.
  *
  *   uart_init(UART_USART1, 115200u);          // baud must be a constant
  *   uart_write(USART1, "hi", 2);
  *
+ * Reception is polled unless you give the port a buffer, after uart_init():
+ *
+ *   static uint8_t rx[64];                    // size: a power of two
+ *   uart_rx_start(UART_USART1, rx, 2u);       // interrupt priority 2
+ *
+ * From then on uart_getc() and uart_read() take bytes from the buffer. A fourth
+ * argument names a function that the interrupt calls after storing a byte.
+ * A UART_<INST>_ISR of your own replaces the driver's handler entirely.
+ *
  * Add the TX/RX pins to BOARD_PINS. The instance named by BOARD_CONSOLE
- * belongs to console.h: don't uart_init() it a second time. */
+ * belongs to console.h: don't uart_init() or uart_rx_start() it. */
 #ifndef FW_UART_H
 #define FW_UART_H
 
@@ -23,7 +32,31 @@
         uart_setup(FW_XCAT(inst, _REG), UART_BRR(inst, baud));                      \
     } while (0)
 
+/* uart_rx_start(inst, buf, priority[, handler]); buf is a uint8_t array. */
+#define uart_rx_start(inst, buf, ...) \
+    FW_PICK2(__VA_ARGS__, FW_UART_RX_FN, FW_UART_RX, )(inst, buf, __VA_ARGS__)
+
+#define FW_UART_RX(inst, buf, priority) FW_UART_RX_FN(inst, buf, priority, NULL)
+
+#define FW_UART_RX_FN(inst, buf, priority, handler)                               \
+    do {                                                                          \
+        FW_STATIC_ASSERT(!__builtin_types_compatible_p(__typeof__(buf),           \
+                                                       __typeof__(&(buf)[0])),    \
+                         "uart_rx_start needs an array, not a pointer");          \
+        FW_STATIC_ASSERT(sizeof(buf) >= 2u && (sizeof(buf) & (sizeof(buf) - 1u)) == 0u, \
+                         "UART RX buffer size must be a power of two");           \
+        uart_rx_setup(FW_XCAT(inst, _REG), (buf), sizeof(buf), (handler));        \
+        NVIC_SetPriority(FW_XCAT(inst, _IRQN), (priority));                       \
+        NVIC_EnableIRQ(FW_XCAT(inst, _IRQN));                                     \
+    } while (0)
+
 void uart_setup(USART_TypeDef *u, uint32_t brr);
+/* What uart_rx_start() calls; `size` must be a power of two. */
+void uart_rx_setup(USART_TypeDef *u, uint8_t *buf, size_t size, void (*handler)(void));
+/* Back to polled reception; bytes still in the buffer are dropped. */
+void uart_rx_stop(USART_TypeDef *u);
+/* Bytes lost since uart_rx_start(): buffer full, or the interrupt came late. */
+uint32_t uart_rx_lost(USART_TypeDef *u);
 enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len);
 /* Fills the whole buffer, or returns FW_ERR_TIMEOUT. */
 enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len);

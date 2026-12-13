@@ -63,6 +63,7 @@ size_t fuzz_left(void);
 void fuzz_pin_set(pin_t p, bool high);
 void fuzz_irq_gpio(unsigned line);
 void fuzz_irq_timer(TIM_TypeDef *t);
+void fuzz_irq_uart(USART_TypeDef *u);              /* after uart_rx_start */
 ```
 
 These exist only here, so mark a harness that uses them `FUZZ_MODES: rehost`.

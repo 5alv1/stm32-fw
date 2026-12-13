@@ -89,6 +89,9 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define UART_USART2_ISR          USART2_IRQHandler
 #define UART_USART2_BRR_MUL      1u
 
+/* Every instance above, for the driver's receive interrupt handlers. */
+#define UART_VECTORS(X) X(UART_USART1) X(UART_USART2)
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) \
     ((line) < 2u ? EXTI0_1_IRQn : (line) < 4u ? EXTI2_3_IRQn : EXTI4_15_IRQn)
