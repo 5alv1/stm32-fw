@@ -140,6 +140,9 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define I2C_I2C2_CLK_HZ       APB1_HZ
 
 /* timer instances ------------------------------------------------------- */
+/* Every timer below, for the driver's interrupt handlers. */
+#define TIM_VECTORS(X) X(TIM_TIM1) X(TIM_TIM2) X(TIM_TIM3) X(TIM_TIM4)
+
 #define TIM_TIM1_REG          TIM1
 #define TIM_TIM1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_TIM1EN)
 #define TIM_TIM1_CLK_HZ       APB2_TIM_HZ

@@ -35,6 +35,10 @@
 #define FW_ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define FW_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 
+/* For one optional trailing argument: FW_PICK2(__VA_ARGS__, two, one, )
+ * expands to `one` when __VA_ARGS__ is one argument and `two` when it is two. */
+#define FW_PICK2(a, b, name, ...) name
+
 /* Clock source selectors used by config.h. */
 #define CLK_SRC_HSI 1
 #define CLK_SRC_HSE 2

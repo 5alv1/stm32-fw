@@ -23,6 +23,16 @@ void TIM_TIM3_ISR(void)
     events++;
 }
 
+static void on_button(unsigned line)
+{
+    events += line;
+}
+
+static void on_tick(void)
+{
+    events++;
+}
+
 int main(void)
 {
     uint8_t buf[4] = {0};
@@ -36,6 +46,7 @@ int main(void)
     time_init();
 
     gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 1u);
+    gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 1u, on_button);
 
     uart_init(UART_USART1, 115200u);
     events += uart_write(USART1, buf, sizeof buf);
@@ -52,6 +63,7 @@ int main(void)
     events += i2c_write_read(I2C2, 0x50, buf, 1, buf, sizeof buf);
 
     timer_start(TIM_TIM3, 1000u, 1u);
+    timer_start(TIM_TIM1, 100u, 1u, on_tick);
     pwm_init(TIM_TIM1, 1, 20000u);
     pwm_set(TIM1, 1u, 250u);
 

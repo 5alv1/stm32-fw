@@ -3,6 +3,14 @@
  *   timer_start(TIM_TIM3, 1000u, 2u);     // 1 kHz interrupt, priority 2
  *   void TIM_TIM3_ISR(void) { timer_ack(TIM3); ... }
  *
+ * or name your own handler, and the driver acknowledges the interrupt for you:
+ *
+ *   static void control_loop(void) { ... }
+ *   timer_start(TIM_TIM3, 1000u, 2u, control_loop);
+ *
+ * Use one or the other on a given timer: if TIM_TIM3_ISR is defined, it owns
+ * the vector and a handler passed to timer_start() is never called.
+ *
  *   pwm_init(TIM_TIM3, 1u, 20000u);       // channel 1, 20 kHz
  *   pwm_set(TIM3, 1u, 250u);              // 25.0 %
  *
@@ -22,10 +30,17 @@
     FW_STATIC_ASSERT((hz) > 0u && TIM_TICKS(clk, hz) >= 2u,                       \
                      "frequency too high for this timer clock")
 
-#define timer_start(inst, hz, priority)                                           \
+/* timer_start(inst, hz, priority[, handler]) */
+#define timer_start(inst, hz, ...) \
+    FW_PICK2(__VA_ARGS__, FW_TIMER_START_FN, FW_TIMER_START, )(inst, hz, __VA_ARGS__)
+
+#define FW_TIMER_START(inst, hz, priority) FW_TIMER_START_FN(inst, hz, priority, NULL)
+
+#define FW_TIMER_START_FN(inst, hz, priority, handler)                            \
     do {                                                                          \
         TIM_CHECK(FW_XCAT(inst, _CLK_HZ), hz);                                    \
         FW_XCAT(inst, _CLK_ENABLE)();                                             \
+        timer_set_handler(FW_XCAT(inst, _REG), (handler));                        \
         timer_setup(FW_XCAT(inst, _REG), TIM_PSC(FW_XCAT(inst, _CLK_HZ), hz),     \
                     TIM_ARR(FW_XCAT(inst, _CLK_HZ), hz));                         \
         NVIC_SetPriority(FW_XCAT(inst, _IRQN), (priority));                       \
@@ -44,6 +59,8 @@
 
 void timer_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr);
 void timer_stop(TIM_TypeDef *t);
+/* What the driver's handler for `t` calls; timer_start() sets it. */
+void timer_set_handler(TIM_TypeDef *t, void (*handler)(void));
 void pwm_setup(TIM_TypeDef *t, unsigned channel, uint32_t psc, uint32_t arr);
 /* duty in 1/1000 of the period, 0..1000; starts at 0. */
 void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille);

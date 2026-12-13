@@ -6,12 +6,21 @@ __attribute__((weak)) void gpio_irq_handler(unsigned line)
     (void)line;
 }
 
-void gpio_irq_enable(pin_t p, enum gpio_edge edge, uint32_t priority)
+static volatile gpio_irq_fn handlers[16];
+
+/* Parentheses: don't expand the gpio_irq_enable() macro from gpio_irq.h. */
+void (gpio_irq_enable)(pin_t p, enum gpio_edge edge, uint32_t priority)
+{
+    gpio_irq_attach(p, edge, priority, NULL);
+}
+
+void gpio_irq_attach(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_fn handler)
 {
     unsigned line = p & 15u;
     unsigned shift = (line & 3u) * 4u;
     uint32_t bit = 1u << line;
 
+    handlers[line] = handler; /* before the line is unmasked */
     SYSCFG_CLK_ENABLE();
     SYSCFG->EXTICR[line >> 2] =
         (SYSCFG->EXTICR[line >> 2] & ~(0xFu << shift)) | ((uint32_t)(p >> 4) << shift);
@@ -34,7 +43,12 @@ static void exti_dispatch(unsigned first, unsigned last)
     for (unsigned line = first; line <= last; line++) {
         if (EXTI->PR & (1u << line)) {
             EXTI->PR = 1u << line;
-            gpio_irq_handler(line);
+            gpio_irq_fn fn = handlers[line];
+            if (fn) {
+                fn(line);
+            } else {
+                gpio_irq_handler(line);
+            }
         }
     }
 }

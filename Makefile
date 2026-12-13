@@ -89,6 +89,7 @@ endif
 # $(4) extra cflags $(5) linker -D flags    $(6) extra link inputs/flags
 define IMAGE
 $(1)_DIR  := $(OUT)/$(1)
+# vectors.o stays last: weak handlers in drivers must win over its weak aliases.
 $(1)_OBJS := $$(addprefix $$($(1)_DIR)/,$$(patsubst %.c,%.o,$(3))) $$($(1)_DIR)/vectors.o
 $(1)_ELF  := $(OUT)/$(1).elf
 $(1)_CFLAGS := $(CFLAGS) -DFW_WORLD=FW_WORLD_$(2) $(4)

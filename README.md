@@ -173,11 +173,11 @@ checked by the compiler.
 | Header | API | Notes |
 |---|---|---|
 | `gpio.h` | `gpio_config`, `pin_write/read/toggle` | pins come from `BOARD_PINS` |
-| `gpio_irq.h` | `gpio_irq_enable/disable`, your `gpio_irq_handler(line)` | the driver owns the `EXTI*_IRQHandler` vectors |
+| `gpio_irq.h` | `gpio_irq_enable/disable`, optional handler argument, or your `gpio_irq_handler(line)` | the driver owns the `EXTI*_IRQHandler` vectors |
 | `uart.h` | `uart_init`, `uart_write`, `uart_read`, `uart_getc` | polled; `console.h` stays the debug UART |
 | `spi.h` | `spi_init`, `spi_transfer` | controller, 8-bit, you drive chip select |
 | `i2c.h` | `i2c_init`, `i2c_write`, `i2c_read`, `i2c_write_read` | controller, 7-bit, up to 400 kHz |
-| `timer.h` | `timer_start`, `timer_stop`, `timer_ack`, `pwm_init`, `pwm_set` | handler is `TIM_TIMx_ISR` |
+| `timer.h` | `timer_start`, `timer_stop`, `timer_ack`, `pwm_init`, `pwm_set` | optional handler argument, or define `TIM_TIMx_ISR` |
 | `adc.h` | `adc_init`, `adc_read` | single conversion, 12 bit |
 | `wdg.h` | `wdg_start`, `wdg_feed` | independent watchdog |
 
@@ -185,6 +185,21 @@ checked by the compiler.
 spi_init(SPI_SPI1, 1000000u, 0);          /* at most 1 MHz, mode 0 */
 if (spi_transfer(SPI1, tx, rx, sizeof tx) != FW_OK) { /* timed out */ }
 ```
+
+`gpio_irq_enable` and `timer_start` take an optional last argument, the function
+to call, so a handler can be named for what it does:
+
+```c
+static void on_button(unsigned line) { /* ... */ }
+static void control_loop(void) { /* ... */ }
+
+gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 2u, on_button);
+timer_start(TIM_TIM3, 1000u, 2u, control_loop);   /* no timer_ack() needed */
+```
+
+Without it, define `gpio_irq_handler(line)` or `TIM_TIMx_ISR` (which calls
+`timer_ack`) as before. On one timer use one style: a defined `TIM_TIMx_ISR`
+takes the vector and the handler argument is never called.
 
 Blocking calls return `enum fw_status` and give up after `CFG_IO_TIMEOUT_MS`;
 they need `time_init()`. Add each signal to `BOARD_PINS` with the AF number from

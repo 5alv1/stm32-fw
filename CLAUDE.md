@@ -65,7 +65,9 @@ Driver API (README "Drivers"): the register pointer is the handle; `*_init` is a
 macro taking a `<PERIPH>_<INSTANCE>` stem so dividers are computed and asserted
 at compile time; blocking calls return `enum fw_status` (`include/status.h`).
 Each chip picks its IP versions in `chip.mk` (`DRIVER_SRCS`) and `FW_*_VERSION`
-in `chip.h`. A new API also goes into `tests/hal_smoke.c`, or its macros are
+in `chip.h`. Calls that enable an interrupt take an optional handler
+argument, and the handler the user defines by name keeps working. A new timer
+goes into `TIM_VECTORS` in `chip.h`. A new API also goes into `tests/hal_smoke.c`, or its macros are
 never compiled.
 
 ## Conventions

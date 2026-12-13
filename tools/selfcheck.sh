@@ -45,6 +45,13 @@ for tc_s in $TOOLCHAINS; do
             if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
             log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc_s" TZ="$tz" APP_SRCS=tests/hal_smoke.c BUILD_DIR="build/selfcheck-smoke" 2>&1) || { bad "$tc_s $b TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
             if echo "$log" | grep -q "warning:"; then bad "$tc_s $b TZ=$tz smoke has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $tc_s $b TZ=$tz"; fi
+            # The timer driver's weak handler must have beaten the weak alias in
+            # vectors.c (it depends on link order).
+            elf="build/selfcheck-smoke/$b/app.elf"
+            [ "$tz" = 1 ] && elf="build/selfcheck-smoke/$b/nonsecure.elf"
+            $NM "$elf" | awk '$3 == "Default_Handler" { d = $1 }
+                              $3 ~ /^TIM1_([A-Z0-9_]*_)?UP[A-Z0-9_]*_IRQHandler$/ { t = $1 }
+                              END { exit !(t != "" && t != d) }' || bad "$tc_s $b TZ=$tz: TIM1 vector is not the driver's handler"
         done
     done
 done

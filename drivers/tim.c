@@ -19,6 +19,44 @@ void timer_stop(TIM_TypeDef *t)
     t->DIER &= ~TIM_DIER_UIE;
 }
 
+/* One slot per timer chip.h lists (TIM_VECTORS). */
+#define TIM_SLOT(stem) SLOT_##stem,
+enum { TIM_VECTORS(TIM_SLOT) SLOT_COUNT };
+
+static void (*volatile handlers[SLOT_COUNT])(void);
+
+void timer_set_handler(TIM_TypeDef *t, void (*handler)(void))
+{
+#define TIM_SET(stem)                  \
+    if (t == stem##_REG) {             \
+        handlers[SLOT_##stem] = handler; \
+    }
+    TIM_VECTORS(TIM_SET)
+}
+
+void Default_Handler(void); /* generated vectors.c */
+
+static void timer_dispatch(TIM_TypeDef *t, unsigned slot)
+{
+    void (*fn)(void) = handlers[slot];
+    if (!fn) {
+        Default_Handler(); /* enabled, but nobody handles it */
+    }
+    timer_ack(t);
+    fn();
+}
+
+/* Weak, so an application's own TIM_TIMx_ISR replaces it. These also beat the
+ * weak aliases in vectors.c because the linker takes the first weak definition
+ * and vectors.o is linked last. */
+#define TIM_HANDLER(stem)                          \
+    void stem##_ISR(void);                         \
+    __attribute__((weak)) void stem##_ISR(void)    \
+    {                                              \
+        timer_dispatch(stem##_REG, SLOT_##stem);   \
+    }
+TIM_VECTORS(TIM_HANDLER)
+
 static volatile uint32_t *ccr_of(TIM_TypeDef *t, unsigned channel)
 {
     switch (channel) {
