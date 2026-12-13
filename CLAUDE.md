@@ -121,6 +121,9 @@ host-test`): extend it with every driver change.
   280 MHz). G5: APB <= 140 MHz, ADC kernel <= 80 MHz (`RCC_CCIPR5.ADCDIV`).
   L5 has no boost bit: above 80 MHz is voltage range 0 plus a temporary AHB /2
   while switching. `tests/host/test_clock.c` runs `clock_init()` natively.
+- `CFG_DMA_USES` (include/dma.h) assigns or checks channels at build time. A new
+  route in chip.h is wrapped in `FW_DMA_PICK(name, ...)` and added to
+  `CHIP_DMA_NAMES`; `tests/dma_uses.c` holds the cases selfcheck builds.
 - DMA routes (`*_DMA` in chip.h): G0/L5/G5 request numbers are from ST's LL
   headers; F0 channels and F4 stream/channel pairs are from ST's Cube example
   projects. Don't add one without such a source. `drivers/dma_v1.c` = F0/G0/L5,
