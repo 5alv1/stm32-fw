@@ -159,6 +159,14 @@ host-test`): extend it with every driver change.
   I2C1 and ADC kernel clocks default to bus clocks (DFP `Descriptors/clock`).
 - Ubuntu's plain `gdb` is x86-only (`set architecture arm` fails); `fw doctor`
   detects this.
+- A TIM's `EGR=UG` sets UIF a moment later than the next register write, so
+  clearing SR afterwards leaves an interrupt pending (first tick at 0 ms on F030
+  and L552). `timer_setup` sets `CR1.URS`.
+- The non-secure SAU flash region must run to the end of flash: `NS_FLASH_LEN`
+  stops short of `FLASH_STORAGE`, and `flash.h` then SecureFaults.
+- L5 TZEN=1: after a reset the SAU is off and the debugger reads non-secure flash
+  as zeros, so `program ... verify` of the NS image always fails. `fw flash`
+  verifies it with `SAU_CTRL.ALLNS` set and `flash verify_bank`.
 
 ## Verification status
 
@@ -167,8 +175,17 @@ and clang/lld/clangd 18, including the driver smoke test, the host driver tests
 and the alternative clock configurations. The clang tools were unpacked into a
 temporary directory, so they are not installed there.
 
-**Not verified:** anything on real hardware. Check first on the G5: `adc_v3`
-calibration sequence and `spi_v3`, both written from headers only. First tasks:
+**Run on hardware** (2026-12-13; gcc and clang): the F030R8 and the L552 with
+TrustZone (80 and 110 MHz): clocks (also F030 HSE bypass), UART polled /
+interrupt / DMA on every wired port, `CFG_DMA_USES`, SPI and ADC with DMA,
+timers, PWM, EXTI, flash storage, IWDG, Standby, F030 Stop, `fw flash`,
+`fw debug` (F030).
+
+**Not verified:** the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
+real device (only NACK and MISO levels were seen). Non-secure code on the L5
+SecureFaults on system memory (ADC calibration, unique ID at `0x0BFA05xx`): no
+SAU region opens it. Check first on the G5: `adc_v3` calibration sequence and
+`spi_v3`, both written from headers only. First tasks:
 
 1. `./fw doctor`, then `TOOLCHAINS="gcc clang" tools/selfcheck.sh`. Fix
    anything GCC-specific: warnings flagged as failures, `-nostartfiles`,

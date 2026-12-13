@@ -4,13 +4,15 @@
 
 void timer_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr)
 {
-    t->CR1 = 0;
+    /* URS: only an overflow sets UIF, not the UG below. Clearing UIF after UG
+     * is not enough, the hardware can set it after the clear. */
+    t->CR1 = TIM_CR1_URS;
     t->PSC = psc;
     t->ARR = arr;
-    t->EGR = TIM_EGR_UG; /* load PSC now ... */
-    t->SR = 0;           /* ... without leaving an interrupt pending */
+    t->EGR = TIM_EGR_UG; /* load PSC now */
+    t->SR = 0;           /* drop an update left from before */
     t->DIER = TIM_DIER_UIE;
-    t->CR1 = TIM_CR1_CEN;
+    t->CR1 = TIM_CR1_URS | TIM_CR1_CEN;
 }
 
 void timer_stop(TIM_TypeDef *t)

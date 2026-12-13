@@ -864,6 +864,23 @@ def cmd_fuzz(a):
         die(str(e))
 
 
+def _l5_tz_flash(c):
+    """OpenOCD commands that program and verify both TrustZone images on an L5.
+    After a reset the SAU is off, the debugger's accesses are secure, and the
+    non-secure flash reads as zeros: a plain 'program ... verify' of that image
+    always fails. So verify it with the SAU set to 'everything non-secure'."""
+    secure, nonsecure = c.path("secure_phys.hex"), c.path("nonsecure.bin")
+    offset = int(c.info["TZ_S_FLASH"], 0)
+    addr = int(c.info["FLASH_BASE_NS"], 0) + offset
+    sau_ctrl = 0xE000EDD0
+    return [f"program {secure} verify",
+            "reset halt",
+            f"flash write_image erase {nonsecure} 0x{addr:08X}",
+            f"mww 0x{sau_ctrl:08X} 2",  # SAU_CTRL.ALLNS
+            f"flash verify_bank 0 {nonsecure} 0x{offset:X}",
+            f"mww 0x{sau_ctrl:08X} 0"]
+
+
 def cmd_flash(a):
     c = getattr(a, "ctx", None) or Ctx(a)
     if not a.no_build:
@@ -871,8 +888,11 @@ def cmd_flash(a):
     files = c.flash_files()
     if c.probe == "openocd":
         need("openocd", "Install it (apt install openocd) or use --probe stlink/probe-rs.")
-        cmds = [f"program {f} verify" for f in files] + ["reset run", "shutdown"]
-        run(c.openocd_base() + ["-c", "init; reset halt; " + "; ".join(cmds)])
+        if c.is_tz and c.info["CHIP_FAMILY"] == "stm32l5":
+            cmds = _l5_tz_flash(c)
+        else:
+            cmds = [f"program {f} verify" for f in files]
+        run(c.openocd_base() + ["-c", "init; reset halt; " + "; ".join(cmds + ["reset run", "shutdown"])])
     elif c.probe == "stlink":
         need("st-flash", "Install stlink-tools (apt install stlink-tools).")
         for i, f in enumerate(files):

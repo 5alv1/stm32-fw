@@ -27,7 +27,9 @@ static void sau_region(uint32_t n, uint32_t start, uint32_t end_incl, bool nsc)
 void tz_cpu_init(void)
 {
     /* Everything not covered by a region stays secure. */
-    sau_region(0, TZ_NS_FLASH_ORG, TZ_NS_FLASH_ORG + TZ_NS_FLASH_LEN - 1u, false);
+    /* To the end of flash, not TZ_NS_FLASH_LEN: that stops short of the pages
+     * flash.h stores data in, which are the non-secure world's too. */
+    sau_region(0, TZ_NS_FLASH_ORG, FW_FLASH_BASE + FW_FLASH_SIZE - 1u, false);
     sau_region(1, TZ_NSC_ORG, TZ_NSC_ORG + TZ_NSC - 1u, true);
     sau_region(2, TZ_NS_RAM_ORG, TZ_NS_RAM_ORG + TZ_NS_RAM_LEN - 1u, false);
     sau_region(3, PERIPH_BASE_NS, PERIPH_BASE_NS + 0x0FFFFFFFu, false);
