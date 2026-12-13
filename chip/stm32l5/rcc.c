@@ -1,0 +1,64 @@
+/* chip/stm32l5/rcc.c - program the values chip.h derived.
+ * With TrustZone this runs in the secure image only; the non-secure image
+ * uses the same compile-time frequencies without touching RCC. */
+#include "clock.h"
+
+#define WAIT(cond)    \
+    while (!(cond)) { \
+    }
+
+/* RCC_CFGR SW/SWS and RCC_PLLCFGR PLLSRC encodings on L5. */
+#define SW_HSI     1u
+#define SW_HSE     2u
+#define SW_PLL     3u
+#define PLLSRC_MSI 1u
+#define PLLSRC_HSI 2u
+#define PLLSRC_HSE 3u
+
+void clock_init(void)
+{
+    RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+    (void)RCC->APB1ENR1;
+#if CLK_NEEDS_RANGE1
+    PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | (1u << PWR_CR1_VOS_Pos);
+    WAIT(!(PWR->SR2 & PWR_SR2_VOSF));
+#endif
+
+#if CFG_CLK_SRC == CLK_SRC_HSI
+    RCC->CR |= RCC_CR_HSION;
+    WAIT(RCC->CR & RCC_CR_HSIRDY);
+#elif CFG_CLK_SRC == CLK_SRC_HSE
+    RCC->CR |= RCC_CR_HSEON | (BOARD_HSE_BYPASS ? RCC_CR_HSEBYP : 0u);
+    WAIT(RCC->CR & RCC_CR_HSERDY);
+#endif
+
+    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | (CLK_FLASH_WS << FLASH_ACR_LATENCY_Pos);
+    WAIT((FLASH->ACR & FLASH_ACR_LATENCY) == (CLK_FLASH_WS << FLASH_ACR_LATENCY_Pos));
+
+    RCC->CFGR = (RCC->CFGR & ~(RCC_CFGR_HPRE | RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2)) |
+                (CLK_PPRE_BITS(APB1_DIV) << RCC_CFGR_PPRE1_Pos) |
+                (CLK_PPRE_BITS(APB2_DIV) << RCC_CFGR_PPRE2_Pos);
+
+#if CLK_USE_PLL
+    RCC->CR &= ~RCC_CR_PLLON;
+    WAIT(!(RCC->CR & RCC_CR_PLLRDY));
+    RCC->PLLCFGR = ((CFG_CLK_SRC == CLK_SRC_HSE   ? PLLSRC_HSE
+                     : CFG_CLK_SRC == CLK_SRC_HSI ? PLLSRC_HSI
+                                                  : PLLSRC_MSI)
+                    << RCC_PLLCFGR_PLLSRC_Pos) |
+                   ((CFG_PLL_M - 1u) << RCC_PLLCFGR_PLLM_Pos) | (CFG_PLL_N << RCC_PLLCFGR_PLLN_Pos) |
+                   ((CFG_PLL_R / 2u - 1u) << RCC_PLLCFGR_PLLR_Pos) | RCC_PLLCFGR_PLLREN;
+    RCC->CR |= RCC_CR_PLLON;
+    WAIT(RCC->CR & RCC_CR_PLLRDY);
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_PLL << RCC_CFGR_SW_Pos);
+    WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_PLL);
+#elif CFG_CLK_SRC == CLK_SRC_HSI
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSI << RCC_CFGR_SW_Pos);
+    WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSI);
+#elif CFG_CLK_SRC == CLK_SRC_HSE
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSE << RCC_CFGR_SW_Pos);
+    WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSE);
+#endif
+
+    SystemCoreClock = HCLK_HZ;
+}

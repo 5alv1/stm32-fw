@@ -1,0 +1,32 @@
+{
+    // IntelliSense: clangd reads compile_commands.json (written by './fw use' and
+    // './fw compdb'), which holds the exact flags of every source file for
+    // every board, so nothing shows red whichever board is selected.
+    "clangd.arguments": [
+        "--compile-commands-dir=${workspaceFolder}",
+        "--query-driver=**/arm-none-eabi-*,**/clang*",
+        "--background-index",
+        "--header-insertion=never"
+    ],
+    // Two engines at once give duplicate or conflicting squiggles. clangd is the
+    // one this template is checked against; remove this line to use Microsoft's
+    // C/C++ engine instead (it reads the same database, see c_cpp_properties.json).
+    "C_Cpp.intelliSenseEngine": "disabled",
+
+    "files.associations": {
+        "*.ld.in": "linkerscript",
+        "fw": "python",
+        "*.mk": "makefile"
+    },
+    "search.exclude": {
+        "build/**": true,
+        "vendor/**": true
+    },
+    "files.watcherExclude": {
+        "build/**": true,
+        "vendor/**": true
+    },
+    "editor.formatOnSave": false,
+    "[c]": { "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd" },
+    "cortex-debug.variableUseNaturalFormat": true
+}

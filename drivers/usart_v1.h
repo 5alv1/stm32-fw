@@ -1,0 +1,35 @@
+/* usart_v1.h - USART with SR/DR registers (F1, F2, F4, L1). */
+#ifndef FW_USART_V1_H
+#define FW_USART_V1_H
+
+#include "fw.h"
+
+/* Only meaningful on chips whose chip.h says FW_USART_VERSION == 1; editors
+ * show it greyed out (not as errors) when browsing with another chip. */
+#if FW_USART_VERSION == 1
+
+static inline void usart_ll_init(USART_TypeDef *u, uint32_t brr)
+{
+    u->CR1 = 0;
+    u->BRR = brr;
+    u->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
+}
+
+static inline bool usart_ll_tx_ready(USART_TypeDef *u) { return u->SR & USART_SR_TXE; }
+static inline bool usart_ll_tx_done(USART_TypeDef *u) { return u->SR & USART_SR_TC; }
+static inline void usart_ll_tx(USART_TypeDef *u, uint8_t b) { u->DR = b; }
+
+/* Reading SR then DR also clears an overrun, so no separate step is needed. */
+static inline int usart_ll_rx_irq(USART_TypeDef *u)
+{
+    uint32_t sr = u->SR;
+    if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
+        uint8_t b = (uint8_t)u->DR;
+        return (sr & USART_SR_RXNE) ? b : -1;
+    }
+    return -1;
+}
+
+#endif /* FW_USART_VERSION */
+
+#endif

@@ -1,0 +1,89 @@
+/* chip/stm32g0/chip.h - STM32G0 family facts and clock-tree derivation.
+ *
+ * The G0 has a single APB bus and a PLL with M (1..8), N (8..86), R (2..8).
+ * Inputs: CFG_CLK_SRC, CFG_SYSCLK_HZ, BOARD_HSE_HZ, BOARD_HSE_BYPASS.
+ * Optional overrides: CFG_PLL_M, CFG_PLL_R.
+ */
+#ifndef FW_CHIP_H
+#define FW_CHIP_H
+
+/* Normally reached through fw.h; including it here as well lets an editor
+ * open this header on its own with config.h and board.h in scope. */
+#include "fw_base.h"
+#include "clock_util.h"
+
+#define FW_USART_VERSION 2
+#define CHIP_RESET_HZ    16000000u /* HSI16 */
+#define CHIP_HSI_HZ      16000000u
+#define CHIP_SYSCLK_MAX  64000000u
+#define CHIP_APB_MAX     64000000u
+#define CHIP_VCO_MIN     64000000u
+#define CHIP_VCO_MAX     344000000u
+
+/* ----------------------------------------------------------- clock tree -- */
+#if CFG_CLK_SRC == CLK_SRC_HSE
+#define CLK_SRC_HZ BOARD_HSE_HZ
+#elif CFG_CLK_SRC == CLK_SRC_HSI
+#define CLK_SRC_HZ CHIP_HSI_HZ
+#else
+#error "STM32G0: CFG_CLK_SRC must be CLK_SRC_HSI or CLK_SRC_HSE"
+#endif
+
+#define CLK_USE_PLL (CFG_SYSCLK_HZ != CLK_SRC_HZ)
+
+#ifndef CFG_PLL_M
+#define CFG_PLL_M (CLK_SRC_HZ / 4000000u) /* 4 MHz PLL input */
+#endif
+#define CLK_PLL_REF_HZ (CLK_SRC_HZ / CFG_PLL_M)
+#ifndef CFG_PLL_R
+#define CFG_PLL_R \
+    ((CHIP_VCO_MIN + CFG_SYSCLK_HZ - 1u) / CFG_SYSCLK_HZ < 2u ? 2u : (CHIP_VCO_MIN + CFG_SYSCLK_HZ - 1u) / CFG_SYSCLK_HZ)
+#endif
+#define CFG_PLL_N  (CFG_SYSCLK_HZ / CLK_PLL_REF_HZ * CFG_PLL_R)
+#define CLK_VCO_HZ (CLK_PLL_REF_HZ * CFG_PLL_N)
+
+#define SYSCLK_HZ   CFG_SYSCLK_HZ
+#define HCLK_HZ     SYSCLK_HZ
+#define APB1_DIV    CLK_BUS_DIV(HCLK_HZ, CHIP_APB_MAX)
+#define APB1_HZ     (HCLK_HZ / APB1_DIV)
+#define APB2_DIV    APB1_DIV /* single bus: aliases keep generic code working */
+#define APB2_HZ     APB1_HZ
+#define APB1_TIM_HZ CLK_TIM_HZ(APB1_HZ, APB1_DIV)
+#define APB2_TIM_HZ APB1_TIM_HZ
+
+/* Flash wait states, voltage range 1. */
+#define CLK_FLASH_WS (HCLK_HZ <= 24000000u ? 0u : HCLK_HZ <= 48000000u ? 1u : 2u)
+
+FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32G0 runs at 64 MHz at most");
+#if CLK_USE_PLL
+FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 8u, "PLLM out of range 1..8");
+FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 2660000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 2.66-16 MHz");
+FW_STATIC_ASSERT(CFG_PLL_N >= 8u && CFG_PLL_N <= 86u, "PLLN out of range 8..86");
+FW_STATIC_ASSERT(CFG_PLL_R >= 2u && CFG_PLL_R <= 8u, "PLLR out of range 2..8");
+FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
+FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
+#endif
+
+/* -------------------------------------------------------- clock enables -- */
+#define GPIO_CLK_ENABLE(port_idx)         \
+    do {                                  \
+        RCC->IOPENR |= 1u << (port_idx);  \
+        (void)RCC->IOPENR;                \
+    } while (0)
+
+/* ------------------------------------------------------ UART instances -- */
+#define UART_USART1_REG          USART1
+#define UART_USART1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_USART1EN)
+#define UART_USART1_CLK_HZ       APB1_HZ
+#define UART_USART1_IRQN         USART1_IRQn
+#define UART_USART1_ISR          USART1_IRQHandler
+#define UART_USART1_BRR_MUL      1u
+
+#define UART_USART2_REG          USART2
+#define UART_USART2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_USART2EN)
+#define UART_USART2_CLK_HZ       APB1_HZ
+#define UART_USART2_IRQN         USART2_IRQn
+#define UART_USART2_ISR          USART2_IRQHandler
+#define UART_USART2_BRR_MUL      1u
+
+#endif

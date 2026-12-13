@@ -1,0 +1,72 @@
+#!/bin/sh
+# selfcheck.sh - everything that can be verified without hardware.
+#
+#   tools/selfcheck.sh            all checks, both toolchains if installed
+#   TOOLCHAINS=clang tools/selfcheck.sh
+#
+# 1. every board (and TZ variants) builds with no warnings
+# 2. vector tables: console IRQ slot -> its handler, Reset, SysTick, stack
+# 3. TrustZone: SG veneers in NSC, BXNS returns, BLXNS world switch
+# 4. clangd --check: zero diagnostics on every .c/.h (skipped without clangd)
+set -eu
+cd "$(dirname "$0")/.."
+
+fail=0
+bad() { echo "  FAIL $*"; fail=1; }
+
+if [ -z "${TOOLCHAINS:-}" ]; then
+    TOOLCHAINS=""
+    command -v "${ARM_GCC_PREFIX:-arm-none-eabi-}gcc" >/dev/null 2>&1 && TOOLCHAINS="gcc"
+    command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1 && TOOLCHAINS="$TOOLCHAINS clang"
+fi
+[ -n "$TOOLCHAINS" ] || { echo "no toolchain found"; exit 1; }
+
+boards=$(ls boards)
+echo "== build (${TOOLCHAINS# })"
+for tc in $TOOLCHAINS; do
+    for b in $boards; do
+        for tz in 0 1; do
+            if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
+            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc" TZ="$tz" BUILD_DIR="build/selfcheck-$tc" 2>&1) || { bad "$tc $b TZ=$tz"; echo "$log" | grep -m5 error; continue; }
+            if echo "$log" | grep -q "warning:"; then bad "$tc $b TZ=$tz has warnings"; echo "$log" | grep -m5 warning:; else echo "  ok   $tc $b TZ=$tz"; fi
+        done
+    done
+done
+
+tc=${TOOLCHAINS##* }
+case $tc in clang) NM=llvm-nm; OBJDUMP=llvm-objdump; OBJCOPY=llvm-objcopy ;;
+            *) NM=${ARM_GCC_PREFIX:-arm-none-eabi-}nm; OBJDUMP=${ARM_GCC_PREFIX:-arm-none-eabi-}objdump; OBJCOPY=${ARM_GCC_PREFIX:-arm-none-eabi-}objcopy ;; esac
+
+echo "== vector tables ($tc)"
+for b in $boards; do
+    python3 -I tools/check_vectors.py "$b" "build/selfcheck-$tc/$b/app.elf" "$NM" "$OBJCOPY" || fail=1
+done
+
+echo "== TrustZone ($tc)"
+for b in $boards; do
+    d="build/selfcheck-$tc/$b"
+    [ -f "$d/secure.elf" ] || continue
+    dis=$($OBJDUMP -d "$d/secure.elf")
+    echo "$dis" | grep -q "sg$\|sg\b" && echo "  ok   $b: SG veneers present" || bad "$b: no SG veneers"
+    echo "$dis" | grep -q "bxns" && echo "  ok   $b: BXNS returns" || bad "$b: no BXNS"
+    echo "$dis" | grep -q "blxns" && echo "  ok   $b: BLXNS world switch" || bad "$b: no BLXNS"
+    [ -f "$d/secure_phys.hex" ] && echo "  ok   $b: secure_phys.hex" || bad "$b: secure_phys.hex missing"
+done
+
+CLANGD=$(command -v clangd || command -v clangd-18 || command -v clangd-19 || true)
+if [ -n "$CLANGD" ]; then
+    echo "== clangd ($(basename "$CLANGD"))"
+    ./fw compdb >/dev/null
+    n=0; total=0
+    for f in $(find app secure core chip drivers include boards -name '*.[ch]' | sort); do
+        total=$((total + 1))
+        diag=$("$CLANGD" --check="$f" --compile-commands-dir=. 2>&1 | grep -E '^E\[[^]]*\] \[[A-Za-z_-]+\] Line' || true)
+        if [ -n "$diag" ]; then n=$((n + 1)); bad "$f"; echo "$diag" | head -3; fi
+    done
+    [ "$n" = 0 ] && echo "  ok   $total files, 0 diagnostics"
+else
+    echo "== clangd: not installed, skipped"
+fi
+
+rm -rf build/selfcheck-*
+[ "$fail" = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

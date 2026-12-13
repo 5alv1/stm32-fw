@@ -1,0 +1,15 @@
+/* console.h - the board's debug UART (BOARD_CONSOLE), interrupt-driven RX. */
+#ifndef FW_CONSOLE_H
+#define FW_CONSOLE_H
+
+#include "fw.h"
+
+void console_init(void);
+void console_putc(char c);
+void console_puts(const char *s);
+void console_put_u32(uint32_t v);
+void console_put_hex(uint32_t v);
+/* Returns the next received byte, or -1 if none is waiting. */
+int console_getc(void);
+
+#endif

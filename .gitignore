@@ -1,0 +1,6 @@
+build/
+vendor/
+compile_commands.json
+fw.env
+.cache/
+__pycache__/

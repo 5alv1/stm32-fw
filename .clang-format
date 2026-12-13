@@ -1,0 +1,13 @@
+# Starting point only: change it to your style, then './fw' users run
+# 'make format'. Vendor code (vendor/) is never reformatted.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AlignConsecutiveMacros: AcrossComments
+AlignEscapedNewlines: Left
+IndentPPDirectives: None
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve

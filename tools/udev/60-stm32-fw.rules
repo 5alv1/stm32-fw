@@ -1,0 +1,16 @@
+# ST-LINK V2 / V2-1 / V3 (all Nucleo and Discovery boards). Gives the logged-in
+# user access to the probe, so openocd/st-flash/probe-rs work without sudo.
+#   sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+ACTION!="add|change", GOTO="stm32_fw_end"
+SUBSYSTEM!="usb|tty|hidraw", GOTO="stm32_fw_end"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3748", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374b", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374d", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374e", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374f", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3752", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3753", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3754", MODE="660", TAG+="uaccess"
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3757", MODE="660", TAG+="uaccess"
+LABEL="stm32_fw_end"

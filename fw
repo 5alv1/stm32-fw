@@ -1,0 +1,691 @@
+#!/usr/bin/env python3
+"""fw - build, flash, debug and monitor STM32 firmware from a Linux shell.
+
+    ./fw use nucleo_l552ze_q --tz     remember board/options in fw.env (+ refresh VS Code files)
+    ./fw build                        build every image for the current board
+    ./fw flash                        build, then program the board
+    ./fw debug                        start a GDB server and attach GDB
+    ./fw monitor                      serial console on the ST-LINK virtual COM port
+    ./fw doctor                       check tools, permissions and udev rules
+
+Run './fw <command> -h' for options. Settings are resolved in this order:
+command-line flag > environment variable (FW_*) > fw.env > default.
+Only the Python standard library is used.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import select
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+ENV_FILE = os.path.join(ROOT, "fw.env")
+
+DEFAULTS = {
+    "FW_BOARD": "nucleo_f030r8",
+    "FW_TZ": "0",
+    "FW_TOOLCHAIN": "gcc",
+    "FW_PROBE": "openocd",            # openocd | stlink | probe-rs
+    "FW_OPENOCD_INTERFACE": "interface/stlink.cfg",
+    # Debugger: any GDB-compatible front end. It is started as
+    #   $FW_GDB $FW_GDB_FLAGS <elf> -x build/<board>/fw-debug.gdb
+    # e.g. FW_GDB=gdb-multiarch, FW_GDB=pwndbg, or FW_GDB=gdb FW_GDB_FLAGS="-q -x ~/.gef.py"
+    "FW_GDB": "gdb",
+    "FW_GDB_FLAGS": "-q",
+    "FW_GDB_PORT": "3333",
+    "FW_GDB_REMOTE": "",              # host:port of a GDB server on another machine
+    "FW_GDB_LISTEN": "localhost",     # 0.0.0.0 to let other machines attach
+    "FW_PORT": "",                    # serial port, auto-detected when empty
+    "FW_BAUD": "115200",
+    "FW_JOBS": str(os.cpu_count() or 2),
+}
+
+
+# ----------------------------------------------------------------- helpers --
+def die(msg, code=1):
+    print(f"fw: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def note(msg):
+    print(f"fw: {msg}", file=sys.stderr)
+
+
+def read_env_file():
+    vals = {}
+    if os.path.exists(ENV_FILE):
+        for line in open(ENV_FILE, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip()
+    return vals
+
+
+def setting(name, cli_value=None):
+    if cli_value not in (None, ""):
+        return str(cli_value)
+    if os.environ.get(name):
+        return os.environ[name]
+    return read_env_file().get(name, DEFAULTS.get(name, ""))
+
+
+def run(cmd, check=True, **kw):
+    print("+ " + " ".join(shlex.quote(c) for c in cmd), file=sys.stderr)
+    r = subprocess.run(cmd, **kw)
+    if check and r.returncode != 0:
+        sys.exit(r.returncode)
+    return r
+
+
+def need(tool, hint):
+    if not shutil.which(tool):
+        die(f"'{tool}' not found on PATH. {hint}")
+
+
+class Ctx:
+    """Resolved settings plus the build description reported by 'make info'."""
+
+    def __init__(self, a):
+        self.board = setting("FW_BOARD", getattr(a, "board", None))
+        tz = getattr(a, "tz", None)
+        self.tz = "1" if tz else setting("FW_TZ")
+        self.toolchain = setting("FW_TOOLCHAIN", getattr(a, "toolchain", None))
+        self.probe = setting("FW_PROBE", getattr(a, "probe", None))
+        self.release = getattr(a, "release", False)
+        self._info = None
+
+    def make_args(self):
+        args = [f"BOARD={self.board}", f"TOOLCHAIN={self.toolchain}", f"TZ={self.tz}"]
+        if self.release:
+            args.append("OPT=-O2")
+        return args
+
+    def make(self, *targets, check=True, quiet=False):
+        cmd = ["make", "-C", ROOT, f"-j{setting('FW_JOBS')}"] + self.make_args() + list(targets)
+        if quiet:
+            return subprocess.run(cmd + ["-s"], capture_output=True, text=True)
+        return run(cmd, check=check)
+
+    @property
+    def info(self):
+        if self._info is None:
+            r = self.make("info", quiet=True)
+            if r.returncode != 0:
+                die(r.stderr.strip() or "make info failed")
+            self._info = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+        return self._info
+
+    def path(self, name):
+        return os.path.join(ROOT, self.info["OUT"], name)
+
+    @property
+    def images(self):
+        return self.info["IMAGES"].split()
+
+    @property
+    def is_tz(self):
+        return self.info["TZ"] == "1"
+
+    def flash_files(self):
+        """Files to program, at physical (non-secure alias) flash addresses."""
+        if self.is_tz:
+            return [self.path("secure_phys.hex"), self.path("nonsecure.hex")]
+        return [self.path("app.hex")]
+
+    def elfs(self):
+        return [self.path(f"{i}.elf") for i in self.images]
+
+    def openocd_base(self):
+        target = self.info.get("OPENOCD_TARGET")
+        if not target:
+            die(f"board {self.board} has no OPENOCD_TARGET in board.mk")
+        return ["openocd", "-f", setting("FW_OPENOCD_INTERFACE"), "-f", target]
+
+    def gdb(self):
+        return setting("FW_GDB")
+
+    def gdb_flags(self):
+        return [os.path.expanduser(t) for t in shlex.split(setting("FW_GDB_FLAGS"))]
+
+
+# ---------------------------------------------------------------- commands --
+def cmd_use(a):
+    vals = read_env_file()
+    vals["FW_BOARD"] = a.board
+    vals["FW_TZ"] = "1" if a.tz else "0"
+    for k, v in (("FW_TOOLCHAIN", a.toolchain), ("FW_PROBE", a.probe)):
+        if v:
+            vals[k] = v
+    if not os.path.isdir(os.path.join(ROOT, "boards", a.board)):
+        die(f"unknown board '{a.board}' (see './fw boards')")
+    with open(ENV_FILE, "w", encoding="utf-8") as f:
+        f.write("# Written by './fw use'. Environment variables override these.\n")
+        for k in sorted(vals):
+            f.write(f"{k}={vals[k]}\n")
+    note(f"now using {a.board}" + (" (TrustZone)" if a.tz else ""))
+    if not a.no_ide:
+        a2 = argparse.Namespace(board=None, tz=None, toolchain=None, probe=None, release=False)
+        cmd_vscode(a2)
+
+
+def cmd_build(a):
+    Ctx(a).make("all")
+
+
+def cmd_clean(a):
+    Ctx(a).make("clean")
+
+
+def all_vendor_repos():
+    repos = []
+    for mk in sorted(glob.glob(os.path.join(ROOT, "chip", "*", "chip.mk"))):
+        m = re.search(r"^VENDOR_DEVICE_REPO\s*:?=\s*(\S+)", open(mk, encoding="utf-8").read(), re.M)
+        if m and m.group(1) not in repos:
+            repos.append(m.group(1))
+    return repos
+
+
+def cmd_vendor(a):
+    """Fetch headers for every chip family (default), so that IntelliSense has
+    exact flags for all files, or only the current board's with --current."""
+    if a.current:
+        Ctx(a).make("vendor")
+        return
+    vendor_dir = os.environ.get("VENDOR_DIR", "vendor")
+    run([os.path.join(ROOT, "tools", "fetch_vendor.sh"), os.path.join(ROOT, vendor_dir)]
+        + all_vendor_repos(), cwd=ROOT)
+
+
+def cmd_size(a):
+    c = Ctx(a)
+    c.make("all")
+    tool = "llvm-size" if c.toolchain == "clang" else "arm-none-eabi-size"
+    for elf in c.elfs():
+        run([tool, "-A" if a.sections else "-B", elf])
+
+
+def cmd_boards(a):
+    for d in sorted(glob.glob(os.path.join(ROOT, "boards", "*", "board.mk"))):
+        name = os.path.basename(os.path.dirname(d))
+        mk = open(d, encoding="utf-8").read()
+        fam = re.search(r"CHIP_FAMILY\s*:?=\s*(\S+)", mk)
+        title = mk.splitlines()[0].lstrip("# ").strip()
+        chipmk = os.path.join(ROOT, "chip", fam.group(1) if fam else "", "chip.mk")
+        tz = os.path.exists(chipmk) and re.search(r"TZ_CAPABLE\s*:?=\s*1", open(chipmk).read())
+        print(f"{name:18} {('TZ' if tz else '  ')}  {title}")
+
+
+def cmd_new_board(a):
+    src = os.path.join(ROOT, "boards", a.from_board)
+    dst = os.path.join(ROOT, "boards", a.name)
+    if not os.path.isdir(src):
+        die(f"no board '{a.from_board}'")
+    if os.path.exists(dst):
+        die(f"boards/{a.name} already exists")
+    shutil.copytree(src, dst)
+    note(f"created boards/{a.name} from {a.from_board}. Now edit:")
+    print(f"  boards/{a.name}/board.mk   chip family, device header, CPU flags, memory sizes, debug target")
+    print(f"  boards/{a.name}/board.h    crystal, default clock, console UART, BOARD_PINS table")
+
+
+def cmd_flash(a):
+    c = Ctx(a)
+    if not a.no_build:
+        c.make("all")
+    files = c.flash_files()
+    if c.probe == "openocd":
+        need("openocd", "Install it (apt install openocd) or use --probe stlink/probe-rs.")
+        cmds = [f"program {f} verify" for f in files] + ["reset run", "shutdown"]
+        run(c.openocd_base() + ["-c", "init; reset halt; " + "; ".join(cmds)])
+    elif c.probe == "stlink":
+        need("st-flash", "Install stlink-tools (apt install stlink-tools).")
+        for i, f in enumerate(files):
+            extra = ["--reset"] if i == len(files) - 1 else []
+            run(["st-flash"] + extra + ["--format", "ihex", "write", f])
+    elif c.probe == "probe-rs":
+        need("probe-rs", "See https://probe.rs/docs/getting-started/installation/")
+        chip = c.info["PROBERS_CHIP"]
+        for f in files:
+            run(["probe-rs", "download", "--chip", chip, "--binary-format", "hex", f])
+        run(["probe-rs", "reset", "--chip", chip])
+    else:
+        die(f"unknown probe '{c.probe}' (openocd, stlink, probe-rs)")
+
+
+def cmd_erase(a):
+    c = Ctx(a)
+    if c.probe == "openocd":
+        run(c.openocd_base() + ["-c", "init; reset halt; flash erase_sector 0 0 last; shutdown"])
+    elif c.probe == "stlink":
+        run(["st-flash", "erase"])
+    else:
+        run(["probe-rs", "erase", "--chip", c.info["PROBERS_CHIP"]])
+
+
+def cmd_reset(a):
+    c = Ctx(a)
+    if c.probe == "openocd":
+        run(c.openocd_base() + ["-c", "init; reset run; shutdown"])
+    elif c.probe == "stlink":
+        run(["st-flash", "reset"])
+    else:
+        run(["probe-rs", "reset", "--chip", c.info["PROBERS_CHIP"]])
+
+
+def gdbserver_cmd(c):
+    port = setting("FW_GDB_PORT")
+    listen = setting("FW_GDB_LISTEN")
+    if c.probe == "openocd":
+        need("openocd", "Install it (apt install openocd).")
+        return c.openocd_base() + ["-c", f"bindto {listen}", "-c", f"gdb_port {port}",
+                                   "-c", "tcl_port disabled", "-c", "telnet_port disabled"]
+    if c.probe == "probe-rs":
+        need("probe-rs", "See https://probe.rs")
+        return ["probe-rs", "gdb", "--chip", c.info["PROBERS_CHIP"],
+                "--gdb-connection-string", f"{listen}:{port}"]
+    if c.probe == "stlink":
+        need("st-util", "Install stlink-tools.")
+        return ["st-util", "-p", port]
+    die(f"unknown probe '{c.probe}'")
+
+
+def cmd_gdbserver(a):
+    c = Ctx(a)
+    note("GDB server on port " + setting("FW_GDB_PORT") + " (Ctrl-C to stop)")
+    os.execvp(gdbserver_cmd(c)[0], gdbserver_cmd(c))
+
+
+def cmd_debug(a):
+    c = Ctx(a)
+    if not a.no_build:
+        c.make("all")
+    gdb = c.gdb()
+    need(gdb, "Set FW_GDB to your debugger (gdb, gdb-multiarch, pwndbg...).")
+    remote = setting("FW_GDB_REMOTE")
+    server = None
+    if not remote:
+        server = subprocess.Popen(gdbserver_cmd(c), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                  start_new_session=True)
+        time.sleep(1.5)
+        if server.poll() is not None:
+            die("GDB server exited:\n" + server.stderr.read().decode(errors="replace"))
+        remote = f"localhost:{setting('FW_GDB_PORT')}"
+    script = write_gdb_script(c, remote, load=a.load)
+    cmd = [gdb] + c.gdb_flags() + [c.elfs()[0], "-x", script]
+    try:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C belongs to GDB
+        run(cmd, check=False)
+    finally:
+        if server:
+            os.killpg(server.pid, signal.SIGTERM)
+
+
+def write_gdb_script(c, remote, load=False):
+    """Session commands in plain GDB syntax, so any GDB front end can run them.
+    Add your own with FW_GDB_FLAGS="-x my.gdb" (runs before this script)."""
+    elfs = c.elfs()
+    lines = ["# Generated by './fw debug'."]
+    for extra in elfs[1:]:  # TrustZone: non-secure symbols on top of the secure ones
+        lines.append(f"add-symbol-file {extra}")
+    lines.append(f"target extended-remote {remote}")
+    if c.probe == "openocd":
+        lines.append("monitor reset halt")
+    if load:
+        lines += [f"load {e}" for e in elfs]
+    lines.append("break main")
+    path = c.path("fw-debug.gdb")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+def gdb_supports_arm(gdb):
+    try:
+        r = subprocess.run([gdb, "-nx", "-batch", "-ex", "set architecture arm"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and "Undefined item" not in r.stderr
+
+
+def find_serial_port():
+    for pat in ("/dev/serial/by-id/*STLINK*", "/dev/serial/by-id/*STMicroelectronics*",
+                "/dev/ttyACM*"):
+        hits = sorted(glob.glob(pat))
+        if hits:
+            return hits[0]
+    return None
+
+
+def cmd_monitor(a):
+    import termios
+    import tty
+
+    port = setting("FW_PORT", a.port) or find_serial_port()
+    if not port:
+        die("no serial port found; pass --port /dev/ttyACM0 (is the board plugged in?)")
+    baud = int(setting("FW_BAUD", a.baud))
+    speed = getattr(termios, f"B{baud}", None)
+    if speed is None:
+        die(f"baud {baud} not supported by termios")
+    try:
+        fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    except PermissionError:
+        die(f"permission denied on {port}: add yourself to the 'dialout' group "
+            "(sudo usermod -aG dialout $USER), then log in again")
+    attrs = termios.tcgetattr(fd)
+    attrs[0] = 0                                  # iflag
+    attrs[1] = 0                                  # oflag
+    attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    attrs[3] = 0                                  # lflag
+    attrs[4] = attrs[5] = speed
+    attrs[6][termios.VMIN] = 0
+    attrs[6][termios.VTIME] = 0
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+
+    note(f"{port} @ {baud}, Ctrl-] to quit")
+    stdin = sys.stdin.fileno()
+    interactive = os.isatty(stdin)
+    old = termios.tcgetattr(stdin) if interactive else None
+    try:
+        if interactive:
+            tty.setraw(stdin)
+        while True:
+            r, _, _ = select.select([fd, stdin] if interactive else [fd], [], [])
+            if fd in r:
+                data = os.read(fd, 1024)
+                os.write(sys.stdout.fileno(), data.replace(b"\n", b"\r\n") if interactive else data)
+            if interactive and stdin in r:
+                ch = os.read(stdin, 64)
+                if b"\x1d" in ch:
+                    break
+                os.write(fd, ch)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if old:
+            termios.tcsetattr(stdin, termios.TCSADRAIN, old)
+        os.close(fd)
+        print()
+
+
+def cmd_provision_tz(a):
+    c = Ctx(a)
+    c.tz = "1"
+    c._info = None
+    info = c.info
+    if info.get("TZ_CAPABLE") != "1":
+        die(f"{c.board} has no TrustZone support")
+    page = int(info["FLASH_PAGE"], 0)
+    s_flash = int(info["TZ_S_FLASH"], 0)
+    bank = int(info["FLASH_BANK"], 0)
+    if s_flash > bank or s_flash % page:
+        die("TZ_S_FLASH must be a multiple of the page size and fit in bank 1")
+    pend = s_flash // page - 1
+    secwm1 = (pend << 16) | 0x00          # bank 1: pages 0..pend secure
+    secwm2 = 0x0000007F                   # bank 2: start > end = no secure page
+    tcl = ("init; reset halt; "
+           "stm32l4x trustzone 0 enable; "
+           f"stm32l4x option_write 0 0x50 0x{secwm1:08X} 0x007F007F; "
+           f"stm32l4x option_write 0 0x60 0x{secwm2:08X} 0x007F007F; "
+           "stm32l4x option_load 0; shutdown")
+    cmd = c.openocd_base() + ["-c", tcl]
+    print("This will set option bytes on the connected STM32L5:")
+    print(f"  TZEN = 1, bank 1 pages 0..{pend} secure ({s_flash // 1024} KB), bank 2 non-secure")
+    print("  Going back to TZEN = 0 needs an RDP regression, which erases the whole flash.")
+    print("Command:\n  " + " ".join(shlex.quote(x) for x in cmd))
+    if not a.yes:
+        print("\nDry run. Re-run with --yes to execute.")
+        return
+    need("openocd", "Install openocd >= 0.12 (stm32l4x trustzone command).")
+    run(cmd)
+
+
+def _compile_entries(make_args):
+    r = subprocess.run(["make", "-C", ROOT, "-Bn", "V=1"] + make_args + ["all"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return None, r.stderr.strip()
+    entries = []
+    for line in r.stdout.splitlines():
+        if " -c " not in line or " -o " not in line:
+            continue
+        try:
+            argv = shlex.split(line)
+        except ValueError:
+            continue
+        src = argv[argv.index("-c") + 1]
+        entries.append({"directory": ROOT, "arguments": argv, "file": os.path.normpath(os.path.join(ROOT, src))})
+    return entries, ""
+
+
+def cmd_compdb(a, quiet=False):
+    """compile_commands.json for clangd / VS Code IntelliSense.
+
+    The current board's flags come first. Then every other board (and the
+    TrustZone variant of TZ-capable ones) contributes entries for the files
+    only it compiles, so a file from another family still gets its own exact
+    flags and nothing shows up red, whichever board is selected."""
+    c = Ctx(a)
+    if c.make("vendor-check", quiet=True).returncode != 0:
+        die("vendor headers missing: run './fw vendor' first (IntelliSense needs them)")
+    entries, err = _compile_entries(c.make_args())
+    if entries is None:
+        die(err)
+    seen = {e["file"] for e in entries}
+    skipped = []
+    for mk in sorted(glob.glob(os.path.join(ROOT, "boards", "*", "board.mk"))):
+        board = os.path.basename(os.path.dirname(mk))
+        base = [f"BOARD={board}", f"TOOLCHAIN={c.toolchain}"]
+        if subprocess.run(["make", "-s", "-C", ROOT] + base + ["vendor-check"],
+                          capture_output=True).returncode != 0:
+            skipped.append(board)
+            continue
+        for tz in ("0", "1"):
+            more, _ = _compile_entries(base + [f"TZ={tz}"])
+            if more is None:
+                continue  # TZ=1 on a board without TrustZone
+            for e in more:
+                if e["file"] not in seen and "/build/" not in e["file"]:
+                    seen.add(e["file"])
+                    entries.append(e)
+    out = os.path.join(ROOT, "compile_commands.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(entries, f, indent=1)
+    if not quiet:
+        note(f"wrote compile_commands.json ({len(entries)} files, current board {c.board})")
+    if skipped:
+        note("no headers for " + ", ".join(sorted(set(skipped)))
+             + ": their files will show errors in the editor. Run './fw vendor' to fetch all.")
+
+
+def find_svd(c):
+    dev = c.info.get("DEVICE_HEADER", "").replace(".h", "")
+    for p in glob.glob(os.path.join(ROOT, "vendor", "*", "SVD", "*.svd")):
+        if os.path.basename(p).lower().startswith(dev[:9].lower()):
+            return os.path.relpath(p, ROOT)
+    return setting("FW_SVD") or None
+
+
+def cmd_vscode(a):
+    """Regenerate .vscode/launch.json and compile_commands.json for the current board."""
+    c = Ctx(a)
+    cmd_compdb(a, quiet=True)
+    elfs = [os.path.relpath(e, ROOT) for e in c.elfs()]
+    target = c.info.get("OPENOCD_TARGET", "")
+    gdb = c.gdb()
+    svd = find_svd(c)
+    common = {
+        "type": "cortex-debug",
+        "cwd": "${workspaceFolder}",
+        "executable": elfs[0],
+        "gdbPath": gdb,                      # FW_GDB, resolved through PATH
+        "debuggerArgs": c.gdb_flags(),       # FW_GDB_FLAGS
+        "runToEntryPoint": "main",
+        "showDevDebugOutput": "none",
+    }
+    if len(elfs) > 1:
+        common["symbolFiles"] = [{"file": e} for e in elfs]
+        common["loadFiles"] = elfs
+    if svd:
+        common["svdFile"] = svd
+    configs = [
+        dict(common, name=f"{c.board}: debug (OpenOCD)", request="launch", servertype="openocd",
+             configFiles=[setting("FW_OPENOCD_INTERFACE"), target], preLaunchTask="fw: build"),
+        dict(common, name=f"{c.board}: attach (OpenOCD)", request="attach", servertype="openocd",
+             configFiles=[setting("FW_OPENOCD_INTERFACE"), target]),
+        dict(common, name=f"{c.board}: debug via './fw gdbserver' (any probe, any host)",
+             request="attach", servertype="external",
+             gdbTarget=setting("FW_GDB_REMOTE") or f"localhost:{setting('FW_GDB_PORT')}"),
+    ]
+    os.makedirs(os.path.join(ROOT, ".vscode"), exist_ok=True)
+    with open(os.path.join(ROOT, ".vscode", "launch.json"), "w", encoding="utf-8") as f:
+        f.write("// Generated by './fw vscode' (also run by './fw use'). Edits are overwritten.\n")
+        json.dump({"version": "0.2.0", "configurations": configs}, f, indent=4)
+    # Keep the board picker in tasks.json in step with boards/.
+    tasks = os.path.join(ROOT, ".vscode", "tasks.json")
+    if os.path.exists(tasks):
+        boards = sorted(os.path.basename(os.path.dirname(m))
+                        for m in glob.glob(os.path.join(ROOT, "boards", "*", "board.mk")))
+        txt = open(tasks, encoding="utf-8").read()
+        txt = re.sub(r'("id": "board",.*?"options": )\[[^\]]*\]',
+                     lambda m: m.group(1) + json.dumps(boards), txt, flags=re.S)
+        with open(tasks, "w", encoding="utf-8") as f:
+            f.write(txt)
+    note(f"VS Code: launch.json + compile_commands.json updated for {c.board}"
+         + (" (TrustZone)" if c.is_tz else ""))
+
+
+def cmd_doctor(a):
+    c = Ctx(a)
+    ok = True
+
+    def check(label, good, fix=""):
+        nonlocal ok
+        print(f"  [{'ok' if good else '!!'}] {label}" + ("" if good or not fix else f"\n       -> {fix}"))
+        ok &= bool(good)
+
+    print(f"board {c.board}, toolchain {c.toolchain}, probe {c.probe}, TZ={c.tz}")
+    check("make", shutil.which("make"), "apt install make")
+    if c.toolchain == "gcc":
+        pre = os.environ.get("ARM_GCC_PREFIX", "arm-none-eabi-")
+        check(f"{pre}gcc", shutil.which(pre + "gcc"),
+              "apt install gcc-arm-none-eabi, or unpack Arm GNU Toolchain and set ARM_GCC_PREFIX")
+    else:
+        check("clang", shutil.which("clang"), "apt install clang lld llvm")
+        check("ld.lld", shutil.which("ld.lld"), "apt install lld")
+        check("llvm-objcopy", shutil.which("llvm-objcopy"), "apt install llvm")
+    tool = {"openocd": "openocd", "stlink": "st-flash", "probe-rs": "probe-rs"}.get(c.probe, c.probe)
+    check(tool, shutil.which(tool), {"openocd": "apt install openocd",
+                                     "st-flash": "apt install stlink-tools",
+                                     "probe-rs": "https://probe.rs"}.get(tool, ""))
+    g = c.gdb()
+    check(f"debugger FW_GDB={g}", shutil.which(g),
+          "install it, or set FW_GDB (e.g. gdb-multiarch on Debian/Ubuntu)")
+    if shutil.which(g):
+        check(f"{g} understands Arm targets", gdb_supports_arm(g),
+              "this build of gdb is host-only: use gdb-multiarch or arm-none-eabi-gdb")
+    vendor_ok = c.make("vendor-check", quiet=True).returncode == 0
+    check("vendor headers", vendor_ok, "./fw vendor")
+    rules = glob.glob("/etc/udev/rules.d/*") + glob.glob("/usr/lib/udev/rules.d/*") + \
+        glob.glob("/lib/udev/rules.d/*")
+    st_rules = [r for r in rules if re.search(r"stlink|openocd|probe-rs|stm32", r, re.I)]
+    check("udev rules for ST-LINK", st_rules,
+          "sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/ && "
+          "sudo udevadm control --reload && sudo udevadm trigger")
+    try:
+        import grp
+        groups = {grp.getgrgid(g).gr_name for g in os.getgroups()}
+    except Exception:
+        groups = set()
+    check("user in 'dialout' (serial console)", "dialout" in groups or os.geteuid() == 0,
+          "sudo usermod -aG dialout $USER (then log in again)")
+    port = find_serial_port()
+    check("ST-LINK virtual COM port", port, "plug the board in (USB)")
+    if port:
+        print(f"       {port}")
+    sys.exit(0 if ok else 1)
+
+
+# -------------------------------------------------------------------- main --
+def main():
+    p = argparse.ArgumentParser(prog="fw", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", metavar="<command>")
+
+    def add(name, fn, help_, build_opts=True, probe=False):
+        sp = sub.add_parser(name, help=help_, description=help_)
+        if build_opts:
+            sp.add_argument("-b", "--board", help="board directory name (FW_BOARD)")
+            sp.add_argument("--tz", action="store_true", default=None,
+                            help="TrustZone build: secure + non-secure images (FW_TZ=1)")
+            sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"], help="(FW_TOOLCHAIN)")
+            sp.add_argument("--release", action="store_true", help="build with -O2")
+        if probe:
+            sp.add_argument("-p", "--probe", choices=["openocd", "stlink", "probe-rs"],
+                            help="(FW_PROBE)")
+        sp.set_defaults(fn=fn)
+        return sp
+
+    sp = sub.add_parser("use", help="set the default board/options (writes fw.env)")
+    sp.add_argument("board")
+    sp.add_argument("--tz", action="store_true")
+    sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"])
+    sp.add_argument("-p", "--probe", choices=["openocd", "stlink", "probe-rs"])
+    sp.add_argument("--no-ide", action="store_true", help="do not refresh VS Code files")
+    sp.set_defaults(fn=cmd_use)
+
+    add("build", cmd_build, "build all images for the board")
+    add("clean", cmd_clean, "remove this board's build output")
+    sp = add("vendor", cmd_vendor, "fetch CMSIS core + device headers for every chip family")
+    sp.add_argument("--current", action="store_true", help="only the current board's family")
+    sp = add("size", cmd_size, "build and print image sizes")
+    sp.add_argument("-A", dest="sections", action="store_true", help="per-section sizes")
+    sub.add_parser("boards", help="list boards").set_defaults(fn=cmd_boards)
+    sp = sub.add_parser("new-board", help="create a board by copying an existing one")
+    sp.add_argument("name")
+    sp.add_argument("--from", dest="from_board", default="nucleo_f030r8")
+    sp.set_defaults(fn=cmd_new_board)
+
+    sp = add("flash", cmd_flash, "build and program the board", probe=True)
+    sp.add_argument("--no-build", action="store_true")
+    add("erase", cmd_erase, "mass-erase the flash", probe=True)
+    add("reset", cmd_reset, "reset the target", probe=True)
+    add("gdbserver", cmd_gdbserver,
+        "run a GDB server in the foreground (FW_GDB_LISTEN=0.0.0.0 to share it)", probe=True)
+    sp = add("debug", cmd_debug, "start a GDB server (unless FW_GDB_REMOTE) and attach GDB",
+             probe=True)
+    sp.add_argument("--load", action="store_true", help="program the image(s) from GDB first")
+    sp.add_argument("--no-build", action="store_true")
+
+    sp = sub.add_parser("monitor", help="serial console (Ctrl-] quits)")
+    sp.add_argument("--port")
+    sp.add_argument("--baud")
+    sp.set_defaults(fn=cmd_monitor)
+
+    sp = add("provision-tz", cmd_provision_tz,
+             "STM32L5: enable TrustZone and set flash watermarks (option bytes)", probe=True)
+    sp.add_argument("--yes", action="store_true", help="actually write the option bytes")
+
+    add("compdb", cmd_compdb, "write compile_commands.json")
+    add("vscode", cmd_vscode, "regenerate .vscode/launch.json + compile_commands.json")
+    add("doctor", cmd_doctor, "check tools, permissions and udev rules", probe=True)
+
+    a = p.parse_args()
+    if not a.cmd:
+        p.print_help()
+        sys.exit(0)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

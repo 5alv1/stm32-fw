@@ -1,0 +1,332 @@
+# stm32-fw
+
+A small, vendor-neutral firmware template and build system for STM32, made for
+Linux and for working on remote machines. There's no STM32CubeIDE, no CubeMX
+and no HAL: you get ARM's CMSIS core headers, ST's register headers, a Makefile,
+and a `./fw` command for building, flashing, debugging and the serial console.
+
+You configure it with plain C macros. Clock dividers, baud-rate registers and
+memory maps are worked out **at compile time**, and an impossible combination
+stops the build with a readable message, so the board never boots wrong:
+
+```
+chip/stm32f0/chip.h:50: error: static assertion failed: STM32F0 runs at 48 MHz at most
+```
+
+| Board | Chip | Core | Status |
+|---|---|---|---|
+| `nucleo_f030r8` | STM32F030R8 | Cortex-M0 | full (clock, GPIO, console) |
+| `nucleo_l552ze_q` | STM32L552ZE | Cortex-M33 | full, **plus TrustZone** (`--tz`) |
+| `nucleo_g564re` | STM32G564RE | Cortex-M33 | HSI 64 MHz only; PLL1 and TrustZone not ported yet |
+| `nucleo_f401re` | STM32F401RE | Cortex-M4F | example port |
+| `nucleo_g071rb` | STM32G071RB | Cortex-M0+ | example port |
+
+All five build without warnings and have been checked at the binary level
+(vector tables, TrustZone veneers, memory layout). **None has run on real
+hardware yet.** See "Verification status" below.
+
+---
+
+## Quick start
+
+```sh
+# 1. Tools (Debian/Ubuntu names; see "Requirements" for others)
+sudo apt install make python3 git gcc-arm-none-eabi openocd gdb-multiarch
+sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+sudo usermod -aG dialout $USER          # serial console; log out and back in
+
+# 2. Headers: CMSIS core + device headers for every family, shallow clones from GitHub
+./fw vendor
+
+# 3. Pick a board (stored in fw.env), then build, flash, watch
+./fw use nucleo_f030r8
+./fw flash
+./fw monitor                             # Ctrl-] quits
+```
+
+`./fw doctor` checks every one of these steps and prints the fix for anything
+missing.
+
+The example application blinks the user LED, prints a banner with the board name
+and clock speed on the ST-LINK virtual COM port, and echoes whatever you type.
+
+---
+
+## The `fw` command
+
+`fw` is a single Python file that uses only the standard library. It calls the
+Makefile for builds and wraps the probe tools for everything else.
+
+| Command | What it does |
+|---|---|
+| `fw use <board> [--tz] [-t gcc\|clang] [-p probe]` | Set defaults in `fw.env`, refresh VS Code files |
+| `fw build [--release]` | Build every image for the board (`-O2` with `--release`) |
+| `fw flash [--no-build]` | Build, then program the board |
+| `fw debug [--load]` | Start a GDB server and attach your debugger to it |
+| `fw gdbserver` | Run only the GDB server, in the foreground |
+| `fw monitor [--port P] [--baud B]` | Serial console; finds the ST-LINK port on its own |
+| `fw size [-A]` | Image sizes (`-A`: per section) |
+| `fw erase`, `fw reset` | Mass-erase / reset the target |
+| `fw boards` | List boards (`TZ` = TrustZone-capable) |
+| `fw new-board <name> [--from <board>]` | Copy a board as a starting point |
+| `fw vendor [--current]` | Fetch CMSIS + device headers for every family (or only the current board's) |
+| `fw provision-tz [--yes]` | STM32L5: enable TrustZone in the option bytes (dry run without `--yes`) |
+| `fw compdb`, `fw vscode` | Regenerate `compile_commands.json` / `.vscode/launch.json` |
+| `fw doctor` | Check tools, debugger, udev rules, groups, serial port |
+
+Any option can be passed per command (`./fw build -b nucleo_g564re`) without
+changing `fw.env`.
+
+### Settings
+
+Settings are resolved in this order: command-line flag, then environment
+variable, then `fw.env`, then the default.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FW_BOARD` | `nucleo_f030r8` | board directory under `boards/` |
+| `FW_TZ` | `0` | `1` = TrustZone build (secure + non-secure images) |
+| `FW_TOOLCHAIN` | `gcc` | `gcc` (arm-none-eabi) or `clang` (clang + lld) |
+| `FW_PROBE` | `openocd` | `openocd`, `stlink` (stlink-tools), `probe-rs` |
+| `FW_GDB` | `gdb` | debugger executable (see below) |
+| `FW_GDB_FLAGS` | `-q` | extra debugger arguments |
+| `FW_GDB_PORT` | `3333` | GDB server port |
+| `FW_GDB_LISTEN` | `localhost` | `0.0.0.0` lets other machines attach |
+| `FW_GDB_REMOTE` | (empty) | `host:port` of a GDB server elsewhere; `fw debug` then starts none |
+| `FW_OPENOCD_INTERFACE` | `interface/stlink.cfg` | OpenOCD adapter config |
+| `FW_PORT`, `FW_BAUD` | auto, `115200` | serial console |
+| `ARM_GCC_PREFIX` | `arm-none-eabi-` | e.g. `/opt/arm-gnu/bin/arm-none-eabi-` |
+| `VENDOR_DIR` | `vendor` | share one header checkout between projects |
+
+### Choosing a debugger
+
+`fw` assumes a debugger that takes GDB's commands and arguments. It starts it like this:
+
+```
+$FW_GDB $FW_GDB_FLAGS <first image>.elf -x build/<board>/fw-debug.gdb
+```
+
+`fw-debug.gdb` is generated for each session and holds only plain GDB commands:
+loading the non-secure symbols with TrustZone, `target extended-remote`, a reset,
+an optional `load`, and `break main`. So any GDB front end works:
+
+```sh
+FW_GDB=gdb-multiarch ./fw debug                  # Debian/Ubuntu: plain gdb is x86-only
+FW_GDB=arm-none-eabi-gdb ./fw debug              # Arm GNU Toolchain
+FW_GDB=pwndbg ./fw debug
+FW_GDB=gdb FW_GDB_FLAGS="-q -x ~/.gef.py" ./fw debug
+```
+
+Put the setting in `fw.env` to make it permanent. `fw doctor` checks that your
+debugger understands Arm targets; Ubuntu's plain `gdb` doesn't. VS Code's
+launch configurations use the same `FW_GDB` / `FW_GDB_FLAGS`.
+
+### Working on a remote machine
+
+Everything runs over SSH: there's no GUI and nothing to install from ST.
+
+- **Probe plugged into the remote machine:** run `./fw flash`, `./fw debug` and
+  `./fw monitor` there, as usual.
+- **Building remotely, probe on your laptop:** on the laptop run
+  `FW_GDB_LISTEN=0.0.0.0 ./fw gdbserver`. On the remote machine run
+  `FW_GDB_REMOTE=laptop:3333 ./fw debug --load`. Or forward the port with
+  `ssh -R 3333:localhost:3333 remote` and use `FW_GDB_REMOTE=localhost:3333`.
+
+---
+
+## VS Code
+
+Open the folder and install the recommended extensions when asked:
+**clangd** (IntelliSense) and **Cortex-Debug** (debugging). Then:
+
+- **IntelliSense works without red squiggles.** The `fw: setup IntelliSense`
+  task runs when the folder opens; VS Code asks once to allow automatic tasks.
+  It fetches the headers and writes `compile_commands.json`. That file holds
+  the exact compiler flags of *every* source file, taken from a build that
+  really compiles it. A file from another board's chip family therefore gets
+  its own flags too, whichever board is selected. Inactive code (say, the
+  USART v1 driver on a v2 chip) shows greyed out, not as errors.
+- **Tasks** (`Ctrl+Shift+B` builds; *Terminal → Run Task* for the rest):
+  build, flash, monitor, gdbserver, size, clean, doctor, and
+  **select board**, which offers a board and TrustZone picker.
+- **Debug** (F5): `.vscode/launch.json` is generated for the current board by
+  `./fw use` / `./fw vscode`. It holds three configurations: launch with
+  OpenOCD, attach with OpenOCD, and attach to any `./fw gdbserver` (any probe,
+  any host). With TrustZone it loads and shows both images' symbols.
+
+clangd is the engine this template was checked against: every `.c` and `.h`
+file passes `clangd --check` with zero diagnostics, with both the GCC and
+the clang compile database. `settings.json` turns Microsoft's C/C++ engine off
+so the two don't fight. Remove that line if you prefer Microsoft's engine
+(`c_cpp_properties.json` already points it at the same database).
+
+---
+
+## Layout
+
+```
+fw                     command-line tool (Python, stdlib only)
+Makefile               build engine; './fw' drives it, plain 'make' works too
+mk/toolchain-*.mk      gcc / clang specifics
+app/                   your application: main.c, config.h
+secure/                TrustZone secure image (main.c, nsc.c entry points)
+boards/<name>/         what the PCB has: board.mk (chip, memory, debug target)
+                       and board.h (crystal, default clock, console, BOARD_PINS)
+chip/<family>/         what the chip family is: chip.h (clock-tree math, limits,
+                       clock-enable table, UART table), rcc.c, tz.c
+drivers/               peripheral drivers grouped by IP *version*, not family
+include/               public headers (fw.h is the one to include)
+core/                  startup, linker script template, SysTick, runtime helpers
+tools/                 vector-table generator, vendor fetch, hex rebase, udev rules
+vendor/                fetched headers (git-ignored)
+build/<board>/         output: .elf .hex .bin .map (git-ignored)
+```
+
+### How configuration flows
+
+```
+config.h  (app wants)    CFG_SYSCLK_HZ, CFG_CONSOLE_BAUD, CFG_IRQ_PRIO_*
+board.h   (PCB has)      BOARD_HSE_HZ, BOARD_CONSOLE, BOARD_PINS(X)
+chip.h    (chip can)     PLL M/N/P/R, bus dividers, flash wait states,
+                         SYSCLK_HZ, APB1_HZ, ... + _Static_assert limits
+             │
+             ▼
+rcc.c, gpio, console     write registers with those constants
+```
+
+You can override any `CFG_` value for a single build without editing files:
+`make BOARD=nucleo_f030r8 EXTRA_CFLAGS=-DCFG_SYSCLK_HZ=32000000u`.
+
+### The pin table
+
+Each board declares its pins once, as an X-macro table:
+
+```c
+/*        name    port pin mode otype pull  speed af world */
+#define BOARD_PINS(X)                                  \
+    X(LED,    A, 5,  OUT, PP, NONE, LOW,  0, NS)       \
+    X(CON_TX, A, 2,  AF,  PP, NONE, HIGH, 1, NS)
+```
+
+That table produces the constants `PIN_LED` and `PIN_CON_TX`, and a
+`pins_init()` that configures them. With TrustZone, the `world` column also
+decides which image owns each pin, and the secure image releases the `NS` pins
+to the non-secure world. Use `pin_write()`, `pin_read()` and `pin_toggle()` in
+code.
+
+### What is generated at build time
+
+- **Vector table** (`build/<board>/<image>/vectors.c`). `tools/gen_vectors.py`
+  reads the `IRQn_Type` enum in the CMSIS device header. Every handler is a
+  weak alias of `Default_Handler`, so defining `USART2_IRQHandler` anywhere
+  replaces it. If an unhandled IRQ fires, `fw_unhandled_irq` tells you which
+  one (inspect it in the debugger).
+- **Linker script** (`core/link.ld.in`, run through the C preprocessor). It
+  gets the memory origins and sizes from `board.mk`; with TrustZone it also
+  gets the secure/non-secure split.
+
+---
+
+## TrustZone (STM32L5)
+
+```sh
+./fw use nucleo_l552ze_q --tz
+./fw build                 # build/…/secure.elf, nonsecure.elf, secure_nsc.o
+./fw provision-tz          # dry run: shows the option-byte changes
+./fw provision-tz --yes    # once per board: TZEN=1 + flash watermarks
+./fw flash                 # programs both images
+```
+
+- **Memory split.** `boards/nucleo_l552ze_q/board.mk` sets `TZ_S_FLASH`,
+  `TZ_NSC` and `TZ_S_RAM`. Defaults: 64 KB secure flash, whose last 4 KB is the
+  non-secure-callable (NSC) region, and 64 KB secure RAM. The linker scripts,
+  the SAU regions, the SRAM block security (GTZC MPCBB) and the flash
+  watermarks are all derived from these three numbers, so they can't disagree.
+- **Calling into the secure world.** Declare a function in
+  `include/nsc_api.h` and define it in `secure/nsc.c` with
+  `__attribute__((cmse_nonsecure_entry))`. Linking the secure image writes
+  `secure_nsc.o`, which holds only the gateway addresses; the non-secure image
+  links against it and calls the function normally. Treat every pointer the
+  non-secure side passes in as hostile: check it with
+  `cmse_check_address_range()`.
+- **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS`. List the
+  interrupts the non-secure image handles in `BOARD_TZ_NS_IRQS`.
+- **Faults.** `SecureFault_Handler` records `SAU->SFSR` / `SFAR` in
+  `tz_fault_sfsr` / `tz_fault_sfar`, so you can read them in the debugger.
+- **Going back.** Setting `TZEN=0` again requires an RDP regression, which
+  erases the whole flash. `fw provision-tz` warns about this before doing
+  anything.
+- **Flashing.** Programmers write flash through its non-secure alias, so the
+  build also emits `secure_phys.hex`: the secure image shifted from 0x0C000000
+  to 0x08000000, with identical bytes.
+
+---
+
+## Adding a board
+
+```sh
+./fw new-board my_board --from nucleo_f030r8
+```
+
+1. In `board.mk`: set `CHIP_FAMILY`, `DEVICE_DEFINE` and `DEVICE_HEADER` (look
+   in `vendor/<repo>/Include/`), `CPU_FLAGS`, `FLASH_SIZE`/`RAM_SIZE`,
+   `OPENOCD_TARGET` and `PROBERS_CHIP`.
+2. In `board.h`: set the crystal, the default clock, `BOARD_CONSOLE` (an
+   instance listed in the chip's `chip.h`) and the pin table. Take the
+   alternate-function numbers from the datasheet's AF table, or from ST's
+   machine-readable pin data: `STM32_open_pin_data` on GitHub for most
+   families, and `Descriptors/pinout/*.json` in the `stm32*xx-dfp` repos for
+   new ones like G5.
+3. Run `./fw vendor && ./fw use my_board && ./fw build`.
+
+## Adding a chip family
+
+Create `chip/stm32xx/` with:
+
+- `chip.mk`: `VENDOR_DEVICE_REPO` (`cmsis-device-xx`, or `stm32xxxx-dfp` for
+  families ST ships only as DFPs: C5, G5, H7P), the sources, and the flash and
+  RAM base addresses.
+- `chip.h`: start from the closest existing family. It defines
+  `FW_USART_VERSION`, `CHIP_RESET_HZ`, the clock derivation with its
+  `_Static_assert` limits, `GPIO_CLK_ENABLE()` and the `UART_<INST>_*` table.
+- `rcc.c`: `clock_init()`, which programs what `chip.h` derived.
+
+The drivers usually need no change. GPIO "v2" (MODER/AFR) covers every family
+except F1, and USART v1/v2 cover everything. The clock tree is the real work:
+roughly 150 lines per RCC style.
+
+---
+
+## Requirements
+
+| | Debian/Ubuntu | Arch | Fedora |
+|---|---|---|---|
+| build | `make python3 git` | same | same |
+| GCC toolchain | `gcc-arm-none-eabi` | `arm-none-eabi-gcc` | `arm-none-eabi-gcc-cs` |
+| or LLVM | `clang lld llvm` | same | same |
+| probe | `openocd` / `stlink-tools` / [probe-rs](https://probe.rs) | same | same |
+| debugger | `gdb-multiarch` | `gdb` | `gdb` |
+| IntelliSense | `clangd` | same | `clang-tools-extra` |
+
+ST's newest families need recent probe tools. OpenOCD 0.12 handles F0 and
+L5, including `stm32l4x trustzone`. Check that your OpenOCD or probe-rs knows
+the STM32G5 before relying on `fw flash` for it.
+
+## Verification status
+
+What has been checked, so you know what to trust:
+
+- All five boards, plus L5 with TrustZone, build without warnings with
+  clang 18 + lld. The GCC toolchain files are written but were not run here.
+  Run `./fw doctor && ./fw build -t gcc` on your machine.
+- For every board, the vector-table slot of the console IRQ points at the right
+  handler, and the Reset/SysTick vectors and initial stack pointer are correct.
+- TrustZone binaries: SG veneers sit in the NSC region, secure entries return
+  with `BXNS`, the world switch uses `BLXNS`, the non-secure calls resolve
+  through the import library, and the non-secure vector table and stack sit
+  where the SAU says.
+- `clangd --check` reports zero diagnostics on all 38 `.c`/`.h` files.
+- **Not yet run on hardware:** clock setup, UART output, TrustZone boot, and
+  the OpenOCD flash/provision commands. Board pin data comes from ST user
+  manuals and, for G5, from Zephyr's board port and ST's DFP descriptors.

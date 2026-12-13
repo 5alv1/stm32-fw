@@ -1,0 +1,12 @@
+{
+    // Only used if you switch back to Microsoft's C/C++ IntelliSense engine.
+    "configurations": [
+        {
+            "name": "stm32-fw",
+            "compileCommands": "${workspaceFolder}/compile_commands.json",
+            "intelliSenseMode": "gcc-arm",
+            "cStandard": "c11"
+        }
+    ],
+    "version": 4
+}

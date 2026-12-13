@@ -1,0 +1,186 @@
+# stm32-fw: vendor-neutral STM32 build engine.
+#
+# Usually driven through ./fw, but plain make works too:
+#   make BOARD=nucleo_g071rb
+#   make BOARD=nucleo_l552ze_q TZ=1        # TrustZone: secure + non-secure images
+#   make BOARD=nucleo_f401re TOOLCHAIN=clang
+#
+# Every variable below can also come from the environment.
+
+BOARD      ?= nucleo_f401re
+TOOLCHAIN  ?= gcc
+OPT        ?= -Og
+BUILD_DIR  ?= build
+VENDOR_DIR ?= vendor
+V          ?= 0
+
+comma := ,
+ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+
+ifeq ($(wildcard $(ROOT)/boards/$(BOARD)/board.mk),)
+  $(error Unknown BOARD '$(BOARD)'. Available: $(notdir $(wildcard $(ROOT)/boards/*)))
+endif
+
+include $(ROOT)/boards/$(BOARD)/board.mk
+include $(ROOT)/chip/$(CHIP_FAMILY)/chip.mk
+include $(ROOT)/mk/toolchain-$(TOOLCHAIN).mk
+
+ifeq ($(V),0)
+  Q := @
+  say = @printf '  %-7s %s\n' $(1) $(2)
+else
+  Q :=
+  say =
+endif
+
+OUT := $(BUILD_DIR)/$(BOARD)
+
+CMSIS_CORE_INC ?= $(VENDOR_DIR)/CMSIS_6/CMSIS/Core/Include
+CMSIS_DEV_INC  ?= $(VENDOR_DIR)/$(VENDOR_DEVICE_REPO)/Include
+DEVICE_HEADER_PATH := $(CMSIS_DEV_INC)/$(DEVICE_HEADER)
+
+# ---------------------------------------------------------------- flags ----
+INCLUDES := -I$(ROOT)/include -I$(ROOT)/chip/$(CHIP_FAMILY) -I$(ROOT)/boards/$(BOARD) \
+            -I$(ROOT)/drivers -I$(ROOT)/app -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC)
+
+DEFS := -D$(DEVICE_DEFINE) -DFW_BOARD_$(BOARD) -DFW_DEVICE_HEADER='"$(DEVICE_HEADER)"' \
+        -DFW_FLASH_SIZE=$(FLASH_SIZE) -DFW_RAM_SIZE=$(RAM_SIZE) $(BOARD_DEFS)
+
+WARN   := -Wall -Wextra -Wshadow -Wundef -Wstrict-prototypes -Werror=implicit-function-declaration
+CFLAGS += $(CPU_FLAGS) $(OPT) -g3 -std=c11 -ffreestanding -ffunction-sections -fdata-sections \
+          -fno-common $(WARN) $(INCLUDES) $(DEFS) -MMD -MP $(EXTRA_CFLAGS)
+LDFLAGS += $(CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--print-memory-usage $(EXTRA_LDFLAGS)
+
+# -------------------------------------------------------------- sources ----
+CORE_SRCS  := core/startup.c core/support.c core/time.c
+CHIP_SRCS  := $(addprefix chip/$(CHIP_FAMILY)/,$(CHIP_C_SRCS)) $(DRIVER_SRCS)
+BOARD_SRCS := $(wildcard boards/$(BOARD)/*.c)
+APP_SRCS   ?= $(wildcard app/*.c)
+SEC_SRCS   ?= $(wildcard secure/*.c)
+
+# ---------------------------------------------------- memory partitioning --
+# Single image (no TrustZone, or TZ-capable chip with TZEN=0).
+ifeq ($(TZ),1)
+  ifneq ($(TZ_CAPABLE),1)
+    $(error Board $(BOARD) has no TrustZone support (TZ_CAPABLE != 1))
+  endif
+  TZ_S_FLASH ?= 0x10000
+  TZ_NSC     ?= 0x1000
+  TZ_S_RAM   ?= 0x10000
+  hex = $(shell printf '0x%X' $$(( $(1) )))
+  S_FLASH_ORG  := $(FLASH_BASE_S)
+  S_FLASH_LEN  := $(call hex,$(TZ_S_FLASH) - $(TZ_NSC))
+  NSC_ORG      := $(call hex,$(FLASH_BASE_S) + $(TZ_S_FLASH) - $(TZ_NSC))
+  NS_FLASH_ORG := $(call hex,$(FLASH_BASE_NS) + $(TZ_S_FLASH))
+  NS_FLASH_LEN := $(call hex,$(FLASH_SIZE) - $(TZ_S_FLASH))
+  S_RAM_ORG    := $(RAM_BASE_S)
+  NS_RAM_ORG   := $(call hex,$(RAM_BASE_NS) + $(TZ_S_RAM))
+  NS_RAM_LEN   := $(call hex,$(RAM_SIZE) - $(TZ_S_RAM))
+  TZ_DEFS := -DFW_TZ=1 -DTZ_S_FLASH=$(TZ_S_FLASH) -DTZ_NSC=$(TZ_NSC) -DTZ_S_RAM=$(TZ_S_RAM) \
+             -DTZ_NS_FLASH_ORG=$(NS_FLASH_ORG) -DTZ_NS_FLASH_LEN=$(NS_FLASH_LEN) \
+             -DTZ_NS_RAM_ORG=$(NS_RAM_ORG) -DTZ_NS_RAM_LEN=$(NS_RAM_LEN) -DTZ_NSC_ORG=$(NSC_ORG)
+  IMAGES := secure nonsecure
+else
+  IMAGES := app
+endif
+
+# ------------------------------------------------------- image template ----
+# $(1) image name   $(2) world (ANY|S|NS)   $(3) sources
+# $(4) extra cflags $(5) linker -D flags    $(6) extra link inputs/flags
+define IMAGE
+$(1)_DIR  := $(OUT)/$(1)
+$(1)_OBJS := $$(addprefix $$($(1)_DIR)/,$$(patsubst %.c,%.o,$(3))) $$($(1)_DIR)/vectors.o
+$(1)_ELF  := $(OUT)/$(1).elf
+$(1)_CFLAGS := $(CFLAGS) -DFW_WORLD=FW_WORLD_$(2) $(4)
+
+$$($(1)_DIR)/%.o: $(ROOT)/%.c | vendor-check
+	$$(call say,CC,$$<)
+	@mkdir -p $$(@D)
+	$(Q)$$(CC) $$($(1)_CFLAGS) -c $$< -o $$@
+
+$$($(1)_DIR)/vectors.c: $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) | vendor-check
+	$$(call say,GEN,$$@)
+	@mkdir -p $$(@D)
+	$(Q)python3 -I $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) $$@
+
+$$($(1)_DIR)/vectors.o: $$($(1)_DIR)/vectors.c
+	$$(call say,CC,$$<)
+	$(Q)$$(CC) $$($(1)_CFLAGS) -c $$< -o $$@
+
+$$($(1)_DIR)/link.ld: $(ROOT)/core/link.ld.in $(ROOT)/boards/$(BOARD)/board.mk
+	$$(call say,LDS,$$@)
+	@mkdir -p $$(@D)
+	$(Q)$$(CC) -E -P -x c $(5) $$< -o $$@
+
+$$($(1)_ELF): $$($(1)_OBJS) $$($(1)_DIR)/link.ld $(7)
+	$$(call say,LD,$$@)
+	$(Q)$$(CC) $(LDFLAGS) -T$$($(1)_DIR)/link.ld -Wl,-Map=$(OUT)/$(1).map $$($(1)_OBJS) $(6) $(LDLIBS) -o $$@
+	$(Q)$$(OBJCOPY) -O ihex $$@ $(OUT)/$(1).hex
+	$(Q)$$(OBJCOPY) -O binary $$@ $(OUT)/$(1).bin
+	$(Q)$$(SIZE) $$@
+
+-include $$($(1)_OBJS:.o=.d)
+endef
+
+ifeq ($(TZ),1)
+  SEC_IMPLIB := $(OUT)/secure_nsc.o
+  $(eval $(call IMAGE,secure,S,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(SEC_SRCS) chip/$(CHIP_FAMILY)/tz.c,\
+      -mcmse $(TZ_DEFS),\
+      -DFLASH_ORG=$(S_FLASH_ORG) -DFLASH_LEN=$(S_FLASH_LEN) -DRAM_ORG=$(S_RAM_ORG) -DRAM_LEN=$(TZ_S_RAM) \
+      -DNSC_ORG=$(NSC_ORG) -DNSC_LEN=$(TZ_NSC),\
+      -Wl$(comma)--cmse-implib -Wl$(comma)--out-implib=$(SEC_IMPLIB),))
+  $(eval $(call IMAGE,nonsecure,NS,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS),\
+      $(TZ_DEFS),\
+      -DFLASH_ORG=$(NS_FLASH_ORG) -DFLASH_LEN=$(NS_FLASH_LEN) -DRAM_ORG=$(NS_RAM_ORG) -DRAM_LEN=$(NS_RAM_LEN),\
+      $(SEC_IMPLIB),$(secure_ELF)))
+  # The import library is a by-product of linking the secure image.
+  $(SEC_IMPLIB): $(secure_ELF)
+  # Programmers write flash through its non-secure alias: same bytes, shifted.
+  $(OUT)/secure_phys.hex: $(secure_ELF)
+	$(call say,HEX,$@)
+	$(Q)python3 -I $(ROOT)/tools/hex_rebase.py $(OUT)/secure.hex $@ -$(call hex,$(FLASH_BASE_S) - $(FLASH_BASE_NS))
+  EXTRA_OUTPUTS := $(OUT)/secure_phys.hex
+else
+  $(eval $(call IMAGE,app,ANY,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS),,\
+      -DFLASH_ORG=$(FLASH_BASE_NS) -DFLASH_LEN=$(FLASH_SIZE) -DRAM_ORG=$(RAM_BASE_NS) -DRAM_LEN=$(RAM_SIZE),,))
+endif
+
+# -------------------------------------------------------------- targets ----
+.PHONY: all clean distclean vendor vendor-check info format
+.DEFAULT_GOAL := all
+
+all: $(foreach i,$(IMAGES),$($(i)_ELF)) $(EXTRA_OUTPUTS)
+
+# Machine-readable build description, consumed by ./fw (flash/debug/monitor).
+info:
+	@echo "BOARD=$(BOARD)"
+	@echo "IMAGES=$(IMAGES)"
+	@echo "DEVICE_HEADER=$(DEVICE_HEADER)"
+	@echo "OUT=$(OUT)"
+	@echo "TZ=$(if $(filter 1,$(TZ)),1,0)"
+	@echo "TZ_CAPABLE=$(TZ_CAPABLE)"
+	@echo "OPENOCD_TARGET=$(OPENOCD_TARGET)"
+	@echo "PROBERS_CHIP=$(PROBERS_CHIP)"
+	@echo "FLASH_BASE_NS=$(FLASH_BASE_NS)"
+	@echo "FLASH_BASE_S=$(FLASH_BASE_S)"
+	@echo "TZ_S_FLASH=$(TZ_S_FLASH)"
+	@echo "FLASH_PAGE=$(FLASH_PAGE)"
+	@echo "FLASH_BANK=$(FLASH_BANK)"
+
+clean:
+	rm -rf $(OUT)
+
+distclean:
+	rm -rf $(BUILD_DIR)
+
+vendor:
+	@$(ROOT)/tools/fetch_vendor.sh $(VENDOR_DIR) $(VENDOR_DEVICE_REPO)
+
+vendor-check:
+	@test -f $(DEVICE_HEADER_PATH) || { \
+	  echo "error: $(DEVICE_HEADER_PATH) not found."; \
+	  echo "       run './fw vendor' (or 'make vendor BOARD=$(BOARD)'), or set VENDOR_DIR."; exit 1; }
+
+format:
+	@command -v clang-format >/dev/null || { echo "clang-format not installed"; exit 1; }
+	find app secure core chip drivers include boards -name '*.[ch]' | xargs clang-format -i

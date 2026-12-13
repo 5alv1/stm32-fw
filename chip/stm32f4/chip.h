@@ -1,0 +1,102 @@
+/* chip/stm32f4/chip.h - STM32F4 family facts and clock-tree derivation.
+ *
+ * Inputs (config.h / board.h):
+ *   CFG_CLK_SRC     CLK_SRC_HSI or CLK_SRC_HSE
+ *   CFG_SYSCLK_HZ   target core clock
+ *   BOARD_HSE_HZ, BOARD_HSE_BYPASS
+ *   CHIP_SYSCLK_MAX, CHIP_APB1_MAX, CHIP_APB2_MAX, CHIP_VCO_MIN (board.mk -D)
+ * Optional overrides: CFG_PLL_M, CFG_PLL_P (N and Q are then derived).
+ */
+#ifndef FW_CHIP_H
+#define FW_CHIP_H
+
+/* Normally reached through fw.h; including it here as well lets an editor
+ * open this header on its own with config.h and board.h in scope. */
+#include "fw_base.h"
+#include "clock_util.h"
+
+#define FW_USART_VERSION 1
+#define CHIP_RESET_HZ    16000000u /* HSI */
+#define CHIP_HSI_HZ      16000000u
+
+#ifndef CHIP_VCO_MIN
+#define CHIP_VCO_MIN 100000000u /* F401 is 192 MHz: set in board.mk */
+#endif
+#define CHIP_VCO_MAX 432000000u
+
+/* ----------------------------------------------------------- clock tree -- */
+#if CFG_CLK_SRC == CLK_SRC_HSE
+#define CLK_SRC_HZ BOARD_HSE_HZ
+#elif CFG_CLK_SRC == CLK_SRC_HSI
+#define CLK_SRC_HZ CHIP_HSI_HZ
+#else
+#error "STM32F4: CFG_CLK_SRC must be CLK_SRC_HSI or CLK_SRC_HSE"
+#endif
+
+#define CLK_USE_PLL (CFG_SYSCLK_HZ != CLK_SRC_HZ)
+
+#ifndef CFG_PLL_M
+#define CFG_PLL_M (CLK_SRC_HZ / 2000000u) /* 2 MHz PLL input: lowest jitter */
+#endif
+#define CLK_PLL_REF_HZ (CLK_SRC_HZ / CFG_PLL_M)
+#ifndef CFG_PLL_P
+#define CFG_PLL_P CLK_EVEN_DIV_FOR_VCO(CFG_SYSCLK_HZ, CHIP_VCO_MIN)
+#endif
+#define CFG_PLL_N  (CFG_SYSCLK_HZ / CLK_PLL_REF_HZ * CFG_PLL_P)
+#define CLK_VCO_HZ (CLK_PLL_REF_HZ * CFG_PLL_N)
+#define CFG_PLL_Q  ((CLK_VCO_HZ + 47999999u) / 48000000u) /* USB/SDIO <= 48 MHz */
+
+#define SYSCLK_HZ   CFG_SYSCLK_HZ
+#define HCLK_HZ     SYSCLK_HZ
+#define APB1_DIV    CLK_BUS_DIV(HCLK_HZ, CHIP_APB1_MAX)
+#define APB2_DIV    CLK_BUS_DIV(HCLK_HZ, CHIP_APB2_MAX)
+#define APB1_HZ     (HCLK_HZ / APB1_DIV)
+#define APB2_HZ     (HCLK_HZ / APB2_DIV)
+#define APB1_TIM_HZ CLK_TIM_HZ(APB1_HZ, APB1_DIV)
+#define APB2_TIM_HZ CLK_TIM_HZ(APB2_HZ, APB2_DIV)
+
+/* Flash wait states at 2.7-3.6 V: one per 30 MHz. */
+#define CLK_FLASH_WS ((HCLK_HZ - 1u) / 30000000u)
+
+FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "CFG_SYSCLK_HZ above this chip's maximum");
+#if CLK_USE_PLL
+FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 1000000u && CLK_PLL_REF_HZ <= 2000000u,
+                 "PLL input must be 1-2 MHz: adjust CFG_PLL_M");
+FW_STATIC_ASSERT(CFG_PLL_M >= 2u && CFG_PLL_M <= 63u, "PLLM out of range 2..63");
+FW_STATIC_ASSERT(CFG_PLL_N >= 50u && CFG_PLL_N <= 432u, "PLLN out of range 50..432");
+FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
+FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_P == CFG_SYSCLK_HZ,
+                 "CFG_SYSCLK_HZ is not reachable exactly with this PLL input");
+FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15");
+#endif
+
+/* -------------------------------------------------------- clock enables -- */
+#define GPIO_CLK_ENABLE(port_idx)                   \
+    do {                                            \
+        RCC->AHB1ENR |= 1u << (port_idx);           \
+        (void)RCC->AHB1ENR; /* wait for the bus */  \
+    } while (0)
+
+/* ------------------------------------------------------ UART instances -- */
+#define UART_USART1_REG         USART1
+#define UART_USART1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_USART1EN)
+#define UART_USART1_CLK_HZ      APB2_HZ
+#define UART_USART1_IRQN        USART1_IRQn
+#define UART_USART1_ISR         USART1_IRQHandler
+#define UART_USART1_BRR_MUL     1u
+
+#define UART_USART2_REG         USART2
+#define UART_USART2_CLK_ENABLE() (RCC->APB1ENR |= RCC_APB1ENR_USART2EN)
+#define UART_USART2_CLK_HZ      APB1_HZ
+#define UART_USART2_IRQN        USART2_IRQn
+#define UART_USART2_ISR         USART2_IRQHandler
+#define UART_USART2_BRR_MUL     1u
+
+#define UART_USART6_REG         USART6
+#define UART_USART6_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_USART6EN)
+#define UART_USART6_CLK_HZ      APB2_HZ
+#define UART_USART6_IRQN        USART6_IRQn
+#define UART_USART6_ISR         USART6_IRQHandler
+#define UART_USART6_BRR_MUL     1u
+
+#endif

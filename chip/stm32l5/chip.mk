@@ -1,0 +1,11 @@
+VENDOR_DEVICE_REPO := cmsis-device-l5
+CHIP_C_SRCS       := rcc.c
+DRIVER_SRCS       := drivers/gpio_v2.c drivers/pins.c drivers/console.c
+
+# Cortex-M33 with TrustZone. With TZEN=0 (factory default) only the
+# non-secure addresses are used and the chip behaves like any other.
+TZ_CAPABLE    := 1
+FLASH_BASE_NS ?= 0x08000000
+FLASH_BASE_S  ?= 0x0C000000
+RAM_BASE_NS   ?= 0x20000000
+RAM_BASE_S    ?= 0x30000000

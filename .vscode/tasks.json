@@ -1,0 +1,73 @@
+{
+    // Every task goes through ./fw, so the terminal and VS Code behave the same.
+    // Board / TrustZone / toolchain / probe come from fw.env ('fw: select board').
+    "version": "2.0.0",
+    "tasks": [
+        {
+            // Runs once when the folder is opened (VS Code asks to allow automatic
+            // tasks the first time): fetches CMSIS headers and writes
+            // compile_commands.json if it is missing, so IntelliSense works at once.
+            "label": "fw: setup IntelliSense",
+            "type": "shell",
+            "command": "test -f compile_commands.json || (./fw vendor && ./fw vscode)",
+            "runOptions": { "runOn": "folderOpen" },
+            "presentation": { "reveal": "silent" },
+            "problemMatcher": []
+        },
+        {
+            "label": "fw: build",
+            "type": "shell",
+            "command": "./fw build",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+        },
+        {
+            "label": "fw: flash",
+            "type": "shell",
+            "command": "./fw flash",
+            "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+        },
+        { "label": "fw: clean", "type": "shell", "command": "./fw clean", "problemMatcher": [] },
+        { "label": "fw: size", "type": "shell", "command": "./fw size", "problemMatcher": [] },
+        {
+            "label": "fw: monitor",
+            "type": "shell",
+            "command": "./fw monitor",
+            "isBackground": false,
+            "presentation": { "focus": true, "panel": "dedicated" },
+            "problemMatcher": []
+        },
+        {
+            "label": "fw: gdbserver",
+            "type": "shell",
+            "command": "./fw gdbserver",
+            "isBackground": true,
+            "presentation": { "panel": "dedicated" },
+            "problemMatcher": []
+        },
+        {
+            "label": "fw: select board",
+            "type": "shell",
+            "command": "./fw use ${input:board} ${input:tz}",
+            "problemMatcher": []
+        },
+        { "label": "fw: doctor", "type": "shell", "command": "./fw doctor", "problemMatcher": [] },
+        { "label": "fw: refresh IntelliSense", "type": "shell", "command": "./fw vscode", "problemMatcher": [] }
+    ],
+    "inputs": [
+        {
+            "id": "board",
+            "type": "pickString",
+            "description": "Board",
+            "options": ["nucleo_f030r8", "nucleo_f401re", "nucleo_g071rb", "nucleo_g564re", "nucleo_l552ze_q"],
+            "default": "nucleo_f030r8"
+        },
+        {
+            "id": "tz",
+            "type": "pickString",
+            "description": "TrustZone (secure + non-secure images; nucleo_l552ze_q only)",
+            "options": [{ "label": "off", "value": "" }, { "label": "on", "value": "--tz" }],
+            "default": ""
+        }
+    ]
+}
