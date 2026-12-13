@@ -70,7 +70,7 @@ void dma_stop(uint32_t route)
     dma_ll_stop(route);
 }
 
-void dma_on_event(uint32_t route, uint32_t priority, dma_fn handler)
+void (dma_on_event)(uint32_t route, uint32_t priority, dma_fn handler)
 {
     handlers[SLOT(route)] = handler;
     if (handler) {

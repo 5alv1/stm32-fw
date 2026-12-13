@@ -10,8 +10,8 @@
  * Without a fourth argument the pin's interrupts go to gpio_irq_handler().
  * The driver clears the pending flag before calling either.
  *
- * TrustZone: list the line's EXTIn_IRQn in BOARD_TZ_NS_IRQS if the non-secure
- * image handles it. */
+ * TrustZone: the non-secure image needs the line's EXTIn_IRQn in CFG_TZ_NS_IRQS
+ * (tz_irq.h); with a constant pin the build checks it. */
 #ifndef FW_GPIO_IRQ_H
 #define FW_GPIO_IRQ_H
 
@@ -26,9 +26,21 @@ void gpio_irq_enable(pin_t p, enum gpio_edge edge, uint32_t priority);
 void gpio_irq_attach(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_fn handler);
 void gpio_irq_disable(pin_t p);
 
+#define gpio_irq_attach(p, edge, priority, handler)                     \
+    do {                                                                \
+        FW_CHECK_NS_IRQ_IF(__builtin_constant_p(p), EXTI_LINE_IRQN((p) & 15u));         \
+        (gpio_irq_attach)((p), (edge), (priority), (handler));          \
+    } while (0)
+
 /* gpio_irq_enable(pin, edge, priority[, handler]) */
 #define gpio_irq_enable(p, edge, ...)                                  \
-    FW_PICK2(__VA_ARGS__, gpio_irq_attach, gpio_irq_enable, )(p, edge, __VA_ARGS__)
+    FW_PICK2(__VA_ARGS__, FW_GPIO_IRQ_FN, FW_GPIO_IRQ, )(p, edge, __VA_ARGS__)
+#define FW_GPIO_IRQ_FN(p, edge, priority, handler) gpio_irq_attach(p, edge, priority, handler)
+#define FW_GPIO_IRQ(p, edge, priority)                                  \
+    do {                                                                \
+        FW_CHECK_NS_IRQ_IF(__builtin_constant_p(p), EXTI_LINE_IRQN((p) & 15u));         \
+        (gpio_irq_enable)((p), (edge), (priority));                     \
+    } while (0)
 
 /* Called from the EXTI interrupt once per pending line (0..15) that has no
  * handler of its own. The default does nothing; define yours to replace it. */

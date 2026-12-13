@@ -1,8 +1,9 @@
 /* Internal flash (drivers/flash*.c). The mapped flash is plain memory: writes
  * land in it, and the hardware hook below carries out erases. */
 #include <string.h>
+#include <unistd.h>
 
-#include "flash.h"
+#include "flash_ll.h"
 #include "sim.h"
 
 #define PTR(a) ((uint8_t *)(uintptr_t)(a))
@@ -105,5 +106,16 @@ int main(void)
     fail_with = WRPERR;
     CHECK(flash_erase(at, 1u) == FW_ERR_FLASH);
     CHECK(CR & LOCK);
+
+    /* A busy flag that never clears ends the wait, also while programming,
+     * with interrupts masked and millis() standing still: SysTick's wrap flag
+     * (plain memory here, so it stays set) counts instead. */
+    static volatile uint32_t stuck = 1u;
+    alarm(20); /* a wait that never ends fails the test */
+    CHECK(flash_ll_wait(&stuck, 1u, 0u) == FW_ERR_TIMEOUT);
+    HW(SysTick->CTRL) = SysTick_CTRL_COUNTFLAG_Msk;
+    __disable_irq();
+    CHECK(flash_ll_wait(&stuck, 1u, 0u) == FW_ERR_TIMEOUT);
+    __enable_irq();
     return 0;
 }

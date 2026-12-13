@@ -99,5 +99,13 @@ void dma_stop(uint32_t route);
 /* Call `handler` from the channel's interrupt. Set it before dma_start();
  * NULL goes back to polling. A DMA*_IRQHandler of your own replaces this. */
 void dma_on_event(uint32_t route, uint32_t priority, dma_fn handler);
+#define dma_on_event(route, priority, handler)                                        \
+    do {                                                                              \
+        /* A constant NULL handler enables nothing. */                              \
+        FW_CHECK_NS_IRQ_IF(__builtin_constant_p(route) && !__builtin_constant_p(handler), \
+                           CHIP_DMA_IRQN(DMA_ROUTE_CTRL(route),          \
+                                                      DMA_ROUTE_CH(route)));          \
+        (dma_on_event)((route), (priority), (handler));                               \
+    } while (0)
 
 #endif

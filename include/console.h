@@ -14,4 +14,10 @@ void console_put_hex(uint32_t v);
 /* Returns the next received byte, or -1 if none is waiting. */
 int console_getc(void);
 
+#define console_init()                                    \
+    do {                                                  \
+        FW_CHECK_NS_IRQ(FW_XCAT(BOARD_CONSOLE, _IRQN));   \
+        (console_init)();                                 \
+    } while (0)
+
 #endif

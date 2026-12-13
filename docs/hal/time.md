@@ -64,9 +64,8 @@ for (;;) {
 Do not call `delay_ms` from an interrupt handler (see
 [Timeouts](basics.md#timeouts)).
 
-`CFG_TICK_HZ` must divide 1000 exactly (1000, 500, 100, ...). Above 1000,
-`millis()` stays at 0 and every timeout stops working. The build does not check
-this yet.
+`CFG_TICK_HZ` must divide 1000 exactly (1000, 500, 100, ...), because `millis()`
+counts whole milliseconds per tick; any other value stops the build.
 
 ## Useful macros
 

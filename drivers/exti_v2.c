@@ -9,13 +9,13 @@ __attribute__((weak)) void gpio_irq_handler(unsigned line)
 
 static volatile gpio_irq_fn handlers[16];
 
-/* Parentheses: don't expand the gpio_irq_enable() macro from gpio_irq.h. */
+/* Parentheses: don't expand the macros from gpio_irq.h. */
 void (gpio_irq_enable)(pin_t p, enum gpio_edge edge, uint32_t priority)
 {
-    gpio_irq_attach(p, edge, priority, NULL);
+    (gpio_irq_attach)(p, edge, priority, NULL);
 }
 
-void gpio_irq_attach(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_fn handler)
+void (gpio_irq_attach)(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_fn handler)
 {
     unsigned line = p & 15u;
     unsigned shift = (line & 3u) * 8u;

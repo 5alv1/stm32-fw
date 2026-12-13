@@ -66,6 +66,9 @@ DEFAULTS = {
 
 
 # ----------------------------------------------------------------- helpers --
+PROBES = ("openocd", "stlink", "probe-rs")
+
+
 def die(msg, code=1):
     print(f"fw: {msg}", file=sys.stderr)
     sys.exit(code)
@@ -124,10 +127,17 @@ class Ctx:
         tz = getattr(a, "tz", None)
         self.tz = "1" if tz else setting("FW_TZ")
         self.toolchain = setting("FW_TOOLCHAIN", getattr(a, "toolchain", None))
-        self.probe = setting("FW_PROBE", getattr(a, "probe", None))
+        self._probe = setting("FW_PROBE", getattr(a, "probe", None))
         self.release = getattr(a, "release", False)
         self._info = None
         self.extra = []  # more make variables (fuzz builds)
+
+    @property
+    def probe(self):
+        # --probe is checked by argparse; fw.env and the environment are not.
+        if self._probe not in PROBES:
+            die(f"unknown probe '{self._probe}' in FW_PROBE ({', '.join(PROBES)})")
+        return self._probe
 
     def make_args(self):
         args = [f"BOARD={self.board}", f"TOOLCHAIN={self.toolchain}", f"TZ={self.tz}"]
@@ -217,6 +227,8 @@ def cmd_set(a):
             die(f"{key}: a value is a single line")
         if key == "FW_BOARD" and value and not os.path.isdir(os.path.join(ROOT, "boards", value)):
             die(f"unknown board '{value}' (see './fw boards')")
+        if key == "FW_PROBE" and value and value not in PROBES:
+            die(f"unknown probe '{value}' ({', '.join(PROBES)})")
         if value:
             vals[key] = value
         else:
@@ -985,11 +997,18 @@ def cmd_debug(a):
     remote = setting("FW_GDB_REMOTE")
     server = None
     if not remote:
-        server = subprocess.Popen(gdbserver_cmd(c), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                  start_new_session=True)
+        # To a file: nobody reads a pipe while GDB runs, and a full one blocks
+        # the server.
+        log = c.path("fw-gdbserver.log")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "wb") as f:
+            server = subprocess.Popen(gdbserver_cmd(c), stdout=subprocess.DEVNULL, stderr=f,
+                                      start_new_session=True)
         time.sleep(1.5)
         if server.poll() is not None:
-            die("GDB server exited:\n" + server.stderr.read().decode(errors="replace"))
+            with open(log, encoding="utf-8", errors="replace") as f:
+                die("GDB server exited:\n" + f.read())
+        note(f"GDB server log: {os.path.relpath(log)}")
         remote = f"localhost:{setting('FW_GDB_PORT')}"
     script = write_gdb_script(c, remote, load=a.load)
     cmd = [gdb] + c.gdb_flags() + [c.elfs()[0], "-x", script]
@@ -1226,7 +1245,7 @@ def cmd_compdb(a, quiet=False):
             continue
         # The last variant builds the driver smoke test, so clangd knows its flags.
         for extra in (["TZ=0"], ["TZ=1"], ["TZ=0", "APP_SRCS=tests/hal_smoke.c"],
-                      ["TZ=0", "APP_SRCS=tests/dma_uses.c"]):
+                      ["TZ=0", "APP_SRCS=tests/dma_uses.c"], ["TZ=1", "APP_SRCS=tests/tz_irq.c"]):
             more, _ = _compile_entries(base + extra)
             if more is None:
                 continue  # TZ=1 on a board without TrustZone
@@ -1332,7 +1351,9 @@ def cmd_doctor(a):
         print(f"  [{'ok' if good else '!!'}] {label}" + ("" if good or not fix else f"\n       -> {fix}"))
         ok &= bool(good)
 
-    print(f"board {c.board}, toolchain {c.toolchain}, probe {c.probe}, TZ={c.tz}")
+    print(f"board {c.board}, toolchain {c.toolchain}, probe {c._probe}, TZ={c.tz}")
+    check(f"FW_PROBE={c._probe} is a known probe", c._probe in PROBES,
+          "./fw set FW_PROBE=" + "|".join(PROBES))
     check("make", shutil.which("make"), "apt install make")
     if c.toolchain == "gcc":
         pre = os.environ.get("ARM_GCC_PREFIX", "arm-none-eabi-")
@@ -1342,7 +1363,7 @@ def cmd_doctor(a):
         check("clang", shutil.which("clang"), "apt install clang lld llvm")
         check("ld.lld", shutil.which("ld.lld"), "apt install lld")
         check("llvm-objcopy", shutil.which("llvm-objcopy"), "apt install llvm")
-    tool = {"openocd": "openocd", "stlink": "st-flash", "probe-rs": "probe-rs"}.get(c.probe, c.probe)
+    tool = {"openocd": "openocd", "stlink": "st-flash", "probe-rs": "probe-rs"}.get(c._probe, c._probe)
     check(tool, shutil.which(tool), {"openocd": "apt install openocd",
                                      "st-flash": "apt install stlink-tools",
                                      "probe-rs": "https://probe.rs"}.get(tool, ""))
@@ -1399,7 +1420,7 @@ def main():
             sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"], help="(FW_TOOLCHAIN)")
             sp.add_argument("--release", action="store_true", help="build with -O2")
         if probe:
-            sp.add_argument("-p", "--probe", choices=["openocd", "stlink", "probe-rs"],
+            sp.add_argument("-p", "--probe", choices=PROBES,
                             help="(FW_PROBE)")
         sp.set_defaults(fn=fn)
         return sp
@@ -1408,7 +1429,7 @@ def main():
     sp.add_argument("board")
     sp.add_argument("--tz", action="store_true")
     sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"])
-    sp.add_argument("-p", "--probe", choices=["openocd", "stlink", "probe-rs"])
+    sp.add_argument("-p", "--probe", choices=PROBES)
     sp.add_argument("--no-ide", action="store_true", help="do not refresh VS Code files")
     sp.set_defaults(fn=cmd_use)
 
@@ -1443,7 +1464,7 @@ def main():
     for p_ in (sp, sp2):
         p_.add_argument("--target", action="store_true", help="in place, on the board")
         p_.add_argument("--port")
-        p_.add_argument("-p", "--probe", choices=["openocd", "stlink", "probe-rs"])
+        p_.add_argument("-p", "--probe", choices=PROBES)
 
     add("build", cmd_build, "build all images for the board")
     add("clean", cmd_clean, "remove this board's build output")

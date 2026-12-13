@@ -179,7 +179,7 @@ endif
 # drivers against memory at the peripherals' addresses (tests/host/sim.h).
 HOSTCC ?= cc
 HOST_TESTS := $(basename $(notdir $(wildcard $(ROOT)/tests/host/test_*.c)))
-HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -g -Wall -Wextra -Wshadow -Wno-overflow -include $(ROOT)/tests/host/host_cmsis.h \
+HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT_MS=20u -g -Wall -Wextra -Wshadow -Wno-overflow -include $(ROOT)/tests/host/host_cmsis.h \
     $(filter-out -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC),$(INCLUDES)) \
     -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS) $(EXTRA_CFLAGS)
 

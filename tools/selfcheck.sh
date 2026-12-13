@@ -68,7 +68,9 @@ done
 # arithmetic and clock_init() itself, then settings that must be refused.
 echo "== clock configurations"
 hse="-DCFG_CLK_SRC=CLK_SRC_HSE"
-for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
+for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=16000000u" \
+           "nucleo_l552ze_q -DCFG_SYSCLK_HZ=24000000u" \
+           "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=160000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=280000000u"; do
     b=${cfg%% *} flags=${cfg#* }
@@ -77,14 +79,52 @@ for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
         { bad "clock $cfg"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; continue; }
     if echo "$log" | grep -q "warning:"; then bad "clock $cfg has warnings"; else echo "  ok   $cfg"; fi
 done
-for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u" \
-           "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u"; do
+# Refused, and with the reason: "settings|expected message".
+for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
+            "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u|above 280 MHz" \
+            "nucleo_l552ze_q -DCFG_CLK_SRC=CLK_SRC_HSE|this board has no HSE" \
+            "nucleo_f030r8 -DCFG_TICK_HZ=10000u|CFG_TICK_HZ must divide 1000" \
+            "nucleo_f030r8 -DCFG_TICK_HZ=300u|CFG_TICK_HZ must divide 1000"; do
+    cfg=${case%|*} msg=${case#*|}
     b=${cfg%% *} flags=${cfg#* }
-    if make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all >/dev/null 2>&1; then
-        bad "clock $cfg was accepted"
-    else
+    if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all 2>&1); then
+        bad "$cfg was accepted"
+    elif echo "$log" | grep -q "$msg"; then
         echo "  ok   refused: $cfg"
+    else
+        bad "$cfg refused without '$msg'"
     fi
+done
+
+# TrustZone: an interrupt the non-secure image does not own is a build error.
+echo "== TrustZone interrupt lists"
+tz_irq() { # board case flags expected-message ("" = must build); uses $tc_i
+    log=$(make -s -B BOARD="$1" TOOLCHAIN="$tc_i" TZ=1 APP_SRCS=tests/tz_irq.c EXTRA_CFLAGS="-DCASE=$2 -DFW_DMA_IGNORE_USES $3" BUILD_DIR=build/selfcheck-tzirq all 2>&1) && built=1 || built=0
+    if [ -z "$4" ]; then
+        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $tc_i $1 case $2 builds"
+        else bad "$tc_i $1 TZ interrupt case $2"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
+    elif [ "$built" = 0 ] && echo "$log" | grep -q "$4"; then echo "  ok   $tc_i $1 case $2 unlisted: refused"
+    else bad "$tc_i $1 TZ interrupt case $2 not refused"; fi
+}
+for tc_i in $TOOLCHAINS; do
+    for b in $boards; do
+        make -s BOARD="$b" TZ=1 info >/dev/null 2>&1 || continue
+        for c in 1 2 3 4; do
+            tz_irq "$b" "$c" "" "this interrupt is secure"
+            tz_irq "$b" "$c" "-include tests/tz_irq_list.h" ""
+        done
+        tz_irq "$b" 5 "" ""
+        tz_irq "$b" 1 -DSOURCE_LIST "define CFG_TZ_NS_IRQS in app/config.h"
+        # The secure image really hands the listed lines over: it differs.
+        d=build/selfcheck-tzirq/$b
+        for l in "" "-include tests/tz_irq_list.h"; do
+            make -s -B BOARD="$b" TOOLCHAIN="$tc_i" TZ=1 EXTRA_CFLAGS="$l -DFW_DMA_IGNORE_USES" BUILD_DIR=build/selfcheck-tzirq "$d/secure.elf" "$d/secure_phys.hex" >/dev/null 2>&1 || bad "$tc_i $b: secure image with list '$l'"
+            cp "$d/secure_phys.hex" "build/selfcheck-tzirq/${l:+listed}plain.hex" 2>/dev/null || true
+        done
+        if cmp -s build/selfcheck-tzirq/plain.hex build/selfcheck-tzirq/listedplain.hex; then bad "$tc_i $b: secure image ignores CFG_TZ_NS_IRQS"
+        else echo "  ok   $tc_i $b: secure image hands the listed interrupts over"; fi
+        rm -f build/selfcheck-tzirq/*.hex
+    done
 done
 
 # CFG_DMA_USES: lists that must build, and mistakes that must be named.

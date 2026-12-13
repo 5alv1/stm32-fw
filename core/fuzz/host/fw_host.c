@@ -123,7 +123,7 @@ __attribute__((weak)) void gpio_irq_handler(unsigned line)
     (void)line;
 }
 
-void gpio_irq_attach(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_fn handler)
+void (gpio_irq_attach)(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_fn handler)
 {
     (void)edge, (void)priority;
     pin_handlers[p & 15u] = handler;
@@ -132,7 +132,7 @@ void gpio_irq_attach(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq_f
 
 void (gpio_irq_enable)(pin_t p, enum gpio_edge edge, uint32_t priority)
 {
-    gpio_irq_attach(p, edge, priority, NULL);
+    (gpio_irq_attach)(p, edge, priority, NULL);
 }
 
 void gpio_irq_disable(pin_t p)
@@ -194,7 +194,7 @@ void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille)
 }
 
 /* ---- console and UART --------------------------------------------------- */
-void console_init(void) {}
+void (console_init)(void) {}
 void console_putc(char c) { (void)c; }
 void console_put_u32(uint32_t v) { (void)v; }
 void console_put_hex(uint32_t v) { (void)v; }
@@ -490,7 +490,7 @@ void dma_stop(uint32_t route)
     (void)route;
 }
 
-void dma_on_event(uint32_t route, uint32_t priority, dma_fn handler)
+void (dma_on_event)(uint32_t route, uint32_t priority, dma_fn handler)
 {
     (void)priority;
     DMA_AT(dma_handlers, route) = handler;

@@ -39,6 +39,7 @@
 #define FW_TIMER_START_FN(inst, hz, priority, handler)                            \
     do {                                                                          \
         TIM_CHECK(FW_XCAT(inst, _CLK_HZ), hz);                                    \
+        FW_CHECK_NS_IRQ(FW_XCAT(inst, _IRQN));                                    \
         FW_XCAT(inst, _CLK_ENABLE)();                                             \
         timer_set_handler(FW_XCAT(inst, _REG), (handler));                        \
         timer_setup(FW_XCAT(inst, _REG), TIM_PSC(FW_XCAT(inst, _CLK_HZ), hz),     \

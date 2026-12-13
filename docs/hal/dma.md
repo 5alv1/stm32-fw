@@ -184,7 +184,7 @@ apply and nothing is checked.
 - After `uart_write_dma`, `dma_wait` then `uart_flush` if the line must be idle.
 - A `DMA*_IRQHandler` of your own replaces the driver's handler.
 - TrustZone: use DMA from the non-secure image only, and list the channel's
-  interrupt in `BOARD_TZ_NS_IRQS`.
+  interrupt in `CFG_TZ_NS_IRQS`.
 
 ## Useful macros
 

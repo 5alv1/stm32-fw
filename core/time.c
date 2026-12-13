@@ -1,12 +1,12 @@
 #include "fw_time.h"
 
-#ifndef CFG_TICK_HZ
-#define CFG_TICK_HZ 1000u
-#endif
 #ifndef CFG_IRQ_PRIO_SYSTICK
 #define CFG_IRQ_PRIO_SYSTICK ((1u << __NVIC_PRIO_BITS) - 1u) /* lowest */
 #endif
 
+/* millis() counts whole milliseconds per tick. */
+FW_STATIC_ASSERT(CFG_TICK_HZ > 0u && CFG_TICK_HZ <= 1000u && 1000u % CFG_TICK_HZ == 0u,
+                 "CFG_TICK_HZ must divide 1000 (1000, 500, 250, 100, ...)");
 FW_STATIC_ASSERT(HCLK_HZ / CFG_TICK_HZ <= 0x1000000u, "SysTick reload exceeds 24 bits");
 
 static volatile uint32_t ticks;

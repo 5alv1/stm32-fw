@@ -88,7 +88,7 @@ uart_rx_start(UART_USART1, rx, 2u, on_byte);
 - Read the buffer from one place only: the main loop, or one handler.
 - A `UART_USART1_ISR` of your own replaces the driver's handler; the buffer
   then stays empty and the hardware is yours to read.
-- With TrustZone, list the port's interrupt in `BOARD_TZ_NS_IRQS` if the
+- With TrustZone, list the port's interrupt in `CFG_TZ_NS_IRQS` if the
   non-secure image uses it.
 
 ## In the background

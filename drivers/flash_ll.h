@@ -23,9 +23,16 @@ enum fw_status flash_ll_program(uint32_t addr, const uint32_t *words);
 static inline enum fw_status flash_ll_wait(const volatile uint32_t *sr, uint32_t busy,
                                            uint32_t errors)
 {
-    uint32_t start = millis();
+    /* millis() stands still while programming (interrupts masked) and in a
+     * handler above SysTick's priority. SysTick itself keeps counting, so its
+     * wrap flag (cleared by reading) is counted as well. */
+    uint32_t start = millis(), wrapped = 0;
+    (void)SysTick->CTRL; /* drop an old wrap */
     while (*sr & busy) {
-        if (millis() - start >= CFG_FLASH_TIMEOUT_MS) {
+        if (SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) {
+            wrapped += 1000u / CFG_TICK_HZ;
+        }
+        if (wrapped >= CFG_FLASH_TIMEOUT_MS || millis() - start >= CFG_FLASH_TIMEOUT_MS) {
             return FW_ERR_TIMEOUT;
         }
     }

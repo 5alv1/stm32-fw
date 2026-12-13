@@ -12,14 +12,24 @@ README before running `./fw provision-tz`.
 | `clock_init()` | yes | no |
 | `pins_init()` | pins marked `S` | pins marked `NS` |
 | `time_init()` | own tick | own tick |
-| Interrupts | all by default | those in `BOARD_TZ_NS_IRQS` |
+| Interrupts | all by default | those in `BOARD_TZ_NS_IRQS` and `CFG_TZ_NS_IRQS` |
 | Libraries | no | yes |
 
-To handle a pin or timer interrupt in the application, list it in `board.h`:
+Every interrupt starts out secure, and the application cannot enable a secure
+one. List those it handles in `app/config.h` (`board.h` uses
+`BOARD_TZ_NS_IRQS` for the board's own, the console):
 
 ```c
-#define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn) X(TIM3_IRQn)
+#define CFG_TZ_NS_IRQS(X) X(TIM3_IRQn) X(EXTI13_IRQn) X(DMA1_Channel1_IRQn)
 ```
+
+In the application, `timer_start`, `uart_rx_start` and `console_init` stop the
+build when their interrupt is missing. So do `gpio_irq_enable` and
+`dma_on_event` when the pin or route is a constant at the call (a `BOARD_PINS`
+name, a `*_DMA` macro). Not checked, so that the handler silently never runs: a
+pin or route in a variable or passed through your own function, and your own
+`NVIC_EnableIRQ`. Define the list in `config.h` or `board.h` only: the secure
+image has to see it.
 
 Code that must be built differently can test `FW_WORLD` against `FW_WORLD_S`,
 `FW_WORLD_NS` and `FW_WORLD_ANY` (no TrustZone).
@@ -56,6 +66,7 @@ status and address.
 | `FW_WORLD` | `FW_WORLD_ANY`, `FW_WORLD_S` or `FW_WORLD_NS` |
 | `FW_TZ` | 1 in a TrustZone build, else 0 |
 | `BOARD_TZ_NS_IRQS(X)` | In `board.h`: interrupts handed to the application |
+| `CFG_TZ_NS_IRQS(X)` | In `config.h`: more of them, for this application |
 | `BOARD_SECURE_LED` | In `board.h`: the pin only the secure image drives |
 
 ```c

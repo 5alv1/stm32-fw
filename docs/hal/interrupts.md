@@ -80,7 +80,7 @@ An enabled interrupt that nobody handles ends in `Default_Handler`, which loops
 forever. In the debugger, `fw_unhandled_irq` holds its IRQ number (negative for
 core exceptions). A misspelled handler name is the usual cause.
 
-With TrustZone, also list the interrupt in `BOARD_TZ_NS_IRQS`, see
+With TrustZone, also list the interrupt in `CFG_TZ_NS_IRQS`, see
 [TrustZone](trustzone.md).
 
 ## Useful macros

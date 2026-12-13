@@ -41,7 +41,13 @@
  * #define CFG_DMA_USES(X) X(UART_USART1_TX) X(UART_USART1_RX)
  */
 
+/* TrustZone: interrupts the non-secure image handles, besides the board's
+ * BOARD_TZ_NS_IRQS (include/tz_irq.h).
+ * #define CFG_TZ_NS_IRQS(X) X(TIM3_IRQn) X(EXTI13_IRQn)
+ */
+
 /* SysTick ------------------------------------------------------------------ */
+/* Must divide 1000: millis() counts whole milliseconds per tick. */
 #ifndef CFG_TICK_HZ
 #define CFG_TICK_HZ 1000u
 #endif

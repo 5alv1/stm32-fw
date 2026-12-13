@@ -29,6 +29,9 @@
 
 /* ----------------------------------------------------------- clock tree -- */
 #if CFG_CLK_SRC == CLK_SRC_HSE
+#if BOARD_HSE_HZ == 0
+#error "STM32F4: CFG_CLK_SRC=CLK_SRC_HSE but this board has no HSE (BOARD_HSE_HZ is 0)"
+#endif
 #define CLK_SRC_HZ BOARD_HSE_HZ
 #elif CFG_CLK_SRC == CLK_SRC_HSI
 #define CLK_SRC_HZ CHIP_HSI_HZ

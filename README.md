@@ -25,9 +25,10 @@ chip/stm32f0/chip.h:50: error: static assertion failed: STM32F0 runs at 48 MHz a
 | `nucleo_f401re` | STM32F401RE | Cortex-M4F | example port |
 | `nucleo_g071rb` | STM32G071RB | Cortex-M0+ | example port |
 
-All five build without warnings and have been checked at the binary level
-(vector tables, TrustZone veneers, memory layout). **None has run on real
-hardware yet.** See "Verification status" below.
+All five build without warnings and are checked at the binary level (vector
+tables, TrustZone veneers, memory layout). The F030R8 and the L552 (TrustZone)
+have run on hardware; the other three have not. See "Verification status"
+below.
 
 ---
 
@@ -218,17 +219,18 @@ takes the vector and the handler argument is never called.
 Blocking calls return `enum fw_status` and give up after `CFG_IO_TIMEOUT_MS`;
 they need `time_init()`. Add each signal to `BOARD_PINS` with the AF number from
 the datasheet. With TrustZone, list any interrupt the non-secure image handles
-in `BOARD_TZ_NS_IRQS`.
+in `CFG_TZ_NS_IRQS` (config.h); the build checks most calls (see
+[TrustZone](docs/hal/trustzone.md)).
 
 `chip.h` lists only common instances (for example `SPI1/2`, `I2C1/2`, `ADC1`).
 To use another, add its `_REG` / `_CLK_ENABLE()` / `_CLK_HZ` lines.
 
-Not implemented: DMA, interrupt-driven transfers (except console RX), SPI/I2C
-target mode, I2S, CAN, USB, RTC, flash programming, low-power modes, CRC, RNG,
-DAC.
+Not implemented: interrupt-driven SPI/I2C transfers, I2C DMA, SPI/I2C target
+mode, I2S, CAN, USB, RTC, timed wake-up from low-power modes, CRC, RNG, DAC.
 
-**None of these drivers has run on hardware.** `tests/hal_smoke.c` only proves
-that every call compiles and links on every board.
+`tests/hal_smoke.c` checks that every call compiles and links on every board,
+and `tests/host/` checks driver logic on the PC. What has run on a chip is listed
+in "Verification status".
 
 ---
 
@@ -491,7 +493,8 @@ non-secure-jump code is `core/tz_m33.c`.
   the secure world drives. The G564RE Nucleo has a single user LED, so there
   `s_led_toggle()` only counts calls.
 - **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS`. List the
-  interrupts the non-secure image handles in `BOARD_TZ_NS_IRQS`.
+  interrupts the non-secure image handles in `CFG_TZ_NS_IRQS` (config.h), or in
+  `BOARD_TZ_NS_IRQS` (board.h) for the board's own.
 - **Factory data.** The non-secure image can read the unique ID, flash size,
   package and ADC calibration values (256 bytes, `CHIP_TZ_NS_FACTORY_BASE` in
   `chip.h`). The OTP area and the system bootloader stay secure.
@@ -575,21 +578,18 @@ fetches the latest CMSIS headers, so an upstream change can also turn it red.
 
 What has been checked, so you know what to trust:
 
-- All five boards, plus L5 with TrustZone, build without warnings with
-  clang 18 + lld. The GCC toolchain files are written but were not run here.
-  Run `./fw doctor && ./fw build -t gcc` on your machine.
-- For every board, the vector-table slot of the console IRQ points at the right
-  handler, and the Reset/SysTick vectors and initial stack pointer are correct.
-- TrustZone binaries: SG veneers sit in the NSC region, secure entries return
-  with `BXNS`, the world switch uses `BLXNS`, the non-secure calls resolve
-  through the import library, and the non-secure vector table and stack sit
-  where the SAU says.
-- `clangd --check` reports zero diagnostics on all 38 `.c`/`.h` files.
-- **G5 TrustZone** compiles without warnings with clang 18, but has not been
-  linked or checked with `tools/selfcheck.sh` (no lld in the sandbox that wrote
-  it). `fw provision-tz` for G5 writes the flash registers directly, using
-  the H5-style option-unlock keys (`G5_OPT_KEYS` in `fw`), which are not in
-  any vendor header: check them against the G5 reference manual.
-- **Not yet run on hardware:** clock setup, UART output, TrustZone boot, and
-  the OpenOCD flash/provision commands. Board pin data comes from ST user
-  manuals and, for G5, from Zephyr's board port and ST's DFP descriptors.
+- `tools/selfcheck.sh`, with GCC 13 and clang/lld/clangd 18: every board and
+  TrustZone variant builds without warnings, vector tables and TrustZone
+  instructions are right, the host driver tests pass, impossible settings are
+  refused, and `clangd --check` reports nothing on any `.c`/`.h` file.
+- **Run on hardware** (GCC and clang): the F030R8 and the L552 with TrustZone
+  (80 and 110 MHz): clocks, UART (polled, interrupt, DMA), SPI and ADC with DMA,
+  timers, PWM, EXTI, flash storage, watchdog, Standby, F030 Stop, `fw flash` and
+  `fw debug` (F030).
+- **Not run on hardware:** the G564RE, G071RB and F401RE; the L552 without
+  TrustZone; SPI and I2C against a real device. Board pin data comes from ST
+  user manuals and, for G5, from Zephyr's board port and ST's DFP descriptors.
+- **G5 TrustZone** builds and links, but never ran. `fw provision-tz` for G5
+  writes the flash registers directly, using the H5-style option-unlock keys
+  (`G5_OPT_KEYS` in `fw`), which are not in any vendor header: check them
+  against the G5 reference manual before `--yes`.

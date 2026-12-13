@@ -44,6 +44,12 @@
 #define CLK_SRC_HSE 2
 #define CLK_SRC_MSI 3
 
+/* Both TrustZone images must see the same list (tz_irq.h). One written in an
+ * application source would pass the check and never be handed over. A build
+ * that defines it for every file (-include) says so with the second macro. */
+#if defined(CFG_TZ_NS_IRQS) && !defined(CFG_TZ_NS_IRQS_FROM_BUILD)
+#error "define CFG_TZ_NS_IRQS in app/config.h: the secure image must see it too"
+#endif
 #include "config.h"
 #include "board.h"
 

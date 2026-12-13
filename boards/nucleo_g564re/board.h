@@ -6,7 +6,7 @@
 
 #define BOARD_NAME "NUCLEO-G564RE"
 
-#define BOARD_HSE_HZ     24000000u /* fitted crystal; unused until PLL1 support */
+#define BOARD_HSE_HZ     24000000u /* fitted crystal */
 #define BOARD_HSE_BYPASS 0
 
 #define BOARD_DEFAULT_CLK_SRC    CLK_SRC_HSI

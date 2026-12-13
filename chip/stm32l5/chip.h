@@ -25,6 +25,9 @@
 
 /* ----------------------------------------------------------- clock tree -- */
 #if CFG_CLK_SRC == CLK_SRC_HSE
+#if BOARD_HSE_HZ == 0
+#error "STM32L5: CFG_CLK_SRC=CLK_SRC_HSE but this board has no HSE (BOARD_HSE_HZ is 0)"
+#endif
 #define CLK_SRC_HZ BOARD_HSE_HZ
 #elif CFG_CLK_SRC == CLK_SRC_HSI
 #define CLK_SRC_HZ CHIP_HSI_HZ
@@ -55,11 +58,14 @@
 #define APB1_TIM_HZ CLK_TIM_HZ(APB1_HZ, APB1_DIV)
 #define APB2_TIM_HZ CLK_TIM_HZ(APB2_HZ, APB2_DIV)
 
-/* Ranges 0 and 1: one wait state per 20 MHz. */
-#define CLK_FLASH_WS ((HCLK_HZ - 1u) / 20000000u)
 /* Range 2 (reset default) is limited to 26 MHz, range 1 to 80 MHz. */
 #define CLK_NEEDS_RANGE0 (HCLK_HZ > 80000000u)
 #define CLK_NEEDS_RANGE1 (HCLK_HZ > 26000000u)
+/* Ranges 0 and 1: one wait state per 20 MHz. Range 2 has its own, tighter
+ * limits: 0 up to 8 MHz, 1 up to 16, 2 up to 26 (stm32l5xx_hal_rcc.c). */
+#define CLK_FLASH_WS                                                          \
+    (CLK_NEEDS_RANGE1 ? (HCLK_HZ - 1u) / 20000000u                            \
+     : HCLK_HZ <= 8000000u ? 0u : HCLK_HZ <= 16000000u ? 1u : 2u)
 
 FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32L5: SYSCLK above 110 MHz");
 #if CLK_USE_PLL

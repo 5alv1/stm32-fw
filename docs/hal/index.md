@@ -27,8 +27,8 @@ are in [Basics](basics.md#useful-macros).
 Building, flashing, debugging, libraries and the documentation tools are
 described in the repository's `README.md`.
 
-> None of these drivers has run on real hardware yet. They compile and link on
-> every supported board.
+> Which drivers have run on which boards is listed under "Verification status"
+> in the repository's `README.md`.
 
 ## A first program
 

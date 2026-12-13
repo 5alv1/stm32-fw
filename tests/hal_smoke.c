@@ -1,6 +1,12 @@
 /* hal_smoke.c - calls every driver API on instances all supported chips have,
  * so each macro is expanded and each driver is linked on every board. It is a
  * build test only: no pins are configured, don't flash it. */
+/* The interrupts the calls below enable, for the TrustZone non-secure build. */
+#define CFG_TZ_NS_IRQS_FROM_BUILD /* build test only: never flashed */
+#define CFG_TZ_NS_IRQS(X)                                                     \
+    X(TIM_TIM1_IRQN) X(TIM_TIM3_IRQN) X(UART_USART1_IRQN) X(EXTI13_IRQn)      \
+    X(CHIP_DMA_IRQN(DMA_ROUTE_CTRL(ADC_ADC1_DMA), DMA_ROUTE_CH(ADC_ADC1_DMA)))
+
 #include "adc.h"
 #include "clock.h"
 #include "console.h"

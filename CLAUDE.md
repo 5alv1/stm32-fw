@@ -116,6 +116,10 @@ host-test`): extend it with every driver change.
 
 ## Facts learned the hard way (keep these true)
 
+- L5 voltage range 2 (up to 26 MHz) needs more flash wait states than ranges 0
+  and 1: one per 8/16/26 MHz, not per 20.
+- `millis()` stands still while interrupts are masked: a wait there counts
+  loops instead (`flash_ll_wait`).
 - Clock limits are from ST's HAL/LL (`stm32g5xx_hal_rcc.h` wait-state table,
   `stm32g5xx_ll_flash.h` WRHIGHFREQ ranges, the CubeG5 G564RE examples at
   280 MHz). G5: APB <= 140 MHz, ADC kernel <= 80 MHz (`RCC_CCIPR5.ADCDIV`).
@@ -143,7 +147,7 @@ host-test`): extend it with every driver change.
   unit, so `Default_Handler` lives in the generated `vectors.c`.
 - L5 TrustZone: GPIO `SECCFGR` and SRAM MPCBB `VCTR` reset to all-secure once
   TZEN=1; TZSC peripherals reset to non-secure; NVIC lines reset to secure
-  (`BOARD_TZ_NS_IRQS` routes them). G5 is the same, with MPCBB `SECCFGR[]` (set bit = secure) instead of `VCTR[]`, 8 KB flash pages, and three SRAMs with one MPCBB each. RCC/PWR `SECCFGR` reset to 0 (non-secure) on both. The non-secure FPU needs `SCB->NSACR`
+  (`BOARD_TZ_NS_IRQS` and `CFG_TZ_NS_IRQS` route them; `include/tz_irq.h` makes an unlisted one a build error, so a new call that enables an interrupt needs `FW_CHECK_NS_IRQ` and a case in `tests/tz_irq.c`). G5 is the same, with MPCBB `SECCFGR[]` (set bit = secure) instead of `VCTR[]`, 8 KB flash pages, and three SRAMs with one MPCBB each. RCC/PWR `SECCFGR` reset to 0 (non-secure) on both. The non-secure FPU needs `SCB->NSACR`
   CP10/CP11.
 - L5 Nucleo console = LPUART1 on PG7/PG8, AF8. Port G needs `PWR_CR2_IOSV`
   (`boards/nucleo_l552ze_q/board.c`).
@@ -185,36 +189,23 @@ timers, PWM, EXTI, flash storage, IWDG, Standby, F030 Stop, `fw flash`,
 real device (only NACK and MISO levels were seen). Check first on the G5:
 `adc_v3` calibration sequence and `spi_v3`, both written from headers only, and
 that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
-First tasks:
-
-1. `./fw doctor`, then `TOOLCHAINS="gcc clang" tools/selfcheck.sh`. Fix
-   anything GCC-specific: warnings flagged as failures, `-nostartfiles`,
-   libgcc for M0 division.
-2. Hardware bring-up, in this order. Expect the banner on `./fw monitor` at
-   115200:
-   - F030R8: `./fw use nucleo_f030r8 && ./fw flash && ./fw monitor` (48 MHz banner, LED PA5).
-   - L552 without TZ (factory TZEN=0): `./fw use nucleo_l552ze_q && ./fw flash` (80 MHz, green LED).
-   - Only after a board works at its default clock, try its maximum (see next steps).
-   - G564RE: check OpenOCD/probe-rs support for G5 first (it is a Nov 2026 part). Then the TZ variant, same provisioning rules as L5 (it has one LED, so no secure-LED blink; expect "[secure calls: N]" only).
-   - L552 with TZ: only after the user agrees to provisioning. Run
-     `./fw provision-tz` (dry run), show the user, then `--yes` only if they
-     approve. Expect the green LED from NS, the red LED toggled through the
-     secure gateway, and "[secure calls: N]" lines.
-3. If UART prints garbage: check `CFG_SYSCLK_HZ` actually reached (read
-   `SystemCoreClock` / RCC registers in GDB), the AF number, and LPUART BRR_MUL.
+Hardware bring-up of a board that has not run yet (G564RE first): check
+OpenOCD/probe-rs support, flash, expect the banner on `./fw monitor` at 115200,
+and only then try its maximum clock. TrustZone provisioning only after the user
+agrees: `./fw provision-tz` (dry run), show the user, then `--yes`. If the UART
+prints garbage: check `CFG_SYSCLK_HZ` was reached, the AF number, and the
+LPUART `BRR_MUL`.
 
 ## Next steps (backlog, roughly by value)
 
-1. **Clocks on hardware**: PLL1 on G5 and 110 MHz on L5 are written from ST's
-   drivers and tested only against simulated registers. The board defaults stay
-   at HSI 64 MHz and 80 MHz until then. Try `CFG_CLK_SRC=CLK_SRC_HSE
-   CFG_SYSCLK_HZ=160000000u` on the G564RE and `CFG_SYSCLK_HZ=110000000u` on
-   the L552.
+1. **Clocks on hardware**: PLL1 on G5 is written from ST's drivers and tested
+   only against simulated registers, so the board default stays at HSI 64 MHz.
+   Try `CFG_CLK_SRC=CLK_SRC_HSE CFG_SYSCLK_HZ=160000000u` on the G564RE.
 2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written and link, but never ran. Check `G5_OPT_KEYS` in `fw` and the SECWM "no secure page" encoding (start 31 > end 0) against the G5 reference manual before `--yes`.
 3. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST
    website, cmsis-svd project) and set `FW_SVD`.
-4. **More DMA**: I2C transfers; nothing has moved a byte on hardware yet.
+4. **More DMA**: I2C transfers.
 5. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
 6. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.

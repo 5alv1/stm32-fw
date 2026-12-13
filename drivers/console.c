@@ -37,7 +37,8 @@ FW_STATIC_ASSERT((CFG_CONSOLE_RX_BUF & (CFG_CONSOLE_RX_BUF - 1u)) == 0, "RX buff
 static volatile uint8_t rx_buf[CFG_CONSOLE_RX_BUF];
 static volatile uint32_t rx_head, rx_tail;
 
-void console_init(void)
+/* Parentheses: don't expand the macro from console.h. */
+void (console_init)(void)
 {
     CON_CLK_ENABLE();
     usart_ll_init(CON_REG, CON_BRR, true);

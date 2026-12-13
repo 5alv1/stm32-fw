@@ -46,6 +46,7 @@
                          "uart_rx_start needs an array, not a pointer");          \
         FW_STATIC_ASSERT(sizeof(buf) >= 2u && (sizeof(buf) & (sizeof(buf) - 1u)) == 0u, \
                          "UART RX buffer size must be a power of two");           \
+        FW_CHECK_NS_IRQ(FW_XCAT(inst, _IRQN));                                    \
         uart_rx_setup(FW_XCAT(inst, _REG), (buf), sizeof(buf), (handler));        \
         NVIC_SetPriority(FW_XCAT(inst, _IRQN), (priority));                       \
         NVIC_EnableIRQ(FW_XCAT(inst, _IRQN));                                     \

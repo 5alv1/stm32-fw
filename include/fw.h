@@ -12,6 +12,7 @@
 
 #include "fw_base.h"
 #include "chip.h"
+#include "tz_irq.h"
 
 /* Optional board hook, runs before clocks are touched (e.g. enable a supply). */
 void board_early_init(void);

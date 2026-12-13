@@ -8,6 +8,7 @@
  */
 #include <arm_cmse.h>
 
+#include "dma.h" /* CFG_TZ_NS_IRQS may name a route's interrupt */
 #include "gpio.h"
 #include "tz.h"
 
@@ -53,15 +54,13 @@ void tz_cpu_init(void)
         gpio_port(PIN_##name)->SECCFGR &= ~(1u << (PIN_##name & 15u));     \
     }
 
-/* NVIC lines reset to secure; BOARD_TZ_NS_IRQS hands some to the NS world. */
+/* NVIC lines reset to secure; tz_irq.h names the ones for the NS world. */
 #define TZ_IRQ_TO_NS(irqn) NVIC_SetTargetState(irqn);
 
 void tz_release_board(void)
 {
     BOARD_PINS(TZ_PIN_RELEASE)
-#ifdef BOARD_TZ_NS_IRQS
-    BOARD_TZ_NS_IRQS(TZ_IRQ_TO_NS)
-#endif
+    FW_TZ_NS_IRQS(TZ_IRQ_TO_NS)
 }
 
 typedef void __attribute__((cmse_nonsecure_call)) ns_entry_t(void);

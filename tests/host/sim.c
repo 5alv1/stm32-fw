@@ -34,7 +34,8 @@ uint32_t millis(void)
     if (sim_hw) {
         sim_hw();
     }
-    return now++;
+    /* As on the chip, the tick does not advance while interrupts are masked. */
+    return sim_primask ? now : now++;
 }
 
 void Default_Handler(void)
