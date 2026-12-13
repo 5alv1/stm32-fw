@@ -116,6 +116,11 @@ host-test`): extend it with every driver change.
 
 ## Facts learned the hard way (keep these true)
 
+- Clock limits are from ST's HAL/LL (`stm32g5xx_hal_rcc.h` wait-state table,
+  `stm32g5xx_ll_flash.h` WRHIGHFREQ ranges, the CubeG5 G564RE examples at
+  280 MHz). G5: APB <= 140 MHz, ADC kernel <= 80 MHz (`RCC_CCIPR5.ADCDIV`).
+  L5 has no boost bit: above 80 MHz is voltage range 0 plus a temporary AHB /2
+  while switching. `tests/host/test_clock.c` runs `clock_init()` natively.
 - DMA routes (`*_DMA` in chip.h): G0/L5/G5 request numbers are from ST's LL
   headers; F0 channels and F4 stream/channel pairs are from ST's Cube example
   projects. Don't add one without such a source. `drivers/dma_v1.c` = F0/G0/L5,
@@ -154,12 +159,10 @@ host-test`): extend it with every driver change.
 
 ## Verification status
 
-Verified with clang 18 / lld 18 and clangd 18 (before the drivers were added):
-builds, vector tables, TrustZone binaries, zero clangd diagnostics. Verified on
-the owner's machine (2026-12-13) with GCC 13.2: all of `selfcheck.sh` including
-the driver smoke test. That machine has no `ld.lld` or `clangd`, so the clang
-link and clangd checks have not run on the drivers (clang-18 compiles them
-without diagnostics).
+Verified on the owner's machine (2026-12-13): all of `selfcheck.sh` with GCC 13.2
+and clang/lld/clangd 18, including the driver smoke test, the host driver tests
+and the alternative clock configurations. The clang tools were unpacked into a
+temporary directory, so they are not installed there.
 
 **Not verified:** anything on real hardware. Check first on the G5: `adc_v3`
 calibration sequence and `spi_v3`, both written from headers only. First tasks:
@@ -171,6 +174,7 @@ calibration sequence and `spi_v3`, both written from headers only. First tasks:
    115200:
    - F030R8: `./fw use nucleo_f030r8 && ./fw flash && ./fw monitor` (48 MHz banner, LED PA5).
    - L552 without TZ (factory TZEN=0): `./fw use nucleo_l552ze_q && ./fw flash` (80 MHz, green LED).
+   - Only after a board works at its default clock, try its maximum (see next steps).
    - G564RE: check OpenOCD/probe-rs support for G5 first (it is a Nov 2026 part). Then the TZ variant, same provisioning rules as L5 (it has one LED, so no secure-LED blink; expect "[secure calls: N]" only).
    - L552 with TZ: only after the user agrees to provisioning. Run
      `./fw provision-tz` (dry run), show the user, then `--yes` only if they
@@ -181,22 +185,19 @@ calibration sequence and `spi_v3`, both written from headers only. First tasks:
 
 ## Next steps (backlog, roughly by value)
 
-1. **G5 PLL1** (`chip/stm32g5/`): PLL1CFGR (SRC, RGE, VCOSEL, M, enables),
-   PLL1DIVR (N, P, Q, R), PWR_VOSCR VOS, FLASH_ACR LATENCY + WRHIGHFREQ. The
-   wait-state/VOS table must come from the G5 reference manual (or the DFP
-   `Descriptors/clock` JSON if it has limits). Don't guess it. Target the
-   Nucleo's 24 MHz HSE → 160 MHz (Zephyr uses M=3, N=40, P=2).
-2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written but only compiled, never linked or run. Run `tools/selfcheck.sh`, then check `G5_OPT_KEYS` in `fw` and the SECWM "no secure page" encoding (start 31 > end 0) against the G5 reference manual before `--yes`.
-3. **L5 above 80 MHz**: voltage range 0 + EPOD boost, up to 110 MHz.
-4. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
+1. **Clocks on hardware**: PLL1 on G5 and 110 MHz on L5 are written from ST's
+   drivers and tested only against simulated registers. The board defaults stay
+   at HSI 64 MHz and 80 MHz until then. Try `CFG_CLK_SRC=CLK_SRC_HSE
+   CFG_SYSCLK_HZ=160000000u` on the G564RE and `CFG_SYSCLK_HZ=110000000u` on
+   the L552.
+2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written and link, but never ran. Check `G5_OPT_KEYS` in `fw` and the SECWM "no secure page" encoding (start 31 > end 0) against the G5 reference manual before `--yes`.
+3. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST
    website, cmsis-svd project) and set `FW_SVD`.
-5. **DMA** (F4 streams, F0 fixed channels, G0/L5 DMAMUX, G5 GPDMA). Request
-   numbers are not in the CMSIS headers: take them from the reference manuals.
-   Then DMA/interrupt variants of the UART, SPI, I2C and ADC drivers.
-6. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
+4. **More DMA**: I2C transfers; nothing has moved a byte on hardware yet.
+5. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
-7. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
-8. Confirm the `probe-rs download` flags against the installed version, and
+6. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
+7. Confirm the `probe-rs download` flags against the installed version, and
    check OpenOCD's `stm32l4x trustzone` / `option_write` offsets on real L5
    silicon.

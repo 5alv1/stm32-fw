@@ -1,8 +1,7 @@
 /* chip/stm32l5/chip.h - STM32L5 family facts and clock-tree derivation.
  *
  * PLL: M (1..16), N (8..127), R (2,4,6,8). Reset clock is MSI at 4 MHz.
- * Voltage range 1 is used, which caps SYSCLK at 80 MHz; range 0 + boost
- * (up to 110 MHz) is not implemented yet and is rejected at compile time.
+ * Voltage range 1 covers 80 MHz; above that range 0, up to 110 MHz.
  */
 #ifndef FW_CHIP_H
 #define FW_CHIP_H
@@ -19,8 +18,8 @@
 #define CHIP_RESET_HZ    4000000u /* MSI range 6 */
 #define CHIP_HSI_HZ      16000000u
 #define CHIP_MSI_HZ      4000000u
-#define CHIP_SYSCLK_MAX  80000000u /* range 1 */
-#define CHIP_APB_MAX     80000000u
+#define CHIP_SYSCLK_MAX  110000000u /* range 0 */
+#define CHIP_APB_MAX     110000000u
 #define CHIP_VCO_MIN     64000000u
 #define CHIP_VCO_MAX     344000000u
 
@@ -44,7 +43,7 @@
 #ifndef CFG_PLL_R
 #define CFG_PLL_R CLK_EVEN_DIV_FOR_VCO(CFG_SYSCLK_HZ, CHIP_VCO_MIN)
 #endif
-#define CFG_PLL_N  (CFG_SYSCLK_HZ / CLK_PLL_REF_HZ * CFG_PLL_R)
+#define CFG_PLL_N  (CFG_SYSCLK_HZ / 1000u * CFG_PLL_R / (CLK_PLL_REF_HZ / 1000u))
 #define CLK_VCO_HZ (CLK_PLL_REF_HZ * CFG_PLL_N)
 
 #define SYSCLK_HZ   CFG_SYSCLK_HZ
@@ -56,13 +55,13 @@
 #define APB1_TIM_HZ CLK_TIM_HZ(APB1_HZ, APB1_DIV)
 #define APB2_TIM_HZ CLK_TIM_HZ(APB2_HZ, APB2_DIV)
 
-/* Range 1: one wait state per 20 MHz. */
+/* Ranges 0 and 1: one wait state per 20 MHz. */
 #define CLK_FLASH_WS ((HCLK_HZ - 1u) / 20000000u)
-/* Range 2 (reset default) is limited to 26 MHz. */
+/* Range 2 (reset default) is limited to 26 MHz, range 1 to 80 MHz. */
+#define CLK_NEEDS_RANGE0 (HCLK_HZ > 80000000u)
 #define CLK_NEEDS_RANGE1 (HCLK_HZ > 26000000u)
 
-FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX,
-                 "STM32L5: above 80 MHz needs voltage range 0 + boost (not implemented)");
+FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32L5: SYSCLK above 110 MHz");
 #if CLK_USE_PLL
 FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 16u, "PLLM out of range 1..16");
 FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 4000000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 4-16 MHz");

@@ -17,8 +17,17 @@ The resulting frequencies are compile-time constants you can use directly:
 | `APB1_HZ`, `APB2_HZ` (`APB3_HZ` on G5) | Peripheral buses |
 | `APB1_TIM_HZ`, `APB2_TIM_HZ` | Timers on those buses |
 
-A frequency the chip cannot produce stops the build. The G5 port currently runs
-on the 64 MHz HSI only.
+A frequency the chip cannot produce stops the build. The boards default to a
+moderate speed; the owner's two Cortex-M33 boards can go to their maximum:
+
+```sh
+make BOARD=nucleo_l552ze_q EXTRA_CFLAGS=-DCFG_SYSCLK_HZ=110000000u
+make BOARD=nucleo_g564re EXTRA_CFLAGS="-DCFG_CLK_SRC=CLK_SRC_HSE -DCFG_SYSCLK_HZ=280000000u"
+```
+
+`clock_init` sets the voltage range, flash wait states and bus dividers to
+match. `CFG_PLL_M` and, on G5, `CFG_PLL_P` override the PLL dividers. Neither
+speed has been tried on a board yet.
 
 ### Board hook
 

@@ -2,6 +2,7 @@
  * With TrustZone this runs in the secure image only; the non-secure image
  * uses the same compile-time frequencies without touching RCC. */
 #include "clock.h"
+#include "status.h"
 
 #define WAIT(cond)    \
     while (!(cond)) { \
@@ -14,13 +15,16 @@
 #define PLLSRC_MSI 1u
 #define PLLSRC_HSI 2u
 #define PLLSRC_HSE 3u
+/* RCC_CFGR HPRE: AHB prescaler /2. */
+#define HPRE_DIV2  8u
 
 void clock_init(void)
 {
     RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
     (void)RCC->APB1ENR1;
 #if CLK_NEEDS_RANGE1
-    PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | (1u << PWR_CR1_VOS_Pos);
+    /* VOS 0 = range 0, 1 = range 1. */
+    PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | ((CLK_NEEDS_RANGE0 ? 0u : 1u) << PWR_CR1_VOS_Pos);
     WAIT(!(PWR->SR2 & PWR_SR2_VOSF));
 #endif
 
@@ -38,6 +42,10 @@ void clock_init(void)
     RCC->CFGR = (RCC->CFGR & ~(RCC_CFGR_HPRE | RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2)) |
                 (CLK_PPRE_BITS(APB1_DIV) << RCC_CFGR_PPRE1_Pos) |
                 (CLK_PPRE_BITS(APB2_DIV) << RCC_CFGR_PPRE2_Pos);
+#if CLK_NEEDS_RANGE0
+    /* Above 80 MHz the switch goes through HCLK = SYSCLK / 2. */
+    RCC->CFGR |= HPRE_DIV2 << RCC_CFGR_HPRE_Pos;
+#endif
 
 #if CLK_USE_PLL
     RCC->CR &= ~RCC_CR_PLLON;
@@ -52,6 +60,10 @@ void clock_init(void)
     WAIT(RCC->CR & RCC_CR_PLLRDY);
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_PLL << RCC_CFGR_SW_Pos);
     WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_PLL);
+#if CLK_NEEDS_RANGE0
+    fw_delay_us(1u);
+    RCC->CFGR &= ~RCC_CFGR_HPRE;
+#endif
 #elif CFG_CLK_SRC == CLK_SRC_HSI
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSI << RCC_CFGR_SW_Pos);
     WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSI);

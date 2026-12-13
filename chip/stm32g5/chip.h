@@ -1,10 +1,9 @@
-/* chip/stm32g5/chip.h - STM32G5 family facts.
+/* chip/stm32g5/chip.h - STM32G5 family facts and clock-tree derivation.
  *
- * STATUS: HSI only. The G5 comes out of reset on HSI at 64 MHz (RCC_CR reset
- * value 0x23: HSIDIV = /1), with flash wait states that are safe for that
- * speed. PLL1 (up to 280 MHz) needs the flash latency / voltage scaling
- * table from the reference manual, which is not in the headers, so it is
- * rejected at compile time for now. See CLAUDE.md, "Next steps".
+ * The chip resets on HSI at 64 MHz. Any other frequency goes through PLL1:
+ * source / M (1..16 MHz) * N (VCO 128..560 MHz) / P (even) = SYSCLK, up to
+ * 280 MHz. Voltage scale, wait states and programming delay follow from HCLK
+ * (tables in ST's stm32g5xx_hal_rcc.h and stm32g5xx_ll_flash.h).
  */
 #ifndef FW_CHIP_H
 #define FW_CHIP_H
@@ -21,20 +20,67 @@
 #define CHIP_LSI_HZ      32000u
 #define CHIP_RESET_HZ    CHIP_HSI_HZ
 
-#if CFG_CLK_SRC != CLK_SRC_HSI || CFG_SYSCLK_HZ != CHIP_HSI_HZ
-#error "STM32G5: only CFG_CLK_SRC=CLK_SRC_HSI at 64 MHz is implemented (PLL1 is a TODO)"
+#define CHIP_SYSCLK_MAX  280000000u
+#define CHIP_APB_MAX     140000000u
+#define CHIP_ADC_MAX     80000000u
+#define CHIP_VCO_MIN     128000000u
+#define CHIP_VCO_MAX     560000000u
+
+/* ----------------------------------------------------------- clock tree -- */
+#if CFG_CLK_SRC == CLK_SRC_HSE
+#if BOARD_HSE_HZ == 0
+#error "STM32G5: CFG_CLK_SRC=CLK_SRC_HSE but this board has no HSE (BOARD_HSE_HZ is 0)"
+#endif
+#define CLK_SRC_HZ BOARD_HSE_HZ
+#elif CFG_CLK_SRC == CLK_SRC_HSI
+#define CLK_SRC_HZ CHIP_HSI_HZ
+#else
+#error "STM32G5: CFG_CLK_SRC must be CLK_SRC_HSI or CLK_SRC_HSE"
 #endif
 
-#define SYSCLK_HZ   CHIP_HSI_HZ
+#define CLK_USE_PLL (CFG_SYSCLK_HZ != CLK_SRC_HZ)
+
+#ifndef CFG_PLL_M
+#define CFG_PLL_M (CLK_SRC_HZ >= 8000000u ? CLK_SRC_HZ / 8000000u : 1u) /* 8 MHz PLL input */
+#endif
+#define CLK_PLL_REF_HZ (CLK_SRC_HZ / (CFG_PLL_M))
+#ifndef CFG_PLL_P
+#define CFG_PLL_P CLK_EVEN_DIV_FOR_VCO(CFG_SYSCLK_HZ, CHIP_VCO_MIN)
+#endif
+#define CFG_PLL_N  (CFG_SYSCLK_HZ / 1000u * (CFG_PLL_P) / (CLK_PLL_REF_HZ / 1000u))
+#define CLK_VCO_HZ (CLK_PLL_REF_HZ * CFG_PLL_N)
+
+#define SYSCLK_HZ   CFG_SYSCLK_HZ
 #define HCLK_HZ     SYSCLK_HZ
-#define APB1_DIV    1u
-#define APB2_DIV    1u
-#define APB3_DIV    1u
-#define APB1_HZ     HCLK_HZ
-#define APB2_HZ     HCLK_HZ
-#define APB3_HZ     HCLK_HZ
-#define APB1_TIM_HZ APB1_HZ
-#define APB2_TIM_HZ APB2_HZ
+#define APB1_DIV    CLK_BUS_DIV(HCLK_HZ, CHIP_APB_MAX)
+#define APB2_DIV    CLK_BUS_DIV(HCLK_HZ, CHIP_APB_MAX)
+#define APB3_DIV    CLK_BUS_DIV(HCLK_HZ, CHIP_APB_MAX)
+#define APB1_HZ     (HCLK_HZ / APB1_DIV)
+#define APB2_HZ     (HCLK_HZ / APB2_DIV)
+#define APB3_HZ     (HCLK_HZ / APB3_DIV)
+#define APB1_TIM_HZ CLK_TIM_HZ(APB1_HZ, APB1_DIV)
+#define APB2_TIM_HZ CLK_TIM_HZ(APB2_HZ, APB2_DIV)
+
+/* Voltage scale: range 1 covers 220 MHz, above that range 0. Only raised when
+ * the PLL is used; the reset range is enough for HSI and HSE. */
+#define CLK_VOS_RANGE   (HCLK_HZ > 220000000u ? 0u : 1u)
+/* One wait state per 34 MHz in range 1, per 42 MHz in range 0. */
+#define CLK_FLASH_WS    ((HCLK_HZ - 1u) / (CLK_VOS_RANGE == 0u ? 42000000u : 34000000u))
+/* FLASH_ACR.WRHIGHFREQ */
+#define CLK_FLASH_DELAY (HCLK_HZ <= 84000000u ? 0u : HCLK_HZ <= 168000000u ? 1u \
+                         : HCLK_HZ <= 252000000u ? 2u : 3u)
+/* ADC kernel clock = HCLK / CLK_ADC_DIV (RCC_CCIPR5.ADCDIV). */
+#define CLK_ADC_DIV     (HCLK_HZ <= CHIP_ADC_MAX ? 1u : HCLK_HZ <= 2u * CHIP_ADC_MAX ? 2u : 4u)
+
+FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32G5: SYSCLK above 280 MHz");
+#if CLK_USE_PLL
+FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 63u, "PLL1M out of range 1..63");
+FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 1000000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 1-16 MHz");
+FW_STATIC_ASSERT(CFG_PLL_P >= 2u && CFG_PLL_P <= 128u && CFG_PLL_P % 2u == 0u, "PLL1P must be even, 2..128");
+FW_STATIC_ASSERT(CFG_PLL_N >= 4u && CFG_PLL_N <= 512u, "PLL1N out of range 4..512");
+FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
+FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
+#endif
 
 /* -------------------------------------------------------- clock enables -- */
 /* GPIO enables start at bit 9 of AHB4ENR on G5 (GPIOAEN_Pos = 9). */
@@ -207,10 +253,9 @@
 /* ADC instances --------------------------------------------------------- */
 #define ADC_ADC1_REG          ADC1
 #define ADC_ADC1_CLK_ENABLE() (RCC->AHB2ENR |= RCC_AHB2ENR_ADC12EN)
-#define ADC_ADC1_CLK_HZ       HCLK_HZ
+#define ADC_ADC1_CLK_HZ       (HCLK_HZ / CLK_ADC_DIV)
 
-/* The reset kernel clock is HCLK / 1: 64 MHz, within the 80 MHz limit. Revisit
- * when PLL1 raises HCLK. */
+/* The kernel clock is HCLK / CLK_ADC_DIV, set up by clock_init(). */
 #define ADC_CLOCK_SETUP() ((void)0)
 /* A channel must be preselected before it can be converted. */
 #define ADC_PRESELECT(adc, ch) ((adc)->PCSEL |= 1u << (ch))
