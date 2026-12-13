@@ -36,7 +36,7 @@ sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 sudo usermod -aG dialout $USER          # serial console; log out and back in
 
-# 2. Headers: CMSIS core + device headers for every family, shallow clones from GitHub
+# 2. Setup: .venv (requirements.txt), and CMSIS core + device headers from GitHub
 ./fw vendor
 
 # 3. Pick a board (stored in fw.env), then build, flash, watch
@@ -170,6 +170,9 @@ register pointer is the handle, and `*_init` macros take an instance name from
 `chip.h` (`SPI_SPI1`, `TIM_TIM3`, ...) so dividers and timings are computed and
 checked by the compiler.
 
+The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.md)
+(`./fw docs build` for HTML).
+
 | Header | API | Notes |
 |---|---|---|
 | `gpio.h` | `gpio_config`, `pin_write/read/toggle` | pins come from `BOARD_PINS` |
@@ -226,6 +229,7 @@ A library is a git repository that follows the template:
 include/<name>.h  the API: every function the library exposes
 src/              sources (all compiled into the application)
 example/main.c    example and build test
+docs/             documentation, see "Documentation"
 fw.libs           libraries it needs, if any
 ```
 
@@ -281,6 +285,39 @@ checkout that has uncommitted or unpushed work to another one.
 
 ---
 
+## Documentation
+
+Projects and libraries document themselves the same way: Markdown in `docs/`,
+exported to HTML in `docs/html/` (git-ignored).
+
+```sh
+./fw docs new                    # write docs/index.md for this project
+./fw docs build                  # export; open docs/html/index.html
+./fw docs build ../ssd1306       # a library on its own
+```
+
+```
+docs/index.md     start page (required): your project's, never overwritten
+docs/hal/         reference for the template's drivers; keep it next to your pages
+docs/*.md         more pages; link them as [text](page.md). Images can sit here too.
+docs/API.md       libraries only: generated from include/<name>.h, don't edit
+```
+
+A project's export also contains the documentation of every library in
+`fw.libs`, dependencies included, under `docs/html/libs/<name>/`.
+
+**The API reference** comes from the public header: the comment at its top is
+the introduction, and the comment above a function, macro, type or `CFG_` setting
+documents it. A blank line between a comment and a declaration detaches them.
+`lib new` writes the skeleton, `docs build <library>` refreshes `API.md`, and
+`lib check` fails if it is out of date, so it stays readable on the git host.
+
+The export is CommonMark plus tables, made with `markdown-it-py`; raw HTML is
+shown as text. The package lives in `.venv/` (git-ignored), which `./fw vendor`
+creates from `requirements.txt` (on Debian/Ubuntu: `apt install python3-venv`).
+
+---
+
 ## Layout
 
 ```
@@ -300,6 +337,8 @@ core/                  startup, linker script template, SysTick, runtime helpers
 tools/                 vector-table generator, vendor fetch, hex rebase, udev rules
 vendor/                fetched headers (git-ignored)
 fw.libs, libs/         library list, and their checkouts (git-ignored)
+docs/                  your project's documentation ('./fw docs new')
+requirements.txt       Python packages for the tools, installed in .venv/
 build/<board>/         output: .elf .hex .bin .map (git-ignored)
 ```
 

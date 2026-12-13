@@ -1,0 +1,46 @@
+# SPI
+
+Header: `spi.h`. Controller (master) only, 8-bit frames, most significant bit
+first.
+
+## `spi_init(stem, max_hz, mode)`
+
+Picks the fastest clock that does not exceed `max_hz` (the bus clock divided by
+2, 4, ... 256) and enables the peripheral.
+
+| mode | CPOL | CPHA |
+|---|---|---|
+| 0 | 0 | 0 |
+| 1 | 0 | 1 |
+| 2 | 1 | 0 |
+| 3 | 1 | 1 |
+
+Both `max_hz` and `mode` must be constants.
+
+## `spi_transfer`
+
+```c
+enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len);
+```
+
+Full duplex: `len` bytes go out while `len` bytes come in. With `tx == NULL` it
+sends `0xFF`; with `rx == NULL` it discards what arrives. After
+`FW_ERR_TIMEOUT`, call `spi_init` again before reusing the port.
+
+## Example
+
+SCK, MISO and MOSI go in `BOARD_PINS` as `AF` pins. **Chip select is yours**: a
+plain `OUT` pin, here named `CS`.
+
+```c
+static const uint8_t cmd[1] = {0x9F};
+uint8_t id[3];
+
+spi_init(SPI_SPI1, 1000000u, 0);
+pin_write(PIN_CS, false);
+spi_transfer(SPI1, cmd, NULL, sizeof cmd);
+spi_transfer(SPI1, NULL, id, sizeof id);
+pin_write(PIN_CS, true);
+```
+
+Instances: `SPI_SPI1`, `SPI_SPI2`.

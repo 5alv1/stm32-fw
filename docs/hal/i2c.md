@@ -1,0 +1,55 @@
+# I2C
+
+Header: `i2c.h`. Controller (master) only, 7-bit addresses, up to 400 kHz.
+
+## `i2c_init(stem, bus_hz)`
+
+`bus_hz` is a constant, typically `100000u` or `400000u`. The real bus runs a
+little slower than asked.
+
+## Transfers
+
+`addr` is the 7-bit address, **not** shifted.
+
+| Function | On the bus |
+|---|---|
+| `i2c_write(i2c, addr, data, len)` | START, write, STOP |
+| `i2c_read(i2c, addr, data, len)` | START, read, STOP; with `len` 0 nothing happens |
+| `i2c_write_read(i2c, addr, tx, tx_len, rx, rx_len)` | START, write, repeated START, read, STOP |
+
+All return `enum fw_status`:
+
+| Result | Meaning |
+|---|---|
+| `FW_ERR_NACK` | No device answered, or it refused a byte |
+| `FW_ERR_BUS` | Bus error or lost arbitration; the driver reset the peripheral |
+| `FW_ERR_TIMEOUT` | Stuck bus or clock stretched too long; the driver reset the peripheral |
+
+## Examples
+
+SCL and SDA go in `BOARD_PINS` as `AF`, `OD` pins. Use external pull-ups; the
+internal ones (`UP`) only do for short wires at low speed.
+
+Reading registers of a sensor:
+
+```c
+uint8_t reg = 0x3B, buf[6];
+
+i2c_init(I2C_I2C1, 100000u);
+if (i2c_write_read(I2C1, 0x68, &reg, 1, buf, sizeof buf) != FW_OK) {
+    /* handle it */
+}
+```
+
+Scanning the bus, using a write of length 0:
+
+```c
+for (uint8_t a = 0x08; a < 0x78; a++) {
+    if (i2c_write(I2C1, a, NULL, 0) == FW_OK) {
+        console_put_hex(a);
+        console_puts("\n");
+    }
+}
+```
+
+Instances: `I2C_I2C1`, `I2C_I2C2`.

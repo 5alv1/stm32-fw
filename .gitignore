@@ -1,6 +1,8 @@
 build/
 vendor/
 libs/
+.venv/
+docs/html/
 compile_commands.json
 fw.env
 .cache/

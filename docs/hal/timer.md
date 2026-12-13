@@ -1,0 +1,66 @@
+# Timers and PWM
+
+Header: `timer.h`. Frequencies are whole numbers of hertz and must be constants.
+The real frequency is rounded to what the timer's dividers can make.
+
+## Periodic interrupt
+
+### `timer_start(stem, hz, priority[, handler])`
+
+```c
+static void control_loop(void)
+{
+    /* runs 1000 times a second */
+}
+
+timer_start(TIM_TIM3, 1000u, 2u, control_loop);
+```
+
+With a handler, the driver acknowledges the interrupt for you.
+
+Without one, define the instance's handler and acknowledge it first:
+
+```c
+void TIM_TIM3_ISR(void)
+{
+    timer_ack(TIM3);
+}
+/* elsewhere */
+timer_start(TIM_TIM3, 1000u, 2u);
+```
+
+Use one style per timer. If `TIM_TIM3_ISR` is defined, a handler passed for
+`TIM3` is never called.
+
+| Function | Does |
+|---|---|
+| `void timer_stop(TIM_TypeDef *t)` | Stops the counter and its interrupt (PWM on it stops too) |
+| `void timer_ack(TIM_TypeDef *t)` | Clears the update flag |
+
+## PWM
+
+| Call | Does |
+|---|---|
+| `pwm_init(stem, channel, hz)` | Starts `channel` (1 to 4) at `hz`, duty 0 |
+| `void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille)` | Duty in 1/1000, 0 to 1000 |
+
+```c
+pwm_init(TIM_TIM3, 1u, 20000u);   /* channel 1, 20 kHz */
+pwm_set(TIM3, 1u, 250u);          /* 25.0 % */
+```
+
+- The pin goes in `BOARD_PINS` as an `AF` pin with the timer's AF number.
+- One timer has one frequency: a second channel must repeat it, and do not mix
+  PWM and `timer_start` on the same timer.
+- Not every timer has four channels, and `TIM6` has none. The build does not
+  check this: see the datasheet.
+- The higher the frequency, the coarser the duty steps.
+
+## Instances
+
+| Family | Stems |
+|---|---|
+| F0 | `TIM_TIM1`, `TIM_TIM3`, `TIM_TIM14`, `TIM_TIM16` |
+| G0 | `TIM_TIM1`, `TIM_TIM2`, `TIM_TIM3`, `TIM_TIM14` |
+| F4 | `TIM_TIM1`, `TIM_TIM2`, `TIM_TIM3`, `TIM_TIM4` |
+| L5, G5 | `TIM_TIM1`, `TIM_TIM2`, `TIM_TIM3`, `TIM_TIM6` |

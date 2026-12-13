@@ -1,0 +1,60 @@
+# Clock and time
+
+## Clock tree (`clock.h`)
+
+```c
+void clock_init(void);
+```
+
+Brings the chip to `CFG_SYSCLK_HZ` from `CFG_CLK_SRC`. Call it first, before any
+peripheral is set up. In a TrustZone build only the secure image calls it.
+
+The resulting frequencies are compile-time constants you can use directly:
+
+| Constant | Clock |
+|---|---|
+| `SYSCLK_HZ`, `HCLK_HZ` | Core and AHB |
+| `APB1_HZ`, `APB2_HZ` (`APB3_HZ` on G5) | Peripheral buses |
+| `APB1_TIM_HZ`, `APB2_TIM_HZ` | Timers on those buses |
+
+A frequency the chip cannot produce stops the build. The G5 port currently runs
+on the 64 MHz HSI only.
+
+### Board hook
+
+```c
+void board_early_init(void);
+```
+
+Runs before the clocks are touched. The default does nothing; a board defines it
+in `board.c` when something must happen first (the L552 Nucleo enables the
+supply of port G there).
+
+## Milliseconds (`fw_time.h`)
+
+| Function | Does |
+|---|---|
+| `void time_init(void)` | Starts SysTick |
+| `uint32_t millis(void)` | Milliseconds since `time_init()` |
+| `void delay_ms(uint32_t ms)` | Sleeps (`WFI`) until `ms` have passed |
+
+`millis()` wraps after about 49 days. Compare **differences**, which stay
+correct across the wrap:
+
+```c
+uint32_t last = millis();
+for (;;) {
+    if (millis() - last >= 500u) {
+        last += 500u;
+        pin_toggle(PIN_LED);
+    }
+    /* other work */
+}
+```
+
+Do not call `delay_ms` from an interrupt handler (see
+[Timeouts](basics.md#timeouts)).
+
+`CFG_TICK_HZ` must divide 1000 exactly (1000, 500, 100, ...). Above 1000,
+`millis()` stays at 0 and every timeout stops working. The build does not check
+this yet.

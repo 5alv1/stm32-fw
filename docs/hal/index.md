@@ -1,0 +1,53 @@
+# Firmware HAL
+
+The hardware layer of this template: small drivers over ST's CMSIS register
+headers, with everything that can be decided at compile time decided there.
+
+| Page | What is in it |
+|---|---|
+| [Basics](basics.md) | The model behind every driver, types, errors, timeouts |
+| [Clock and time](time.md) | Clock tree, milliseconds, delays |
+| [GPIO](gpio.md) | Pins and the board's pin table |
+| [Interrupts](interrupts.md) | Pin interrupts, handlers, priorities |
+| [UART and console](uart.md) | Debug console and other serial ports |
+| [SPI](spi.md) | SPI controller |
+| [I2C](i2c.md) | I2C controller |
+| [Timers and PWM](timer.md) | Periodic interrupts and PWM outputs |
+| [ADC](adc.md) | Analog input |
+| [Watchdog](watchdog.md) | Independent watchdog |
+| [TrustZone](trustzone.md) | Secure and non-secure images |
+
+Building, flashing, debugging, libraries and the documentation tools are
+described in the repository's `README.md`.
+
+> None of these drivers has run on real hardware yet. They compile and link on
+> every supported board.
+
+## A first program
+
+```c
+#include "clock.h"
+#include "console.h"
+#include "fw_time.h"
+#include "gpio.h"
+
+int main(void)
+{
+    board_early_init();
+    clock_init();    /* not in a TrustZone non-secure image */
+    pins_init();     /* every pin in BOARD_PINS */
+    time_init();     /* millis(), delays, driver timeouts */
+    console_init();
+
+    console_puts("hello\n");
+    for (;;) {
+        pin_toggle(PIN_LED);
+        delay_ms(500u);
+    }
+}
+```
+
+## Not implemented
+
+DMA, interrupt-driven transfers (except console reception), SPI and I2C target
+mode, I2S, CAN, USB, RTC, flash programming, low-power modes, CRC, RNG, DAC.

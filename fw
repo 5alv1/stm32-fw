@@ -8,10 +8,12 @@
     ./fw monitor                      serial console on the ST-LINK virtual COM port
     ./fw doctor                       check tools, permissions and udev rules
     ./fw lib add <git url>            use a library (./fw lib -h: create, sync, check)
+    ./fw docs new / build             write a docs/ skeleton / export it to docs/html/
 
 Run './fw <command> -h' for options. Settings are resolved in this order:
 command-line flag > environment variable (FW_*) > fw.env > default.
-Only the Python standard library is used.
+The build uses only the Python standard library. Other tools may use the
+packages in requirements.txt, installed into .venv by './fw vendor'.
 """
 import argparse
 import glob
@@ -28,6 +30,7 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import docs  # noqa: E402  (tools/docs.py)
 import libs  # noqa: E402  (tools/libs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
 
@@ -196,9 +199,30 @@ def all_vendor_repos():
     return repos
 
 
+def venv_python():
+    """The project's virtual environment, created (or updated after a change to
+    requirements.txt) on demand. Returns its interpreter."""
+    venv = os.path.join(ROOT, ".venv")
+    python = os.path.join(venv, "bin", "python")
+    wanted = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
+    stamp = os.path.join(venv, "fw-requirements.txt")
+    if os.path.exists(python) and os.path.exists(stamp) \
+            and open(stamp, encoding="utf-8").read() == wanted:
+        return python
+    if subprocess.run([sys.executable, "-m", "venv", venv]).returncode != 0:
+        shutil.rmtree(venv, ignore_errors=True)  # half made
+        die("cannot create .venv (apt install python3-venv)")
+    run([python, "-m", "pip", "install", "--quiet", "-r", os.path.join(ROOT, "requirements.txt")])
+    with open(stamp, "w", encoding="utf-8") as f:
+        f.write(wanted)
+    return python
+
+
 def cmd_vendor(a):
-    """Fetch headers for every chip family (default), so that IntelliSense has
-    exact flags for all files, or only the current board's with --current."""
+    """Project setup: the Python environment, and headers for every chip family
+    (default), so that IntelliSense has exact flags for all files, or only the
+    current board's with --current."""
+    venv_python()
     if a.current:
         Ctx(a).make("vendor")
         return
@@ -240,25 +264,28 @@ def cmd_new_board(a):
 
 
 # --------------------------------------------------------------- libraries --
-LIB_HEADER = """/* {name}.h - what this library does, and an example call.
+LIB_HEADER = """/* {name}.h - what this library does, and an example call:
  *
- * This is the library's API: every function it exposes is declared here, with a
- * comment saying what it does. './fw lib check' enforces it.
- *
- * Settings are CFG_{upper}_* macros: give each a default here, so a project
- * overrides it in app/config.h. Reject impossible values with _Static_assert. */
+ *   {ident}_poll(PIN_LED);
+ */
 #ifndef {upper}_H
 #define {upper}_H
 
 #include "fw.h"
 #include "gpio.h"
 
+/* For the author. The comment at the top and the one above each declaration or
+ * setting become docs/API.md, and every exposed function is declared here.
+ * Settings are CFG_{upper}_* macros with a default, which a project overrides in
+ * app/config.h; reject impossible values with _Static_assert. */
+
+/* Toggle period in milliseconds. */
 #ifndef CFG_{upper}_PERIOD_MS
 #define CFG_{upper}_PERIOD_MS 500u
 #endif
 FW_STATIC_ASSERT(CFG_{upper}_PERIOD_MS > 0u, "CFG_{upper}_PERIOD_MS must not be 0");
 
-/* Call often; toggles the pin every CFG_{upper}_PERIOD_MS. Needs time_init(). */
+/* Call often: toggles the pin every CFG_{upper}_PERIOD_MS. Needs time_init(). */
 void {ident}_poll(pin_t pin);
 
 #endif
@@ -312,6 +339,7 @@ A library for stm32-fw projects.
 |---|---|
 | `include/{name}.h` | the API: every function the library exposes |
 | `src/` | sources, all compiled into the application |
+| `docs/` | documentation; `./fw docs build <this repo>` exports it to HTML |
 | `example/main.c` | example, and the build test for `./fw lib check` |
 | `fw.libs` | libraries this one needs |
 """
@@ -344,6 +372,7 @@ def lib_new(a):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "w", encoding="utf-8") as f:
             f.write(text.format(**words))
+    docs.skeleton(path)
     libs.git(path, "init", "--quiet")
     if a.remote:
         libs.git(path, "remote", "add", "origin", a.remote)
@@ -489,12 +518,33 @@ def lib_check(a):
             "  Declare each one there, make it static, or declare it in a header under src/.")
     print(f"  ok   include/{name}.h declares everything the library exposes")
 
+    if not os.path.isfile(os.path.join(src, "docs", "index.md")):
+        die(f"no docs/index.md: run './fw docs new {a.path}'")
+    if not docs.api_is_current(src):
+        die(f"docs/API.md is out of date: run './fw docs build {a.path}'")
+    print("  ok   docs/")
+
 
 def cmd_lib(a):
     try:
         a.lib_fn(a)
     except libs.LibError as e:
         die(str(e))
+
+
+def cmd_docs(a):
+    path = os.path.abspath(a.path) if a.path else ROOT
+    try:
+        if a.action == "new":
+            made = docs.skeleton(path)
+            note("created " + ", ".join(made) if made else "nothing missing under docs/")
+            return
+        if docs.is_library(path) and os.path.isfile(os.path.join(path, "docs", "index.md")) \
+                and docs.update_api(path):
+            note("updated docs/API.md from the header (commit it)")
+    except docs.DocsError as e:
+        die(str(e))
+    run([venv_python(), "-I", os.path.join(ROOT, "tools", "docs.py"), path])
 
 
 def cmd_flash(a):
@@ -912,6 +962,8 @@ def cmd_doctor(a):
     vendor_ok = c.make("vendor-check", quiet=True).returncode == 0
     check("vendor headers", vendor_ok, "./fw vendor")
     check("git", shutil.which("git"), "apt install git")
+    check("Python environment (.venv)", os.path.exists(os.path.join(ROOT, ".venv", "bin", "python")),
+          "./fw vendor (needs python3-venv)")
     try:
         lib_tree().check()
         check("libraries (fw.libs)", True)
@@ -967,7 +1019,7 @@ def main():
 
     add("build", cmd_build, "build all images for the board")
     add("clean", cmd_clean, "remove this board's build output")
-    sp = add("vendor", cmd_vendor, "fetch CMSIS core + device headers for every chip family")
+    sp = add("vendor", cmd_vendor, "set up the project: .venv, and CMSIS core + device headers")
     sp.add_argument("--current", action="store_true", help="only the current board's family")
     sp = add("size", cmd_size, "build and print image sizes")
     sp.add_argument("-A", dest="sections", action="store_true", help="per-section sizes")
@@ -1000,6 +1052,12 @@ def main():
     sp = lib_cmd("check", lib_check, "build a library's example on every board")
     sp.add_argument("path", help="library directory, or a name under libs/")
     sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"])
+
+    sp = sub.add_parser("docs", help="Markdown documentation in docs/, exported to HTML")
+    sp.add_argument("action", choices=["new", "build"],
+                    help="new: write what is missing under docs/; build: export to docs/html/")
+    sp.add_argument("path", nargs="?", help="a library directory (default: this project)")
+    sp.set_defaults(fn=cmd_docs)
 
     sp = add("flash", cmd_flash, "build and program the board", probe=True)
     sp.add_argument("--no-build", action="store_true")

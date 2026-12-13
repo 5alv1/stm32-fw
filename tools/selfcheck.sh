@@ -86,8 +86,21 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t co
     python3 -I tools/libs.py --file $t/fw.libs --dir $t/libs sync &&
     make -s -B LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
         APP_SRCS=$t/libs/demo/example/main.c &&
-    [ -f $t/libs/leaf/src/leaf.c ]
-) >build/selfcheck-lib.log 2>&1 && echo "  ok   new, check, sync, dependency" ||
+    [ -f $t/libs/leaf/src/leaf.c ] &&
+    mkdir -p $t/proj/docs/hal && echo '# HAL' >$t/proj/docs/hal/index.md &&
+    ./fw docs new $t/proj && grep -q 'hal/index.md' $t/proj/docs/index.md && echo "demo $PWD/$t/demo" >$t/proj/fw.libs &&
+    python3 -I tools/libs.py --root $t/proj sync &&
+    echo '<script>x</script> [bad](javascript:x) [next](other.md#a)' >>$t/proj/docs/index.md &&
+    ./fw docs build $t/proj &&
+    grep -q 'demo_poll' $t/proj/docs/html/libs/demo/API.html &&
+    grep -q '^demo_poll(PIN_LED);' $t/demo/docs/API.md &&
+    grep -q 'leaf_poll' $t/proj/docs/html/libs/leaf/API.html &&
+    [ -f $t/proj/docs/html/libs/leaf/index.html ] &&
+    grep -q 'href="other.html#a"' $t/proj/docs/html/index.html &&
+    ! grep -q '<script\|href="javascript' $t/proj/docs/html/index.html &&
+    [ -f $t/proj/docs/html/hal/index.html ] && [ -f $t/proj/docs/hal/index.md ] &&
+    [ -z "$(git -C $t/proj/libs/demo status --porcelain)" ]
+) >build/selfcheck-lib.log 2>&1 && echo "  ok   new, check, sync, dependency, docs export" ||
     { bad "libraries"; tail -15 build/selfcheck-lib.log; }
 rm -f build/selfcheck-lib.log
 rm -rf build/libcheck/demo
