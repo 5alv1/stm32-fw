@@ -182,10 +182,10 @@ timers, PWM, EXTI, flash storage, IWDG, Standby, F030 Stop, `fw flash`,
 `fw debug` (F030).
 
 **Not verified:** the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
-real device (only NACK and MISO levels were seen). Non-secure code on the L5
-SecureFaults on system memory (ADC calibration, unique ID at `0x0BFA05xx`): no
-SAU region opens it. Check first on the G5: `adc_v3` calibration sequence and
-`spi_v3`, both written from headers only. First tasks:
+real device (only NACK and MISO levels were seen). Check first on the G5:
+`adc_v3` calibration sequence and `spi_v3`, both written from headers only, and
+that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
+First tasks:
 
 1. `./fw doctor`, then `TOOLCHAINS="gcc clang" tools/selfcheck.sh`. Fix
    anything GCC-specific: warnings flagged as failures, `-nostartfiles`,

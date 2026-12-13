@@ -477,6 +477,9 @@ non-secure-jump code is `core/tz_m33.c`.
   `s_led_toggle()` only counts calls.
 - **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS`. List the
   interrupts the non-secure image handles in `BOARD_TZ_NS_IRQS`.
+- **Factory data.** The non-secure image can read the unique ID, flash size,
+  package and ADC calibration values (256 bytes, `CHIP_TZ_NS_FACTORY_BASE` in
+  `chip.h`). The OTP area and the system bootloader stay secure.
 - **Faults.** `SecureFault_Handler` records `SAU->SFSR` / `SFAR` in
   `tz_fault_sfsr` / `tz_fault_sfar`, so you can read them in the debugger.
 - **Going back.** Setting `TZEN=0` again requires an RDP regression, which

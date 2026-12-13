@@ -17,6 +17,9 @@
 
 volatile uint32_t tz_fault_sfsr, tz_fault_sfar;
 
+FW_STATIC_ASSERT(CHIP_TZ_NS_FACTORY_BASE % 32u == 0 && CHIP_TZ_NS_FACTORY_SIZE % 32u == 0,
+                 "SAU regions are aligned to 32 bytes");
+
 static void sau_region(uint32_t n, uint32_t start, uint32_t end_incl, bool nsc)
 {
     SAU->RNR = n;
@@ -33,6 +36,8 @@ void tz_cpu_init(void)
     sau_region(1, TZ_NSC_ORG, TZ_NSC_ORG + TZ_NSC - 1u, true);
     sau_region(2, TZ_NS_RAM_ORG, TZ_NS_RAM_ORG + TZ_NS_RAM_LEN - 1u, false);
     sau_region(3, PERIPH_BASE_NS, PERIPH_BASE_NS + 0x0FFFFFFFu, false);
+    sau_region(4, CHIP_TZ_NS_FACTORY_BASE,
+               CHIP_TZ_NS_FACTORY_BASE + CHIP_TZ_NS_FACTORY_SIZE - 1u, false);
     SAU->CTRL = SAU_CTRL_ENABLE_Msk;
 
     SCB->SHCSR |= SCB_SHCSR_SECUREFAULTENA_Msk;

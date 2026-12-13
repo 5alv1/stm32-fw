@@ -70,6 +70,12 @@ FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL 
 FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
 #endif
 
+/* TrustZone: factory data (package, ADC calibration, unique ID, flash size),
+ * opened to the non-secure world by core/tz_m33.c. ST's partition template
+ * opens 0x0BF90000..0x0BFA8FFF, which also holds the bootloader and the OTP. */
+#define CHIP_TZ_NS_FACTORY_BASE PACKAGE_BASE /* 0x0BFA0500 */
+#define CHIP_TZ_NS_FACTORY_SIZE 0x100u
+
 /* -------------------------------------------------------- clock enables -- */
 #define GPIO_CLK_ENABLE(port_idx)         \
     do {                                  \

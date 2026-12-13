@@ -82,6 +82,12 @@ FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL 
 FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
 #endif
 
+/* TrustZone: factory data (unique ID, flash size, package, calibration),
+ * opened to the non-secure world by core/tz_m33.c. The range is region 6 of
+ * ST's partition template; the OTP below it stays secure. */
+#define CHIP_TZ_NS_FACTORY_BASE UID_BASE /* 0x08FFF800 */
+#define CHIP_TZ_NS_FACTORY_SIZE 0x100u
+
 /* -------------------------------------------------------- clock enables -- */
 /* GPIO enables start at bit 9 of AHB4ENR on G5 (GPIOAEN_Pos = 9). */
 #define GPIO_CLK_ENABLE(port_idx)                                      \
