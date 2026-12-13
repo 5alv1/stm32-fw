@@ -98,7 +98,7 @@ avoid pulling in division helpers.
   unit, so `Default_Handler` lives in the generated `vectors.c`.
 - L5 TrustZone: GPIO `SECCFGR` and SRAM MPCBB `VCTR` reset to all-secure once
   TZEN=1; TZSC peripherals reset to non-secure; NVIC lines reset to secure
-  (`BOARD_TZ_NS_IRQS` routes them). The non-secure FPU needs `SCB->NSACR`
+  (`BOARD_TZ_NS_IRQS` routes them). G5 is the same, with MPCBB `SECCFGR[]` (set bit = secure) instead of `VCTR[]`, 8 KB flash pages, and three SRAMs with one MPCBB each. RCC/PWR `SECCFGR` reset to 0 (non-secure) on both. The non-secure FPU needs `SCB->NSACR`
   CP10/CP11.
 - L5 Nucleo console = LPUART1 on PG7/PG8, AF8. Port G needs `PWR_CR2_IOSV`
   (`boards/nucleo_l552ze_q/board.c`).
@@ -127,7 +127,7 @@ was blocked in the authoring sandbox). Your first tasks on the owner's machine:
    115200:
    - F030R8: `./fw use nucleo_f030r8 && ./fw flash && ./fw monitor` (48 MHz banner, LED PA5).
    - L552 without TZ (factory TZEN=0): `./fw use nucleo_l552ze_q && ./fw flash` (80 MHz, green LED).
-   - G564RE: check OpenOCD/probe-rs support for G5 first (it is a Nov 2026 part).
+   - G564RE: check OpenOCD/probe-rs support for G5 first (it is a Nov 2026 part). Then the TZ variant, same provisioning rules as L5 (it has one LED, so no secure-LED blink; expect "[secure calls: N]" only).
    - L552 with TZ: only after the user agrees to provisioning. Run
      `./fw provision-tz` (dry run), show the user, then `--yes` only if they
      approve. Expect the green LED from NS, the red LED toggled through the
@@ -142,10 +142,7 @@ was blocked in the authoring sandbox). Your first tasks on the owner's machine:
    wait-state/VOS table must come from the G5 reference manual (or the DFP
    `Descriptors/clock` JSON if it has limits). Don't guess it. Target the
    Nucleo's 24 MHz HSE → 160 MHz (Zephyr uses M=3, N=40, P=2).
-2. **G5 TrustZone**: port `tz.c` (GTZC MPCBB uses `SECCFGR[32]`, not `VCTR`)
-   and provisioning (TZEN in `FLASH_OPTSR2`, watermarks `FLASH_SECWMxR`). Then
-   set `TZ_CAPABLE := 1` in `chip/stm32g5/chip.mk`. Factor shared SAU/jump
-   code from `chip/stm32l5/tz.c` into `core/` once there are two users.
+2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written but only compiled, never linked or run. Run `tools/selfcheck.sh`, then check `G5_OPT_KEYS` in `fw` and the SECWM "no secure page" encoding (start 31 > end 0) against the G5 reference manual before `--yes`.
 3. **L5 above 80 MHz**: voltage range 0 + EPOD boost, up to 110 MHz.
 4. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST

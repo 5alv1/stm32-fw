@@ -17,7 +17,7 @@ chip/stm32f0/chip.h:50: error: static assertion failed: STM32F0 runs at 48 MHz a
 |---|---|---|---|
 | `nucleo_f030r8` | STM32F030R8 | Cortex-M0 | full (clock, GPIO, console) |
 | `nucleo_l552ze_q` | STM32L552ZE | Cortex-M33 | full, **plus TrustZone** (`--tz`) |
-| `nucleo_g564re` | STM32G564RE | Cortex-M33 | HSI 64 MHz only; PLL1 and TrustZone not ported yet |
+| `nucleo_g564re` | STM32G564RE | Cortex-M33 | HSI 64 MHz only (PLL1 not ported yet), **plus TrustZone** (`--tz`) |
 | `nucleo_f401re` | STM32F401RE | Cortex-M4F | example port |
 | `nucleo_g071rb` | STM32G071RB | Cortex-M0+ | example port |
 
@@ -71,7 +71,7 @@ Makefile for builds and wraps the probe tools for everything else.
 | `fw boards` | List boards (`TZ` = TrustZone-capable) |
 | `fw new-board <name> [--from <board>]` | Copy a board as a starting point |
 | `fw vendor [--current]` | Fetch CMSIS + device headers for every family (or only the current board's) |
-| `fw provision-tz [--yes]` | STM32L5: enable TrustZone in the option bytes (dry run without `--yes`) |
+| `fw provision-tz [--yes]` | STM32L5/G5: enable TrustZone in the option bytes (dry run without `--yes`) |
 | `fw compdb`, `fw vscode` | Regenerate `compile_commands.json` / `.vscode/launch.json` |
 | `fw doctor` | Check tools, debugger, udev rules, groups, serial port |
 
@@ -228,19 +228,25 @@ code.
 
 ---
 
-## TrustZone (STM32L5)
+## TrustZone (STM32L5, STM32G5)
+
+Works the same on `nucleo_l552ze_q` and `nucleo_g564re`; the chip-specific
+parts are `chip/stm32l5/tz.c` and `chip/stm32g5/tz.c`, the shared SAU /
+non-secure-jump code is `core/tz_m33.c`.
 
 ```sh
-./fw use nucleo_l552ze_q --tz
+./fw use nucleo_l552ze_q --tz      # or nucleo_g564re
 ./fw build                 # build/…/secure.elf, nonsecure.elf, secure_nsc.o
 ./fw provision-tz          # dry run: shows the option-byte changes
 ./fw provision-tz --yes    # once per board: TZEN=1 + flash watermarks
 ./fw flash                 # programs both images
 ```
 
-- **Memory split.** `boards/nucleo_l552ze_q/board.mk` sets `TZ_S_FLASH`,
+- **Memory split.** `boards/<board>/board.mk` sets `TZ_S_FLASH`,
   `TZ_NSC` and `TZ_S_RAM`. Defaults: 64 KB secure flash, whose last 4 KB is the
-  non-secure-callable (NSC) region, and 64 KB secure RAM. The linker scripts,
+  non-secure-callable (NSC) region, and 64 KB secure RAM (L5) or all of SRAM1,
+  32 KB (G5; its SRAM2/3 are non-secure). Flash pages are 2 KB on L5 and 8 KB
+  on G5, so `TZ_S_FLASH` must be a multiple of that. The linker scripts,
   the SAU regions, the SRAM block security (GTZC MPCBB) and the flash
   watermarks are all derived from these three numbers, so they can't disagree.
 - **Calling into the secure world.** Declare a function in
@@ -250,6 +256,9 @@ code.
   links against it and calls the function normally. Treat every pointer the
   non-secure side passes in as hostile: check it with
   `cmse_check_address_range()`.
+- **Secure LED.** The L5 board has a spare LED (`BOARD_SECURE_LED`) that only
+  the secure world drives. The G564RE Nucleo has a single user LED, so there
+  `s_led_toggle()` only counts calls.
 - **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS`. List the
   interrupts the non-secure image handles in `BOARD_TZ_NS_IRQS`.
 - **Faults.** `SecureFault_Handler` records `SAU->SFSR` / `SFAR` in
@@ -327,6 +336,11 @@ What has been checked, so you know what to trust:
   through the import library, and the non-secure vector table and stack sit
   where the SAU says.
 - `clangd --check` reports zero diagnostics on all 38 `.c`/`.h` files.
+- **G5 TrustZone** compiles without warnings with clang 18, but has not been
+  linked or checked with `tools/selfcheck.sh` (no lld in the sandbox that wrote
+  it). `fw provision-tz` for G5 writes the flash registers directly, using
+  the H5-style option-unlock keys (`G5_OPT_KEYS` in `fw`), which are not in
+  any vendor header: check them against the G5 reference manual.
 - **Not yet run on hardware:** clock setup, UART output, TrustZone boot, and
   the OpenOCD flash/provision commands. Board pin data comes from ST user
   manuals and, for G5, from Zephyr's board port and ST's DFP descriptors.

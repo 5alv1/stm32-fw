@@ -7,9 +7,17 @@
 
 #include "fw.h"
 
-/* SAU regions, SRAM block security (GTZC MPCBB), non-secure pins and IRQs,
- * FPU access for the non-secure world, SecureFault enable. */
+/* Per family (chip/<family>/tz.c): tz_cpu_init(), then SRAM block security
+ * (GTZC MPCBB), non-secure pins and IRQs. */
 void tz_init(void);
+
+/* Generic Cortex-M33 part (core/tz_m33.c): SAU regions, FPU access for the
+ * non-secure world, SecureFault enable. */
+void tz_cpu_init(void);
+
+/* Hand the pins marked NS in BOARD_PINS and the BOARD_TZ_NS_IRQS interrupts
+ * to the non-secure world. Peripherals themselves (TZSC) reset to non-secure. */
+void tz_release_board(void);
 
 /* Point the non-secure VTOR/MSP at the non-secure image and branch to it.
  * Does not return. */

@@ -124,7 +124,7 @@ endef
 
 ifeq ($(TZ),1)
   SEC_IMPLIB := $(OUT)/secure_nsc.o
-  $(eval $(call IMAGE,secure,S,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(SEC_SRCS) chip/$(CHIP_FAMILY)/tz.c,\
+  $(eval $(call IMAGE,secure,S,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(SEC_SRCS) core/tz_m33.c chip/$(CHIP_FAMILY)/tz.c,\
       -mcmse $(TZ_DEFS),\
       -DFLASH_ORG=$(S_FLASH_ORG) -DFLASH_LEN=$(S_FLASH_LEN) -DRAM_ORG=$(S_RAM_ORG) -DRAM_LEN=$(TZ_S_RAM) \
       -DNSC_ORG=$(NSC_ORG) -DNSC_LEN=$(TZ_NSC),\
@@ -154,6 +154,7 @@ all: $(foreach i,$(IMAGES),$($(i)_ELF)) $(EXTRA_OUTPUTS)
 # Machine-readable build description, consumed by ./fw (flash/debug/monitor).
 info:
 	@echo "BOARD=$(BOARD)"
+	@echo "CHIP_FAMILY=$(CHIP_FAMILY)"
 	@echo "IMAGES=$(IMAGES)"
 	@echo "DEVICE_HEADER=$(DEVICE_HEADER)"
 	@echo "OUT=$(OUT)"

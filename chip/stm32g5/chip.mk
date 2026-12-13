@@ -4,9 +4,8 @@ VENDOR_DEVICE_REPO := stm32g5xx-dfp
 CHIP_C_SRCS        := rcc.c
 DRIVER_SRCS        := drivers/gpio_v2.c drivers/pins.c drivers/console.c
 
-# TrustZone partitioning (tz.c, provisioning) is not ported to G5 yet:
-# GTZC uses SECCFGR[] in place of the L5's VCTR[], TZEN lives in OPTSR2.
-TZ_CAPABLE    := 0
+# TrustZone: chip/stm32g5/tz.c (GTZC MPCBB SECCFGR[]), TZEN in FLASH_OPTSR2.
+TZ_CAPABLE    := 1
 FLASH_BASE_NS ?= 0x08000000
 FLASH_BASE_S  ?= 0x0C000000
 RAM_BASE_NS   ?= 0x20000000

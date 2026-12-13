@@ -9,7 +9,8 @@
 
 #include <stdint.h>
 
-/* Toggle the LED that only the secure world may drive. */
+/* Toggle the LED that only the secure world may drive (BOARD_SECURE_LED;
+ * boards without one just count the call). */
 void s_led_toggle(void);
 
 /* Number of secure calls so far. */

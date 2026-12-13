@@ -13,7 +13,9 @@ static uint32_t calls;
 __attribute__((cmse_nonsecure_entry)) void s_led_toggle(void)
 {
     calls++;
-    pin_toggle(PIN_LED_SECURE);
+#ifdef BOARD_SECURE_LED
+    pin_toggle(BOARD_SECURE_LED);
+#endif
 }
 
 __attribute__((cmse_nonsecure_entry)) uint32_t s_call_count(void)

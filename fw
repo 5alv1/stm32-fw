@@ -418,18 +418,10 @@ def cmd_monitor(a):
         print()
 
 
-def cmd_provision_tz(a):
-    c = Ctx(a)
-    c.tz = "1"
-    c._info = None
-    info = c.info
-    if info.get("TZ_CAPABLE") != "1":
-        die(f"{c.board} has no TrustZone support")
+def _provision_l5(info):
+    """STM32L5: OpenOCD's stm32l4x driver knows the TrustZone option bytes."""
     page = int(info["FLASH_PAGE"], 0)
     s_flash = int(info["TZ_S_FLASH"], 0)
-    bank = int(info["FLASH_BANK"], 0)
-    if s_flash > bank or s_flash % page:
-        die("TZ_S_FLASH must be a multiple of the page size and fit in bank 1")
     pend = s_flash // page - 1
     secwm1 = (pend << 16) | 0x00          # bank 1: pages 0..pend secure
     secwm2 = 0x0000007F                   # bank 2: start > end = no secure page
@@ -438,15 +430,76 @@ def cmd_provision_tz(a):
            f"stm32l4x option_write 0 0x50 0x{secwm1:08X} 0x007F007F; "
            f"stm32l4x option_write 0 0x60 0x{secwm2:08X} 0x007F007F; "
            "stm32l4x option_load 0; shutdown")
+    what = f"TZEN = 1, bank 1 pages 0..{pend} secure ({s_flash // 1024} KB), bank 2 non-secure"
+    return tcl, what, "Install openocd >= 0.12 (stm32l4x trustzone command)."
+
+
+# STM32G5 flash controller (same register map as STM32H5), TZEN = FLASH_OPTSR2.
+G5_FLASH = 0x40022000
+G5_OPTKEYR, G5_OPTCR, G5_SR = G5_FLASH + 0x00C, G5_FLASH + 0x01C, G5_FLASH + 0x020
+G5_OPTSR2_PRG, G5_OPTSR2_CUR = G5_FLASH + 0x074, G5_FLASH + 0x070
+G5_SECWM1R_PRG, G5_SECWM2R_PRG = G5_FLASH + 0x0E4, G5_FLASH + 0x1E4
+G5_SECWM1R_CUR = G5_FLASH + 0x0E0
+G5_TZEN_ENABLED = 0xB4            # FLASH_OPTSR2.TZEN[31:24]; 0xC3 = disabled (from the DFP SVD)
+# Option-byte unlock sequence. NOT in the CMSIS headers or the DFP: this is the
+# value ST documents for the H5 flash controller. Check it against the G5
+# reference manual before the first '--yes'.
+G5_OPT_KEYS = (0x08192A3B, 0x4C5D6E7F)
+
+
+def _provision_g5(info):
+    """STM32G5: no OpenOCD driver for its option bytes yet, so write the flash
+    registers directly (the target config only has to give us memory access)."""
+    page = int(info["FLASH_PAGE"], 0)
+    s_flash = int(info["TZ_S_FLASH"], 0)
+    pend = s_flash // page - 1
+    secwm1 = pend << 16                   # bank 1: pages 0..pend secure
+    secwm2 = 0x0000001F                   # bank 2: start 31 > end 0 = no secure page
+    k1, k2 = G5_OPT_KEYS
+    tcl = ("init; reset halt; "
+           f"if {{[read_memory {G5_OPTCR:#x} 32 1] & 1}} {{ mww {G5_OPTKEYR:#x} {k1:#x}; mww {G5_OPTKEYR:#x} {k2:#x} }}; "
+           f"set v [lindex [read_memory {G5_OPTSR2_PRG:#x} 32 1] 0]; "
+           f"mww {G5_OPTSR2_PRG:#x} [expr {{($v & 0x00FFFFFF) | {G5_TZEN_ENABLED << 24:#x}}}]; "
+           f"mww {G5_SECWM1R_PRG:#x} {secwm1:#x}; "
+           f"mww {G5_SECWM2R_PRG:#x} {secwm2:#x}; "
+           f"mww {G5_OPTCR:#x} 0x2; "      # OPTSTRT
+           f"while {{[read_memory {G5_SR:#x} 32 1] & 1}} {{ sleep 10 }}; "
+           "reset halt; "
+           f"echo \"OPTSR2_CUR / SECWM1R_CUR after reset:\"; mdw {G5_OPTSR2_CUR:#x}; mdw {G5_SECWM1R_CUR:#x}; "
+           "shutdown")
+    what = (f"TZEN = 0xB4 (FLASH_OPTSR2), bank 1 pages 0..{pend} secure ({s_flash // 1024} KB, "
+            "8 KB pages), bank 2 non-secure")
+    return tcl, what, "Install openocd with STM32G5 support (target/stm32g5x.cfg)."
+
+
+PROVISION = {"stm32l5": _provision_l5, "stm32g5": _provision_g5}
+
+
+def cmd_provision_tz(a):
+    c = Ctx(a)
+    c.tz = "1"
+    c._info = None
+    info = c.info
+    if info.get("TZ_CAPABLE") != "1":
+        die(f"{c.board} has no TrustZone support")
+    family = info["CHIP_FAMILY"]
+    if family not in PROVISION:
+        die(f"no provisioning recipe for {family}")
+    page = int(info["FLASH_PAGE"], 0)
+    s_flash = int(info["TZ_S_FLASH"], 0)
+    bank = int(info["FLASH_BANK"], 0)
+    if s_flash > bank or s_flash % page:
+        die("TZ_S_FLASH must be a multiple of the page size and fit in bank 1")
+    tcl, what, hint = PROVISION[family](info)
     cmd = c.openocd_base() + ["-c", tcl]
-    print("This will set option bytes on the connected STM32L5:")
-    print(f"  TZEN = 1, bank 1 pages 0..{pend} secure ({s_flash // 1024} KB), bank 2 non-secure")
+    print(f"This will set option bytes on the connected {family.upper()}:")
+    print(f"  {what}")
     print("  Going back to TZEN = 0 needs an RDP regression, which erases the whole flash.")
     print("Command:\n  " + " ".join(shlex.quote(x) for x in cmd))
     if not a.yes:
         print("\nDry run. Re-run with --yes to execute.")
         return
-    need("openocd", "Install openocd >= 0.12 (stm32l4x trustzone command).")
+    need("openocd", hint)
     run(cmd)
 
 
@@ -673,7 +726,7 @@ def main():
     sp.set_defaults(fn=cmd_monitor)
 
     sp = add("provision-tz", cmd_provision_tz,
-             "STM32L5: enable TrustZone and set flash watermarks (option bytes)", probe=True)
+             "STM32L5/G5: enable TrustZone and set flash watermarks (option bytes)", probe=True)
     sp.add_argument("--yes", action="store_true", help="actually write the option bytes")
 
     add("compdb", cmd_compdb, "write compile_commands.json")

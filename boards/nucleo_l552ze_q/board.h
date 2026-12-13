@@ -25,6 +25,9 @@
     X(CON_TX,     G, 7,  AF,  PP, NONE, HIGH, 8, NS)                 \
     X(CON_RX,     G, 8,  AF,  PP, UP,   HIGH, 8, NS)
 
+/* The pin only the secure world may drive; s_led_toggle() blinks it. */
+#define BOARD_SECURE_LED PIN_LED_SECURE
+
 /* Interrupts the non-secure image handles (NVIC ITNS bits). */
 #define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn)
 
