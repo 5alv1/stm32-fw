@@ -116,6 +116,10 @@ host-test`): extend it with every driver change.
 
 ## Facts learned the hard way (keep these true)
 
+- `flash.c` must never erase the program: the check is against `_image_end`
+  from the linker script, on the start of the erase unit, not on `addr`.
+  Keep `FLASH_STORAGE` (board.mk) out of the linker's FLASH region.
+
 - lld needs the veneer section at an explicit address:
   `.gnu.sgstubs NSC_ORG : { ... } > NSC`. A region alone fails with "no
   address assigned to the veneers output section".

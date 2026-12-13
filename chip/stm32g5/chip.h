@@ -85,6 +85,11 @@
 #define CHIP_WAKEUP_PINS          0xFBu
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->WUCR |= (uint32_t)(m))
 
+/* flash (flash.h) ------------------------------------------------------- */
+#define FW_FLASH_VERSION 4
+#define CHIP_FLASH_WRITE_SIZE 16u /* one ECC word */
+#define CHIP_FLASH_PAGE_SIZE 0x2000u
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \

@@ -121,6 +121,10 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define CHIP_WAKEUP_PINS          0x01u
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CSR |= (m) ? PWR_CSR_EWUP : 0u)
 
+/* flash (flash.h) ------------------------------------------------------- */
+#define FW_FLASH_VERSION 2
+#define CHIP_FLASH_WRITE_SIZE 4u /* x32 parallelism: needs VDD >= 2.7 V */
+
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                        \
     do {                                           \

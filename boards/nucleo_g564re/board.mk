@@ -19,3 +19,6 @@ FLASH_BANK     := 0x40000
 TZ_S_FLASH ?= 0x10000
 TZ_NSC     ?= 0x1000
 TZ_S_RAM   ?= 0x8000
+
+# Kept free of code at the end of flash for flash.h: one 8 KB page.
+FLASH_STORAGE  ?= 0x2000

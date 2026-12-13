@@ -98,6 +98,17 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
 #define CHIP_WAKEUP_PINS          0x03u
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CSR |= (uint32_t)(m) << PWR_CSR_EWUP1_Pos)
 
+/* flash (flash.h) ------------------------------------------------------- */
+#define FW_FLASH_VERSION 1
+#define CHIP_FLASH_WRITE_SIZE 2u
+/* 2 KB pages on the big parts, 1 KB on the others. */
+#if defined(STM32F030xC) || defined(STM32F070xB) || defined(STM32F071xB) || \
+    defined(STM32F072xB) || defined(STM32F078xx) || defined(STM32F091xC) || defined(STM32F098xx)
+#define CHIP_FLASH_PAGE_SIZE 2048u
+#else
+#define CHIP_FLASH_PAGE_SIZE 1024u
+#endif
+
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                               \
     do {                                                  \

@@ -19,6 +19,7 @@ are in [Basics](basics.md#useful-macros).
 | [ADC](adc.md) | Analog input |
 | [Watchdog](watchdog.md) | Independent watchdog |
 | [Low power](power.md) | Sleep, Stop and Standby |
+| [Flash storage](flash.md) | Keep data across resets |
 | [Fuzzing](fuzzing.md) | Harnesses, on the PC or on the board |
 | [TrustZone](trustzone.md) | Secure and non-secure images |
 

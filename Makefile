@@ -39,12 +39,17 @@ CMSIS_CORE_INC ?= $(VENDOR_DIR)/CMSIS_6/CMSIS/Core/Include
 CMSIS_DEV_INC  ?= $(VENDOR_DIR)/$(VENDOR_DEVICE_REPO)/Include
 DEVICE_HEADER_PATH := $(CMSIS_DEV_INC)/$(DEVICE_HEADER)
 
+# Bytes at the end of flash kept free of code, for flash.h (board.mk).
+FLASH_STORAGE ?= 0
+hex = $(shell printf '0x%X' $$(( $(1) )))
+
 # ---------------------------------------------------------------- flags ----
 INCLUDES := -I$(ROOT)/include -I$(ROOT)/chip/$(CHIP_FAMILY) -I$(ROOT)/boards/$(BOARD) \
             -I$(ROOT)/drivers -I$(ROOT)/app -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC)
 
 DEFS := -D$(DEVICE_DEFINE) -DFW_BOARD_$(BOARD) -DFW_DEVICE_HEADER='"$(DEVICE_HEADER)"' \
-        -DFW_FLASH_SIZE=$(FLASH_SIZE) -DFW_RAM_SIZE=$(RAM_SIZE) $(BOARD_DEFS)
+        -DFW_FLASH_SIZE=$(FLASH_SIZE) -DFW_RAM_SIZE=$(RAM_SIZE) $(BOARD_DEFS) \
+        -DFW_FLASH_BASE=$(FLASH_BASE_NS) -DFW_FLASH_STORAGE=$(FLASH_STORAGE)
 
 WARN   := -Wall -Wextra -Wshadow -Wundef -Wstrict-prototypes -Werror=implicit-function-declaration
 CFLAGS += $(CPU_FLAGS) $(OPT) -g3 -std=c11 -ffreestanding -ffunction-sections -fdata-sections \
@@ -82,12 +87,11 @@ ifeq ($(TZ),1)
   TZ_S_FLASH ?= 0x10000
   TZ_NSC     ?= 0x1000
   TZ_S_RAM   ?= 0x10000
-  hex = $(shell printf '0x%X' $$(( $(1) )))
   S_FLASH_ORG  := $(FLASH_BASE_S)
   S_FLASH_LEN  := $(call hex,$(TZ_S_FLASH) - $(TZ_NSC))
   NSC_ORG      := $(call hex,$(FLASH_BASE_S) + $(TZ_S_FLASH) - $(TZ_NSC))
   NS_FLASH_ORG := $(call hex,$(FLASH_BASE_NS) + $(TZ_S_FLASH))
-  NS_FLASH_LEN := $(call hex,$(FLASH_SIZE) - $(TZ_S_FLASH))
+  NS_FLASH_LEN := $(call hex,$(FLASH_SIZE) - $(TZ_S_FLASH) - $(FLASH_STORAGE))
   S_RAM_ORG    := $(RAM_BASE_S)
   NS_RAM_ORG   := $(call hex,$(RAM_BASE_NS) + $(TZ_S_RAM))
   NS_RAM_LEN   := $(call hex,$(RAM_SIZE) - $(TZ_S_RAM))
@@ -159,7 +163,7 @@ ifeq ($(TZ),1)
   EXTRA_OUTPUTS := $(OUT)/secure_phys.hex
 else
   $(eval $(call IMAGE,app,ANY,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS) $(LIB_SRCS),,\
-      -DFLASH_ORG=$(FLASH_BASE_NS) -DFLASH_LEN=$(FLASH_SIZE) -DRAM_ORG=$(RAM_BASE_NS) -DRAM_LEN=$(RAM_SIZE),,))
+      -DFLASH_ORG=$(FLASH_BASE_NS) -DFLASH_LEN=$(call hex,$(FLASH_SIZE) - $(FLASH_STORAGE)) -DRAM_ORG=$(RAM_BASE_NS) -DRAM_LEN=$(RAM_SIZE),,))
 endif
 
 # -------------------------------------------------------------- targets ----
@@ -176,7 +180,7 @@ host-test: vendor-check
 	@mkdir -p $(OUT)/host
 	$(Q)for t in $(HOST_TESTS); do \
 	    $(HOSTCC) $(HOST_FLAGS) -no-pie -fsanitize=undefined -fno-sanitize-recover \
-	        -ffunction-sections -Wl,--gc-sections $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
+	        -ffunction-sections -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100 $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
 	        $(addprefix $(ROOT)/,$(DRIVER_SRCS)) -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
 	done
 

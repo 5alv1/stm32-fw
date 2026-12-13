@@ -17,3 +17,6 @@ PROBERS_CHIP   := STM32L552ZETxQ
 TZ_S_FLASH ?= 0x10000
 TZ_NSC     ?= 0x1000
 TZ_S_RAM   ?= 0x10000
+
+# Kept free of code at the end of flash for flash.h: two 2 KB pages, one if single-bank.
+FLASH_STORAGE  ?= 0x1000

@@ -66,6 +66,9 @@ SECTIONS
         _edata = .;
     } > RAM AT > FLASH
 
+    /* First byte of flash after the program: what flash.c must not erase. */
+    _image_end = LOADADDR(.data) + SIZEOF(.data);
+
     .bss (NOLOAD) : ALIGN(4)
     {
         _sbss = .;

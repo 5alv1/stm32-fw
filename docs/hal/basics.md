@@ -42,6 +42,8 @@ Declared in `status.h`.
 | `FW_ERR_TIMEOUT` | A hardware flag never changed |
 | `FW_ERR_NACK` | I2C only: nobody acknowledged |
 | `FW_ERR_BUS` | I2C only: bus error or lost arbitration |
+| `FW_ERR_RANGE` | Flash only: bad address or alignment, or the program is there |
+| `FW_ERR_FLASH` | Flash only: controller error, or the data did not read back |
 
 ```c
 if (i2c_write(I2C1, 0x50, buf, sizeof buf) != FW_OK) {
