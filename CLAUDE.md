@@ -118,8 +118,8 @@ host-test`): extend it with every driver change.
 
 - L5 voltage range 2 (up to 26 MHz) needs more flash wait states than ranges 0
   and 1: one per 8/16/26 MHz, not per 20.
-- `millis()` stands still while interrupts are masked: a wait there counts
-  loops instead (`flash_ll_wait`).
+- `millis()` stands still while interrupts are masked and in a handler above
+  SysTick's priority: `flash_ll_wait` also counts SysTick's wrap flag.
 - Clock limits are from ST's HAL/LL (`stm32g5xx_hal_rcc.h` wait-state table,
   `stm32g5xx_ll_flash.h` WRHIGHFREQ ranges, the CubeG5 G564RE examples at
   280 MHz). G5: APB <= 140 MHz, ADC kernel <= 80 MHz (`RCC_CCIPR5.ADCDIV`).
@@ -189,6 +189,7 @@ timers, PWM, EXTI, flash storage, IWDG, Standby, F030 Stop, `fw flash`,
 real device (only NACK and MISO levels were seen). Check first on the G5:
 `adc_v3` calibration sequence and `spi_v3`, both written from headers only, and
 that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
+
 Hardware bring-up of a board that has not run yet (G564RE first): check
 OpenOCD/probe-rs support, flash, expect the banner on `./fw monitor` at 115200,
 and only then try its maximum clock. TrustZone provisioning only after the user
