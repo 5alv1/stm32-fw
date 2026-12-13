@@ -48,3 +48,18 @@ Used by the secure image only.
 
 After an illegal access, `tz_fault_sfsr` and `tz_fault_sfar` hold the fault
 status and address.
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `FW_WORLD` | `FW_WORLD_ANY`, `FW_WORLD_S` or `FW_WORLD_NS` |
+| `FW_TZ` | 1 in a TrustZone build, else 0 |
+| `BOARD_TZ_NS_IRQS(X)` | In `board.h`: interrupts handed to the application |
+| `BOARD_SECURE_LED` | In `board.h`: the pin only the secure image drives |
+
+```c
+#if FW_WORLD != FW_WORLD_NS
+    clock_init();
+#endif
+```

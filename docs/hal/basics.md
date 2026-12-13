@@ -91,3 +91,37 @@ Override in `app/config.h`, or for one build with
 | `CFG_TICK_HZ` | `1000u` | SysTick rate, see [Clock and time](time.md) |
 | `CFG_IRQ_PRIO_CONSOLE` | `1u` | Console receive interrupt |
 | `CFG_IRQ_PRIO_SYSTICK` | `3u` | SysTick interrupt |
+
+## Useful macros
+
+General helpers from `fw.h`, usable anywhere.
+
+| Macro | Does |
+|---|---|
+| `FW_ARRAY_LEN(a)` | Number of elements of an array (not of a pointer) |
+| `FW_STATIC_ASSERT(cond, msg)` | Stops the build with `msg` if `cond` is false |
+| `FW_CAT(a, b)` | Pastes two tokens as written |
+| `FW_XCAT(a, b)` | Expands macros in `a` and `b` first, then pastes |
+| `BOARD_NAME` | The board's name, a string |
+| `FW_BOARD_<dir>` | Defined for the board being built, e.g. `FW_BOARD_nucleo_f030r8` |
+| `FW_FLASH_SIZE`, `FW_RAM_SIZE` | Memory sizes of the chip in bytes |
+| `__NOP()` | From CMSIS: one instruction that does nothing |
+
+```c
+static const pin_t leds[] = {PIN_LED, PIN(B, 5)};
+FW_STATIC_ASSERT(FW_ARRAY_LEN(leds) <= 8u, "at most 8 LEDs");
+
+for (size_t i = 0; i < FW_ARRAY_LEN(leds); i++) {
+    pin_toggle(leds[i]);
+}
+```
+
+`FW_XCAT` is how a driver goes from a stem to what `chip.h` defines for it:
+
+```c
+#define MY_BUS SPI_SPI1
+uint32_t hz = FW_XCAT(MY_BUS, _CLK_HZ);   /* SPI_SPI1_CLK_HZ */
+```
+
+For direct register access, CMSIS names each field's position and mask
+`<REG>_<FIELD>_Pos` and `_Msk`.

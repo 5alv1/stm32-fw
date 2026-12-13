@@ -22,3 +22,17 @@ if (adc_init(ADC_ADC1) == FW_OK && adc_read(ADC1, 4u, &raw) == FW_OK) {
 - The result is relative to the analog supply: `raw * VREF / 4095`.
 
 Instance: `ADC_ADC1`.
+
+## Useful macros
+
+The ADC has no macros of its own. `ADC_ADC1_CLK_HZ` gives the bus clock it is
+attached to, and `FW_ARRAY_LEN` helps when reading a list of channels:
+
+```c
+static const uint8_t channels[] = {0u, 1u, 4u};
+uint16_t values[FW_ARRAY_LEN(channels)];
+
+for (size_t i = 0; i < FW_ARRAY_LEN(channels); i++) {
+    adc_read(ADC1, channels[i], &values[i]);
+}
+```

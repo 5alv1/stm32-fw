@@ -30,6 +30,13 @@ typedef uint8_t pin_t; /* (port index << 4) | pin number */
 
 #define PIN(port, n) ((pin_t)((GPIO_PORT_IDX_##port << 4) | (n)))
 
+/* Name a pin that is not in BOARD_PINS:  PIN_DEFINE(SENSOR_EN, B, 5);
+ * gives the constant PIN_SENSOR_EN. It only names the pin: configure it with
+ * gpio_config(). */
+#define PIN_DEFINE(name, port, n)                                     \
+    FW_STATIC_ASSERT((unsigned)(n) <= 15u, "pin number is 0..15");    \
+    enum { PIN_##name = PIN(port, n) }
+
 enum gpio_mode { GPIO_IN, GPIO_OUT, GPIO_AF, GPIO_ANALOG };
 enum gpio_otype { GPIO_PP, GPIO_OD };
 enum gpio_pull { GPIO_PULL_NONE, GPIO_PULL_UP, GPIO_PULL_DOWN };

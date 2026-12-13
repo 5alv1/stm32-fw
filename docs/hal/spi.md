@@ -44,3 +44,16 @@ pin_write(PIN_CS, true);
 ```
 
 Instances: `SPI_SPI1`, `SPI_SPI2`.
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `SPI_DIV_BITS(clk, max_hz)` | `n` such that SCK is `clk / (2 << n)` |
+| `<stem>_CLK_HZ` | Clock feeding that port |
+
+The clock you actually get:
+
+```c
+#define SCK_HZ (SPI_SPI1_CLK_HZ / (2u << SPI_DIV_BITS(SPI_SPI1_CLK_HZ, 1000000u)))
+```

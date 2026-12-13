@@ -77,3 +77,22 @@ core exceptions). A misspelled handler name is the usual cause.
 
 With TrustZone, also list the interrupt in `BOARD_TZ_NS_IRQS`, see
 [TrustZone](trustzone.md).
+
+## Useful macros
+
+| Name | Does |
+|---|---|
+| `EXTI_LINE_IRQN(line)` | Interrupt number that serves a pin line on this chip |
+| `__NVIC_PRIO_BITS` | Number of priority bits: levels go from 0 to `(1 << bits) - 1` |
+| `__disable_irq()`, `__enable_irq()` | From CMSIS: mask and unmask all interrupts |
+| `__get_PRIMASK()`, `__set_PRIMASK(v)` | Save and restore that mask |
+
+To protect data shared with a handler, restore the previous state rather than
+always re-enabling:
+
+```c
+uint32_t primask = __get_PRIMASK();
+__disable_irq();
+/* update the shared data */
+__set_PRIMASK(primask);
+```

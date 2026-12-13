@@ -91,7 +91,8 @@ never compiled.
   `requirements.txt` (never committed). The firmware build stays stdlib only,
   and `fw` runs without the venv; code needing a package runs under
   `venv_python()`.
-- The HAL reference is `docs/hal/`: update it when a driver API changes.
+- The HAL reference is `docs/hal/`: update it when a driver API changes. Each page
+  ends with a "Useful macros" section.
   `docs/index.md` and other top-level pages belong to the project.
 - Docs: Markdown in `docs/`, exported by `tools/docs.py`. A library's
   `docs/API.md` is generated from its public header. Never write into

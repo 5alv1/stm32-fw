@@ -62,3 +62,17 @@ if (uart_read(USART1, reply, sizeof reply) == FW_OK) {
 | F4 | `UART_USART1`, `UART_USART2`, `UART_USART6` |
 | L5 | `UART_USART1`, `UART_USART2`, `UART_USART3`, `UART_LPUART1` |
 | G5 | `UART_USART1`, `UART_USART2`, `UART_LPUART1` |
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `UART_BRR(stem, baud)` | Value of the baud rate register |
+| `<stem>_CLK_HZ` | Clock feeding that port |
+| `BOARD_CONSOLE` | The stem of the console's port, from `board.h` |
+
+The speed you actually get:
+
+```c
+#define REAL_BAUD (UART_USART1_BRR_MUL * UART_USART1_CLK_HZ / UART_BRR(UART_USART1, 115200u))
+```

@@ -64,3 +64,19 @@ pwm_set(TIM3, 1u, 250u);          /* 25.0 % */
 | G0 | `TIM_TIM1`, `TIM_TIM2`, `TIM_TIM3`, `TIM_TIM14` |
 | F4 | `TIM_TIM1`, `TIM_TIM2`, `TIM_TIM3`, `TIM_TIM4` |
 | L5, G5 | `TIM_TIM1`, `TIM_TIM2`, `TIM_TIM3`, `TIM_TIM6` |
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `TIM_<instance>_ISR` | Handler name of that timer on this chip, so code works across families |
+| `TIM_<instance>_IRQN` | Its interrupt number |
+| `TIM_PSC(clk, hz)`, `TIM_ARR(clk, hz)` | Prescaler and reload for a frequency |
+| `TIM_CHECK(clk, hz)` | Stops the build if `hz` is too high for `clk` |
+
+The number of PWM duty steps at a frequency:
+
+```c
+#define PWM_STEPS (TIM_ARR(TIM_TIM3_CLK_HZ, 20000u) + 1u)
+FW_STATIC_ASSERT(PWM_STEPS >= 1000u, "PWM too coarse at this frequency");
+```

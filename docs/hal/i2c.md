@@ -53,3 +53,15 @@ for (uint8_t a = 0x08; a < 0x78; a++) {
 ```
 
 Instances: `I2C_I2C1`, `I2C_I2C2`.
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `I2C_TIMING_CHECK(clk, hz)` | Stops the build if `hz` cannot be made from `clk` |
+| `I2C_TIMING(clk, hz)` | The timing word `i2c_init` passes to the driver; its layout depends on the chip |
+| `<stem>_CLK_HZ` | Clock feeding that bus |
+
+```c
+I2C_TIMING_CHECK(I2C_I2C1_CLK_HZ, 400000u);
+```

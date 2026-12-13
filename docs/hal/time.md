@@ -58,3 +58,20 @@ Do not call `delay_ms` from an interrupt handler (see
 `CFG_TICK_HZ` must divide 1000 exactly (1000, 500, 100, ...). Above 1000,
 `millis()` stays at 0 and every timeout stops working. The build does not check
 this yet.
+
+## Useful macros
+
+All frequencies are constants, usable in `FW_STATIC_ASSERT` and other constant
+expressions.
+
+| Macro | Gives |
+|---|---|
+| `SYSCLK_HZ`, `HCLK_HZ` | Core and AHB clock |
+| `APB1_HZ`, `APB2_HZ`, `APB1_TIM_HZ`, `APB2_TIM_HZ` | Buses and their timers |
+| `<stem>_CLK_HZ` | Clock of one peripheral, e.g. `TIM_TIM3_CLK_HZ` |
+| `CHIP_HSI_HZ`, `CHIP_LSI_HZ` | Internal oscillators |
+| `__WFI()` | From CMSIS: sleep until an interrupt |
+
+```c
+FW_STATIC_ASSERT(HCLK_HZ >= 32000000u, "this code needs at least 32 MHz");
+```

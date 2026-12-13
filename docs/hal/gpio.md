@@ -32,6 +32,20 @@ image.
 `pin_t` is one byte: port index in the high half, pin number in the low half.
 Besides the `PIN_<name>` constants you can build one with `PIN(B, 3)`.
 
+## Naming a pin outside the table
+
+```c
+PIN_DEFINE(SENSOR_EN, B, 5);   /* gives PIN_SENSOR_EN */
+
+gpio_config(PIN_SENSOR_EN, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
+pin_write(PIN_SENSOR_EN, true);
+```
+
+`PIN_DEFINE` only names the pin: `pins_init()` does not configure it. Reusing a
+name that is already in `BOARD_PINS` is a build error. With TrustZone, the
+application can only use pins listed as `NS` in the table, so put them there
+instead.
+
 ```c
 enum gpio_mode  { GPIO_IN, GPIO_OUT, GPIO_AF, GPIO_ANALOG };
 enum gpio_otype { GPIO_PP, GPIO_OD };
@@ -59,3 +73,11 @@ gpio_config(PIN(B, 3), GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
 ```
 
 Pin interrupts are on the [Interrupts](interrupts.md) page.
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `PIN_DEFINE(name, port, n)` | Declares the constant `PIN_<name>` |
+| `PIN(port, n)` | A `pin_t`: `PIN(B, 5)` is PB5 |
+| `PIN_<name>` | The pin called `<name>` in `BOARD_PINS` (a constant, not a macro) |

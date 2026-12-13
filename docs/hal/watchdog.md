@@ -25,3 +25,17 @@ for (;;) {
   `DBGMCU`.
 - Feed it from the main loop, not from a timer interrupt, which keeps running
   when the main loop is stuck.
+
+## Useful macros
+
+| Macro | Gives |
+|---|---|
+| `CHIP_LSI_HZ` | Nominal frequency of the watchdog's oscillator |
+| `WDG_LSI_TICKS(ms)` | Oscillator ticks in `ms` |
+| `WDG_PR(ms)`, `WDG_RELOAD(ms)` | Prescaler code and reload value used by `wdg_start` |
+
+The period you actually get, at the nominal frequency:
+
+```c
+#define REAL_MS ((WDG_RELOAD(500u) + 1u) * (4u << WDG_PR(500u)) * 1000u / CHIP_LSI_HZ)
+```

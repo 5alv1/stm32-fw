@@ -3,6 +3,9 @@
 The hardware layer of this template: small drivers over ST's CMSIS register
 headers, with everything that can be decided at compile time decided there.
 
+Each page ends with the macros that are useful for its topic; the general ones
+are in [Basics](basics.md#useful-macros).
+
 | Page | What is in it |
 |---|---|
 | [Basics](basics.md) | The model behind every driver, types, errors, timeouts |
