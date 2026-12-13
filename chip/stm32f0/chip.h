@@ -129,32 +129,37 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
     X(DMA1_Channel4_5_IRQHandler, 1u, 4u, 5u)
 /* Routes: fixed by the hardware, so SPI2 and USART2 cannot run together. */
 #ifndef UART_USART1_TX_DMA
-#define UART_USART1_TX_DMA     DMA_ROUTE(1, 2, 0)
+#define UART_USART1_TX_DMA     FW_DMA_PICK(UART_USART1_TX, DMA_ROUTE(1, 2, 0))
 #endif
 #ifndef UART_USART1_RX_DMA
-#define UART_USART1_RX_DMA     DMA_ROUTE(1, 3, 0)
+#define UART_USART1_RX_DMA     FW_DMA_PICK(UART_USART1_RX, DMA_ROUTE(1, 3, 0))
 #endif
 #ifndef UART_USART2_TX_DMA
-#define UART_USART2_TX_DMA     DMA_ROUTE(1, 4, 0)
+#define UART_USART2_TX_DMA     FW_DMA_PICK(UART_USART2_TX, DMA_ROUTE(1, 4, 0))
 #endif
 #ifndef UART_USART2_RX_DMA
-#define UART_USART2_RX_DMA     DMA_ROUTE(1, 5, 0)
+#define UART_USART2_RX_DMA     FW_DMA_PICK(UART_USART2_RX, DMA_ROUTE(1, 5, 0))
 #endif
 #ifndef SPI_SPI1_TX_DMA
-#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 3, 0)
+#define SPI_SPI1_TX_DMA        FW_DMA_PICK(SPI_SPI1_TX, DMA_ROUTE(1, 3, 0))
 #endif
 #ifndef SPI_SPI1_RX_DMA
-#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 2, 0)
+#define SPI_SPI1_RX_DMA        FW_DMA_PICK(SPI_SPI1_RX, DMA_ROUTE(1, 2, 0))
 #endif
 #ifndef SPI_SPI2_TX_DMA
-#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 5, 0)
+#define SPI_SPI2_TX_DMA        FW_DMA_PICK(SPI_SPI2_TX, DMA_ROUTE(1, 5, 0))
 #endif
 #ifndef SPI_SPI2_RX_DMA
-#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 4, 0)
+#define SPI_SPI2_RX_DMA        FW_DMA_PICK(SPI_SPI2_RX, DMA_ROUTE(1, 4, 0))
 #endif
 #ifndef ADC_ADC1_DMA
-#define ADC_ADC1_DMA           DMA_ROUTE(1, 1, 0)
+#define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 0))
 #endif
+/* For CFG_DMA_USES (dma.h): every route above. */
+#define CHIP_DMA_NAMES(X) \
+    X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
+    X(UART_USART2_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) \
+    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1)
 
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                               \

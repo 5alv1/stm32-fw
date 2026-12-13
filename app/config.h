@@ -36,6 +36,11 @@
 #define CFG_ADC_SMP 7u /* sampling time code 0..7; 7 = longest */
 #endif
 
+/* DMA: optionally name every transfer the program makes, to have its channel
+ * chosen (or checked for clashes) at build time; see docs/hal/dma.md.
+ * #define CFG_DMA_USES(X) X(UART_USART1_TX) X(UART_USART1_RX)
+ */
+
 /* SysTick ------------------------------------------------------------------ */
 #ifndef CFG_TICK_HZ
 #define CFG_TICK_HZ 1000u

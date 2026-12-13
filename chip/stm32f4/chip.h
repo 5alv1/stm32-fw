@@ -152,38 +152,44 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
     X(DMA2_Stream6_IRQHandler, 2u, 6u, 6u) X(DMA2_Stream7_IRQHandler, 2u, 7u, 7u)
 /* Routes (controller, stream, channel). USART1 and USART6 share the TX stream. */
 #ifndef UART_USART1_TX_DMA
-#define UART_USART1_TX_DMA     DMA_ROUTE(2, 7, 4)
+#define UART_USART1_TX_DMA     FW_DMA_PICK(UART_USART1_TX, DMA_ROUTE(2, 7, 4))
 #endif
 #ifndef UART_USART1_RX_DMA
-#define UART_USART1_RX_DMA     DMA_ROUTE(2, 5, 4)
+#define UART_USART1_RX_DMA     FW_DMA_PICK(UART_USART1_RX, DMA_ROUTE(2, 5, 4))
 #endif
 #ifndef UART_USART2_TX_DMA
-#define UART_USART2_TX_DMA     DMA_ROUTE(1, 6, 4)
+#define UART_USART2_TX_DMA     FW_DMA_PICK(UART_USART2_TX, DMA_ROUTE(1, 6, 4))
 #endif
 #ifndef UART_USART2_RX_DMA
-#define UART_USART2_RX_DMA     DMA_ROUTE(1, 5, 4)
+#define UART_USART2_RX_DMA     FW_DMA_PICK(UART_USART2_RX, DMA_ROUTE(1, 5, 4))
 #endif
 #ifndef UART_USART6_TX_DMA
-#define UART_USART6_TX_DMA     DMA_ROUTE(2, 7, 5)
+#define UART_USART6_TX_DMA     FW_DMA_PICK(UART_USART6_TX, DMA_ROUTE(2, 7, 5))
 #endif
 #ifndef UART_USART6_RX_DMA
-#define UART_USART6_RX_DMA     DMA_ROUTE(2, 1, 5)
+#define UART_USART6_RX_DMA     FW_DMA_PICK(UART_USART6_RX, DMA_ROUTE(2, 1, 5))
 #endif
 #ifndef SPI_SPI1_TX_DMA
-#define SPI_SPI1_TX_DMA        DMA_ROUTE(2, 3, 3)
+#define SPI_SPI1_TX_DMA        FW_DMA_PICK(SPI_SPI1_TX, DMA_ROUTE(2, 3, 3))
 #endif
 #ifndef SPI_SPI1_RX_DMA
-#define SPI_SPI1_RX_DMA        DMA_ROUTE(2, 2, 3)
+#define SPI_SPI1_RX_DMA        FW_DMA_PICK(SPI_SPI1_RX, DMA_ROUTE(2, 2, 3))
 #endif
 #ifndef SPI_SPI2_TX_DMA
-#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 4, 0)
+#define SPI_SPI2_TX_DMA        FW_DMA_PICK(SPI_SPI2_TX, DMA_ROUTE(1, 4, 0))
 #endif
 #ifndef SPI_SPI2_RX_DMA
-#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 3, 0)
+#define SPI_SPI2_RX_DMA        FW_DMA_PICK(SPI_SPI2_RX, DMA_ROUTE(1, 3, 0))
 #endif
 #ifndef ADC_ADC1_DMA
-#define ADC_ADC1_DMA           DMA_ROUTE(2, 0, 0)
+#define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(2, 0, 0))
 #endif
+/* For CFG_DMA_USES (dma.h): every route above. */
+#define CHIP_DMA_NAMES(X) \
+    X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
+    X(UART_USART2_RX) X(UART_USART6_TX) X(UART_USART6_RX) \
+    X(SPI_SPI1_TX) X(SPI_SPI1_RX) X(SPI_SPI2_TX) \
+    X(SPI_SPI2_RX) X(ADC_ADC1)
 
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                        \

@@ -1180,7 +1180,8 @@ def cmd_compdb(a, quiet=False):
             skipped.append(board)
             continue
         # The last variant builds the driver smoke test, so clangd knows its flags.
-        for extra in (["TZ=0"], ["TZ=1"], ["TZ=0", "APP_SRCS=tests/hal_smoke.c"]):
+        for extra in (["TZ=0"], ["TZ=1"], ["TZ=0", "APP_SRCS=tests/hal_smoke.c"],
+                      ["TZ=0", "APP_SRCS=tests/dma_uses.c"]):
             more, _ = _compile_entries(base + extra)
             if more is None:
                 continue  # TZ=1 on a board without TrustZone

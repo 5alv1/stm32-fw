@@ -151,32 +151,40 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* Routes (request numbers from ST's stm32g0xx_ll_dmamux.h). Seven channels:
  * SPI2 shares 4 and 5 with USART1. */
 #ifndef UART_USART1_TX_DMA
-#define UART_USART1_TX_DMA     DMA_ROUTE(1, 4, 51)
+#define UART_USART1_TX_DMA     FW_DMA_PICK(UART_USART1_TX, DMA_ROUTE(1, 4, 51))
 #endif
 #ifndef UART_USART1_RX_DMA
-#define UART_USART1_RX_DMA     DMA_ROUTE(1, 5, 50)
+#define UART_USART1_RX_DMA     FW_DMA_PICK(UART_USART1_RX, DMA_ROUTE(1, 5, 50))
 #endif
 #ifndef UART_USART2_TX_DMA
-#define UART_USART2_TX_DMA     DMA_ROUTE(1, 6, 53)
+#define UART_USART2_TX_DMA     FW_DMA_PICK(UART_USART2_TX, DMA_ROUTE(1, 6, 53))
 #endif
 #ifndef UART_USART2_RX_DMA
-#define UART_USART2_RX_DMA     DMA_ROUTE(1, 7, 52)
+#define UART_USART2_RX_DMA     FW_DMA_PICK(UART_USART2_RX, DMA_ROUTE(1, 7, 52))
 #endif
 #ifndef SPI_SPI1_TX_DMA
-#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 3, 17)
+#define SPI_SPI1_TX_DMA        FW_DMA_PICK(SPI_SPI1_TX, DMA_ROUTE(1, 3, 17))
 #endif
 #ifndef SPI_SPI1_RX_DMA
-#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 2, 16)
+#define SPI_SPI1_RX_DMA        FW_DMA_PICK(SPI_SPI1_RX, DMA_ROUTE(1, 2, 16))
 #endif
 #ifndef SPI_SPI2_TX_DMA
-#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 5, 19)
+#define SPI_SPI2_TX_DMA        FW_DMA_PICK(SPI_SPI2_TX, DMA_ROUTE(1, 5, 19))
 #endif
 #ifndef SPI_SPI2_RX_DMA
-#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 4, 18)
+#define SPI_SPI2_RX_DMA        FW_DMA_PICK(SPI_SPI2_RX, DMA_ROUTE(1, 4, 18))
 #endif
 #ifndef ADC_ADC1_DMA
-#define ADC_ADC1_DMA           DMA_ROUTE(1, 1, 5)
+#define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 5))
 #endif
+/* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
+#define CHIP_DMA_NAMES(X) \
+    X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
+    X(UART_USART2_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) \
+    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1)
+#define CHIP_DMA_COUNT        7u
+#define CHIP_DMA_AUTO_CTRL(k) (1u)
+#define CHIP_DMA_AUTO_CH(k)   ((k) + 1u)
 
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) \

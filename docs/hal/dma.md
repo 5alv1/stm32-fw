@@ -102,6 +102,8 @@ adc_start_dma(ADC_ADC1, 4u, samples, 64u);
 
 ## Routes
 
+The default channels, when there is no `CFG_DMA_USES` (below).
+
 Each route is `DMA_ROUTE(controller, channel, request)`, on F4 a stream. Two
 transfers cannot use one channel at a time:
 
@@ -116,6 +118,61 @@ To move one, define it in `board.h` or with `EXTRA_CFLAGS`, for example
 `#define UART_USART1_TX_DMA DMA_ROUTE(1, 2, 51)`. G0, L5 and G5 route any
 request to any channel; on F0 and F4 the reference manual's table says which
 are allowed.
+
+## Channels chosen at build time
+
+Name every transfer the program makes, in `app/config.h` or `board.h`. An entry
+is the route's name without `_DMA`:
+
+```c
+#define CFG_DMA_USES(X) \
+    X(UART_USART1_TX)   \
+    X(UART_USART1_RX)   \
+    X(ADC_ADC1)
+```
+
+The calls do not change. At build time:
+
+| Family | Channels |
+|---|---|
+| G0, L5, G5 | Each listed transfer gets its own, filled from the first channel up |
+| F0, F4 | Stay as wired; the list is checked |
+
+The build fails when two entries need one channel (`DMA clash: ...`), when a
+route you use is missing (`... is not in CFG_DMA_USES`), or when there are more
+entries than channels. A name the chip does not have shows up as an undeclared
+`FW_DMA_ID_...`.
+
+- Without the list, the default routes above apply and nothing is checked.
+- A route you define yourself is kept, and checked against the others if listed.
+- Channels you pass to `dma_start` yourself are not checked. On G0, L5 and G5
+  take them from the last one down.
+
+## Channels chosen at build time
+
+List every transfer the program makes, in `app/config.h` or `board.h`:
+
+```c
+#define CFG_DMA_USES(X) \
+    X(UART_USART1_TX) X(UART_USART1_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) X(ADC_ADC1)
+```
+
+An entry is a route's name without `_DMA`. Nothing else changes in your code.
+
+| Chip | With the list |
+|---|---|
+| G071, L552, G564RE | Each entry gets its own channel, so they cannot clash |
+| F030, F401 | The wiring is kept; a clash stops the build and names both entries |
+
+The build also stops if you use a route that is not listed, or list more
+transfers than the chip has channels. Without the list, the defaults above
+apply and nothing is checked.
+
+- An SPI transfer needs both its `_TX` and `_RX` entries.
+- A route you define yourself keeps your channel and is still checked for
+  clashes.
+- For your own `dma_start` transfers, pick a channel from the top: listed
+  entries take them from the bottom on G071, L552 and G564RE.
 
 ## Rules
 
@@ -134,6 +191,8 @@ are allowed.
 | Name | Gives |
 |---|---|
 | `DMA_ROUTE(ctrl, ch, req)` | A route |
+| `CFG_DMA_USES(X)` | Your list of transfers, see above |
+| `CHIP_DMA_COUNT` | Channels to choose from (G0, L5, G5) |
 | `DMA_ROUTE_CTRL/CH/REQ(route)` | Its parts |
 | `DMA_TO_PERIPH`, `DMA_FROM_PERIPH` | Direction for `dma_start` |
 | `DMA_MEM_INC`, `DMA_CIRCULAR`, `DMA_16BIT`, `DMA_32BIT` | Other flags |

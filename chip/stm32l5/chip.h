@@ -181,44 +181,54 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
     X(DMA2_Channel7_IRQHandler, 2u, 7u, 7u) X(DMA2_Channel8_IRQHandler, 2u, 8u, 8u)
 /* Routes (request numbers from ST's stm32l5xx_ll_dmamux.h). */
 #ifndef UART_USART1_TX_DMA
-#define UART_USART1_TX_DMA     DMA_ROUTE(1, 6, 26)
+#define UART_USART1_TX_DMA     FW_DMA_PICK(UART_USART1_TX, DMA_ROUTE(1, 6, 26))
 #endif
 #ifndef UART_USART1_RX_DMA
-#define UART_USART1_RX_DMA     DMA_ROUTE(1, 7, 25)
+#define UART_USART1_RX_DMA     FW_DMA_PICK(UART_USART1_RX, DMA_ROUTE(1, 7, 25))
 #endif
 #ifndef UART_USART2_TX_DMA
-#define UART_USART2_TX_DMA     DMA_ROUTE(2, 1, 28)
+#define UART_USART2_TX_DMA     FW_DMA_PICK(UART_USART2_TX, DMA_ROUTE(2, 1, 28))
 #endif
 #ifndef UART_USART2_RX_DMA
-#define UART_USART2_RX_DMA     DMA_ROUTE(2, 2, 27)
+#define UART_USART2_RX_DMA     FW_DMA_PICK(UART_USART2_RX, DMA_ROUTE(2, 2, 27))
 #endif
 #ifndef UART_USART3_TX_DMA
-#define UART_USART3_TX_DMA     DMA_ROUTE(2, 3, 30)
+#define UART_USART3_TX_DMA     FW_DMA_PICK(UART_USART3_TX, DMA_ROUTE(2, 3, 30))
 #endif
 #ifndef UART_USART3_RX_DMA
-#define UART_USART3_RX_DMA     DMA_ROUTE(2, 4, 29)
+#define UART_USART3_RX_DMA     FW_DMA_PICK(UART_USART3_RX, DMA_ROUTE(2, 4, 29))
 #endif
 #ifndef UART_LPUART1_TX_DMA
-#define UART_LPUART1_TX_DMA    DMA_ROUTE(2, 5, 36)
+#define UART_LPUART1_TX_DMA    FW_DMA_PICK(UART_LPUART1_TX, DMA_ROUTE(2, 5, 36))
 #endif
 #ifndef UART_LPUART1_RX_DMA
-#define UART_LPUART1_RX_DMA    DMA_ROUTE(2, 6, 35)
+#define UART_LPUART1_RX_DMA    FW_DMA_PICK(UART_LPUART1_RX, DMA_ROUTE(2, 6, 35))
 #endif
 #ifndef SPI_SPI1_TX_DMA
-#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 3, 12)
+#define SPI_SPI1_TX_DMA        FW_DMA_PICK(SPI_SPI1_TX, DMA_ROUTE(1, 3, 12))
 #endif
 #ifndef SPI_SPI1_RX_DMA
-#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 2, 11)
+#define SPI_SPI1_RX_DMA        FW_DMA_PICK(SPI_SPI1_RX, DMA_ROUTE(1, 2, 11))
 #endif
 #ifndef SPI_SPI2_TX_DMA
-#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 5, 14)
+#define SPI_SPI2_TX_DMA        FW_DMA_PICK(SPI_SPI2_TX, DMA_ROUTE(1, 5, 14))
 #endif
 #ifndef SPI_SPI2_RX_DMA
-#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 4, 13)
+#define SPI_SPI2_RX_DMA        FW_DMA_PICK(SPI_SPI2_RX, DMA_ROUTE(1, 4, 13))
 #endif
 #ifndef ADC_ADC1_DMA
-#define ADC_ADC1_DMA           DMA_ROUTE(1, 1, 5)
+#define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 5))
 #endif
+/* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
+#define CHIP_DMA_NAMES(X) \
+    X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
+    X(UART_USART2_RX) X(UART_USART3_TX) X(UART_USART3_RX) \
+    X(UART_LPUART1_TX) X(UART_LPUART1_RX) X(SPI_SPI1_TX) \
+    X(SPI_SPI1_RX) X(SPI_SPI2_TX) X(SPI_SPI2_RX) \
+    X(ADC_ADC1)
+#define CHIP_DMA_COUNT        16u
+#define CHIP_DMA_AUTO_CTRL(k) (1u + (k) / 8u)
+#define CHIP_DMA_AUTO_CH(k)   (1u + (k) % 8u)
 
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))

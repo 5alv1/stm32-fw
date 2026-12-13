@@ -44,7 +44,7 @@ for tc_s in $TOOLCHAINS; do
     for b in $boards; do
         for tz in 0 1; do
             if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
-            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc_s" TZ="$tz" APP_SRCS=tests/hal_smoke.c BUILD_DIR="build/selfcheck-smoke" 2>&1) || { bad "$tc_s $b TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
+            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc_s" TZ="$tz" APP_SRCS=tests/hal_smoke.c EXTRA_CFLAGS=-DFW_DMA_IGNORE_USES BUILD_DIR="build/selfcheck-smoke" 2>&1) || { bad "$tc_s $b TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
             if echo "$log" | grep -q "warning:"; then bad "$tc_s $b TZ=$tz smoke has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $tc_s $b TZ=$tz"; fi
             # The timer driver's weak handler must have beaten the weak alias in
             # vectors.c (it depends on link order).
@@ -72,7 +72,7 @@ for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=160000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=280000000u"; do
     b=${cfg%% *} flags=${cfg#* }
-    log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all 2>&1 &&
+    log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
           make -s BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" host-test 2>&1) ||
         { bad "clock $cfg"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; continue; }
     if echo "$log" | grep -q "warning:"; then bad "clock $cfg has warnings"; else echo "  ok   $cfg"; fi
@@ -86,6 +86,24 @@ for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u" \
         echo "  ok   refused: $cfg"
     fi
 done
+
+# CFG_DMA_USES: lists that must build, and mistakes that must be named.
+echo "== DMA channel lists"
+dma_list() { # board case expected-message ("" = must build)
+    log=$(make -s -B BOARD="$1" APP_SRCS=tests/dma_uses.c EXTRA_CFLAGS="-DCASE=$2" BUILD_DIR=build/selfcheck-dma all 2>&1) && built=1 || built=0
+    if [ -z "$3" ]; then
+        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 case $2 builds"
+        else bad "$1 DMA case $2"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
+    elif [ "$built" = 0 ] && echo "$log" | grep -q "$3"; then echo "  ok   $1 case $2 refused: $3"
+    else bad "$1 DMA case $2 not refused with: $3"; fi
+}
+for b in $boards; do dma_list "$b" 1 "UART_USART1_RX is not in CFG_DMA_USES"; done
+dma_list nucleo_f030r8 2 "DMA clash: SPI_SPI1_RX"
+dma_list nucleo_f401re 3 "DMA clash: UART_USART6_TX"
+dma_list nucleo_g071rb 2 ""
+dma_list nucleo_l552ze_q 2 ""
+dma_list nucleo_g564re 2 ""
+dma_list nucleo_g071rb 4 "more transfers than the chip has DMA channels"
 
 echo "== vector tables ($tc)"
 for b in $boards; do
@@ -180,7 +198,11 @@ fi
 rm -f build/selfcheck-bug* build/selfcheck-fuzz.log build/selfcheck-crash-input
 
 CLANGD=$(command -v clangd || command -v clangd-18 || command -v clangd-19 || true)
-if [ -n "$CLANGD" ]; then
+if [ -n "$CLANGD" ] && ! "$CLANGD" --version >/dev/null 2>&1; then
+    # Without this, a clangd that cannot start would report no diagnostics.
+    echo "== clangd"
+    bad "$CLANGD does not run"
+elif [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"
     ./fw compdb >/dev/null
     n=0; total=0
