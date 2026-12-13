@@ -1,0 +1,31 @@
+# Everything that can be verified without hardware, with both toolchains.
+name: selfcheck
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  selfcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make gcc-arm-none-eabi binutils-arm-none-eabi clang lld clangd llvm
+      - name: Fetch CMSIS headers
+        run: ./fw vendor
+      - name: Check the tools are there
+        # selfcheck.sh skips what is missing; CI must not.
+        run: |
+          for t in arm-none-eabi-gcc clang ld.lld clangd llvm-nm llvm-objdump llvm-objcopy; do
+            command -v "$t" || { echo "missing: $t"; exit 1; }
+          done
+      - name: Self-check
+        run: TOOLCHAINS="gcc clang" tools/selfcheck.sh
