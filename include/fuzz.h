@@ -31,6 +31,7 @@ __attribute__((noreturn)) void fuzz_fail(void);
 
 /* ---- Rehosted harnesses only (mark them "FUZZ_MODES: rehost") ---------- */
 #ifdef FW_HOST_FUZZ
+#include "dma.h"
 #include "gpio.h"
 
 /* Give the modelled peripherals what they will receive, and reset them. Call it
@@ -49,6 +50,8 @@ void fuzz_irq_timer(TIM_TypeDef *t);
 /* A byte arrives on a port after uart_rx_start(): the next one of the stream is
  * buffered and the handler runs. Does nothing once the stream is used up. */
 void fuzz_irq_uart(USART_TypeDef *u);
+/* Run the dma_on_event() handler of a route whose transfer has data. */
+void fuzz_irq_dma(uint32_t route);
 #endif
 
 #endif

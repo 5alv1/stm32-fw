@@ -152,6 +152,75 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
                ((off) >= FW_FLASH_SIZE / 2u ? FLASH_NSCR_NSBKER : 0u)                \
          : ((off) / 4096u) << FLASH_NSCR_NSPNB_Pos)
 
+/* DMA (dma.h) ----------------------------------------------------------- */
+#define FW_DMA_VERSION 1
+#define CHIP_DMA(ctrl)         ((ctrl) == 1u ? DMA1 : DMA2)
+#define CHIP_DMA_CHANNEL(ctrl, ch)                                        \
+    ((DMA_Channel_TypeDef *)(uintptr_t)(((ctrl) == 1u ? DMA1_Channel1_BASE \
+                                                      : DMA2_Channel1_BASE) + \
+                                        0x14u * ((ch) - 1u)))
+#define CHIP_DMA_CMAR(ch)      ((ch)->CM0AR)
+#define CHIP_DMA_CLK_ENABLE(ctrl)                                                  \
+    do {                                                                           \
+        RCC->AHB1ENR |= RCC_AHB1ENR_DMAMUX1EN |                                    \
+                        ((ctrl) == 1u ? RCC_AHB1ENR_DMA1EN : RCC_AHB1ENR_DMA2EN);  \
+        (void)RCC->AHB1ENR;                                                        \
+    } while (0)
+/* DMAMUX channels 0..7 feed DMA1, 8..15 DMA2. */
+#define CHIP_DMA_SELECT(ctrl, ch, req) \
+    ((DMAMUX1_Channel0 + ((ctrl) - 1u) * 8u + ((ch) - 1u))->CCR = (req))
+#define CHIP_DMA_IRQN(ctrl, ch) \
+    ((IRQn_Type)((int)((ctrl) == 1u ? DMA1_Channel1_IRQn : DMA2_Channel1_IRQn) + (int)(ch) - 1))
+#define DMA_VECTORS(X)                                                                    \
+    X(DMA1_Channel1_IRQHandler, 1u, 1u, 1u) X(DMA1_Channel2_IRQHandler, 1u, 2u, 2u)       \
+    X(DMA1_Channel3_IRQHandler, 1u, 3u, 3u) X(DMA1_Channel4_IRQHandler, 1u, 4u, 4u)       \
+    X(DMA1_Channel5_IRQHandler, 1u, 5u, 5u) X(DMA1_Channel6_IRQHandler, 1u, 6u, 6u)       \
+    X(DMA1_Channel7_IRQHandler, 1u, 7u, 7u) X(DMA1_Channel8_IRQHandler, 1u, 8u, 8u)       \
+    X(DMA2_Channel1_IRQHandler, 2u, 1u, 1u) X(DMA2_Channel2_IRQHandler, 2u, 2u, 2u)       \
+    X(DMA2_Channel3_IRQHandler, 2u, 3u, 3u) X(DMA2_Channel4_IRQHandler, 2u, 4u, 4u)       \
+    X(DMA2_Channel5_IRQHandler, 2u, 5u, 5u) X(DMA2_Channel6_IRQHandler, 2u, 6u, 6u)       \
+    X(DMA2_Channel7_IRQHandler, 2u, 7u, 7u) X(DMA2_Channel8_IRQHandler, 2u, 8u, 8u)
+/* Routes (request numbers from ST's stm32l5xx_ll_dmamux.h). */
+#ifndef UART_USART1_TX_DMA
+#define UART_USART1_TX_DMA     DMA_ROUTE(1, 6, 26)
+#endif
+#ifndef UART_USART1_RX_DMA
+#define UART_USART1_RX_DMA     DMA_ROUTE(1, 7, 25)
+#endif
+#ifndef UART_USART2_TX_DMA
+#define UART_USART2_TX_DMA     DMA_ROUTE(2, 1, 28)
+#endif
+#ifndef UART_USART2_RX_DMA
+#define UART_USART2_RX_DMA     DMA_ROUTE(2, 2, 27)
+#endif
+#ifndef UART_USART3_TX_DMA
+#define UART_USART3_TX_DMA     DMA_ROUTE(2, 3, 30)
+#endif
+#ifndef UART_USART3_RX_DMA
+#define UART_USART3_RX_DMA     DMA_ROUTE(2, 4, 29)
+#endif
+#ifndef UART_LPUART1_TX_DMA
+#define UART_LPUART1_TX_DMA    DMA_ROUTE(2, 5, 36)
+#endif
+#ifndef UART_LPUART1_RX_DMA
+#define UART_LPUART1_RX_DMA    DMA_ROUTE(2, 6, 35)
+#endif
+#ifndef SPI_SPI1_TX_DMA
+#define SPI_SPI1_TX_DMA        DMA_ROUTE(1, 3, 12)
+#endif
+#ifndef SPI_SPI1_RX_DMA
+#define SPI_SPI1_RX_DMA        DMA_ROUTE(1, 2, 11)
+#endif
+#ifndef SPI_SPI2_TX_DMA
+#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 5, 14)
+#endif
+#ifndef SPI_SPI2_RX_DMA
+#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 4, 13)
+#endif
+#ifndef ADC_ADC1_DMA
+#define ADC_ADC1_DMA           DMA_ROUTE(1, 1, 5)
+#endif
+
 /* EXTI lines ------------------------------------------------------------ */
 #define EXTI_LINE_IRQN(line) ((IRQn_Type)(EXTI0_IRQn + (int)(line)))
 #define EXTI_VECTORS(X)                                                  \
@@ -218,5 +287,9 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* Synchronous ADC clock HCLK / 4, so no RCC kernel-clock mux is needed. */
 #define ADC_CLOCK_SETUP() (ADC12_COMMON->CCR |= ADC_CCR_CKMODE)
 #define ADC_PRESELECT(adc, ch) ((void)(adc), (void)(ch))
+/* Continuous conversions, requests that never stop, newest value wins. */
+#define ADC_CFG_STREAM (ADC_CFGR_DMAEN | ADC_CFGR_DMACFG | ADC_CFGR_CONT | ADC_CFGR_OVRMOD)
+#define ADC_STREAM_ON(a)  ((a)->CFGR |= ADC_CFG_STREAM)
+#define ADC_STREAM_OFF(a) ((a)->CFGR &= ~ADC_CFG_STREAM)
 
 #endif

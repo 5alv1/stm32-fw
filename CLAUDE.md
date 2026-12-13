@@ -116,6 +116,11 @@ host-test`): extend it with every driver change.
 
 ## Facts learned the hard way (keep these true)
 
+- DMA routes (`*_DMA` in chip.h): G0/L5/G5 request numbers are from ST's LL
+  headers; F0 channels and F4 stream/channel pairs are from ST's Cube example
+  projects. Don't add one without such a source. `drivers/dma_v1.c` = F0/G0/L5,
+  `v2` = F4 streams, `v3` = G5 GPDMA.
+
 - `flash.c` must never erase the program: the check is against `_image_end`
   from the linker script, on the start of the erase unit, not on `addr`.
   Keep `FLASH_STORAGE` (board.mk) out of the linker's FLASH region.

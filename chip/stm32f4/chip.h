@@ -125,6 +125,66 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define FW_FLASH_VERSION 2
 #define CHIP_FLASH_WRITE_SIZE 4u /* x32 parallelism: needs VDD >= 2.7 V */
 
+/* DMA (dma.h) ----------------------------------------------------------- */
+#define FW_DMA_VERSION 2
+#define CHIP_DMA(ctrl) ((ctrl) == 1u ? DMA1 : DMA2)
+#define CHIP_DMA_STREAM(ctrl, s)                                           \
+    ((DMA_Stream_TypeDef *)(uintptr_t)(((ctrl) == 1u ? DMA1_Stream0_BASE   \
+                                                     : DMA2_Stream0_BASE) + 0x18u * (s)))
+#define CHIP_DMA_CLK_ENABLE(ctrl)                                                  \
+    do {                                                                           \
+        RCC->AHB1ENR |= (ctrl) == 1u ? RCC_AHB1ENR_DMA1EN : RCC_AHB1ENR_DMA2EN;    \
+        (void)RCC->AHB1ENR;                                                        \
+    } while (0)
+#define CHIP_DMA_IRQN(ctrl, s)                                                     \
+    ((ctrl) == 1u                                                                  \
+         ? ((s) < 7u ? (IRQn_Type)((int)DMA1_Stream0_IRQn + (int)(s)) : DMA1_Stream7_IRQn) \
+         : ((s) < 5u ? (IRQn_Type)((int)DMA2_Stream0_IRQn + (int)(s))              \
+                     : (IRQn_Type)((int)DMA2_Stream5_IRQn + (int)(s) - 5)))
+#define DMA_VECTORS(X)                                                                  \
+    X(DMA1_Stream0_IRQHandler, 1u, 0u, 0u) X(DMA1_Stream1_IRQHandler, 1u, 1u, 1u)       \
+    X(DMA1_Stream2_IRQHandler, 1u, 2u, 2u) X(DMA1_Stream3_IRQHandler, 1u, 3u, 3u)       \
+    X(DMA1_Stream4_IRQHandler, 1u, 4u, 4u) X(DMA1_Stream5_IRQHandler, 1u, 5u, 5u)       \
+    X(DMA1_Stream6_IRQHandler, 1u, 6u, 6u) X(DMA1_Stream7_IRQHandler, 1u, 7u, 7u)       \
+    X(DMA2_Stream0_IRQHandler, 2u, 0u, 0u) X(DMA2_Stream1_IRQHandler, 2u, 1u, 1u)       \
+    X(DMA2_Stream2_IRQHandler, 2u, 2u, 2u) X(DMA2_Stream3_IRQHandler, 2u, 3u, 3u)       \
+    X(DMA2_Stream4_IRQHandler, 2u, 4u, 4u) X(DMA2_Stream5_IRQHandler, 2u, 5u, 5u)       \
+    X(DMA2_Stream6_IRQHandler, 2u, 6u, 6u) X(DMA2_Stream7_IRQHandler, 2u, 7u, 7u)
+/* Routes (controller, stream, channel). USART1 and USART6 share the TX stream. */
+#ifndef UART_USART1_TX_DMA
+#define UART_USART1_TX_DMA     DMA_ROUTE(2, 7, 4)
+#endif
+#ifndef UART_USART1_RX_DMA
+#define UART_USART1_RX_DMA     DMA_ROUTE(2, 5, 4)
+#endif
+#ifndef UART_USART2_TX_DMA
+#define UART_USART2_TX_DMA     DMA_ROUTE(1, 6, 4)
+#endif
+#ifndef UART_USART2_RX_DMA
+#define UART_USART2_RX_DMA     DMA_ROUTE(1, 5, 4)
+#endif
+#ifndef UART_USART6_TX_DMA
+#define UART_USART6_TX_DMA     DMA_ROUTE(2, 7, 5)
+#endif
+#ifndef UART_USART6_RX_DMA
+#define UART_USART6_RX_DMA     DMA_ROUTE(2, 1, 5)
+#endif
+#ifndef SPI_SPI1_TX_DMA
+#define SPI_SPI1_TX_DMA        DMA_ROUTE(2, 3, 3)
+#endif
+#ifndef SPI_SPI1_RX_DMA
+#define SPI_SPI1_RX_DMA        DMA_ROUTE(2, 2, 3)
+#endif
+#ifndef SPI_SPI2_TX_DMA
+#define SPI_SPI2_TX_DMA        DMA_ROUTE(1, 4, 0)
+#endif
+#ifndef SPI_SPI2_RX_DMA
+#define SPI_SPI2_RX_DMA        DMA_ROUTE(1, 3, 0)
+#endif
+#ifndef ADC_ADC1_DMA
+#define ADC_ADC1_DMA           DMA_ROUTE(2, 0, 0)
+#endif
+
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                        \
     do {                                           \

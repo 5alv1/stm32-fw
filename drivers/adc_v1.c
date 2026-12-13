@@ -21,7 +21,8 @@ enum fw_status adc_setup(ADC_TypeDef *a)
     return fw_wait_set(&a->ISR, ADC_ISR_ADRDY);
 }
 
-enum fw_status adc_read(ADC_TypeDef *a, unsigned channel, uint16_t *value)
+/* Sampling time and channel selection, shared by both ways of converting. */
+static void select_channel(ADC_TypeDef *a, unsigned channel)
 {
     a->SMPR = CFG_ADC_SMP; /* SMP1 field */
 #ifdef ADC_ISR_CCRDY
@@ -34,10 +35,44 @@ enum fw_status adc_read(ADC_TypeDef *a, unsigned channel, uint16_t *value)
     }
 #endif
     a->ISR = ADC_ISR_EOC | ADC_ISR_EOS;
+}
+
+enum fw_status adc_read(ADC_TypeDef *a, unsigned channel, uint16_t *value)
+{
+    select_channel(a, channel);
     a->CR |= ADC_CR_ADSTART;
     if (fw_wait_set(&a->ISR, ADC_ISR_EOC) != FW_OK) {
         return FW_ERR_TIMEOUT;
     }
     *value = (uint16_t)a->DR;
     return FW_OK;
+}
+
+/* Continuous conversions, requests that never stop, newest value wins. */
+#define CFG_STREAM (ADC_CFGR1_DMAEN | ADC_CFGR1_DMACFG | ADC_CFGR1_CONT | ADC_CFGR1_OVRMOD)
+
+enum fw_status adc_dma_start(ADC_TypeDef *a, uint32_t route, unsigned channel, uint16_t *buf,
+                             size_t count)
+{
+    select_channel(a, channel);
+    enum fw_status st = dma_start(route, (volatile void *)(uintptr_t)&a->DR, buf, count,
+                                  DMA_FROM_PERIPH | DMA_MEM_INC | DMA_CIRCULAR | DMA_16BIT);
+    if (st != FW_OK) {
+        return st;
+    }
+    a->CFGR1 |= CFG_STREAM;
+    a->CR |= ADC_CR_ADSTART;
+    return FW_OK;
+}
+
+enum fw_status adc_dma_stop(ADC_TypeDef *a, uint32_t route)
+{
+    enum fw_status st = FW_OK;
+    if (a->CR & ADC_CR_ADSTART) {
+        a->CR |= ADC_CR_ADSTP;
+        st = fw_wait_clear(&a->CR, ADC_CR_ADSTP);
+    }
+    a->CFGR1 &= ~CFG_STREAM;
+    dma_stop(route);
+    return st;
 }

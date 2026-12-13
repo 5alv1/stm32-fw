@@ -91,6 +91,10 @@ uart_rx_start(UART_USART1, rx, 2u, on_byte);
 - With TrustZone, list the port's interrupt in `BOARD_TZ_NS_IRQS` if the
   non-secure image uses it.
 
+## In the background
+
+`uart_write_dma` and `uart_read_dma`, see [DMA](dma.md).
+
 ## Instances
 
 | Family | Stems |

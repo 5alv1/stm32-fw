@@ -10,6 +10,7 @@
 #ifndef FW_ADC_H
 #define FW_ADC_H
 
+#include "dma.h"
 #include "status.h"
 
 #ifndef CFG_ADC_SMP
@@ -19,6 +20,16 @@
 #define adc_init(inst)                  \
     (FW_XCAT(inst, _CLK_ENABLE)(),      \
      adc_setup(FW_XCAT(inst, _REG)))
+
+/* Converts `channel` over and over into the ring `buf` of `count` uint16_t,
+ * until adc_stop_dma(). dma_on_event(<inst>_DMA, ...) reports each half. */
+#define adc_start_dma(inst, channel, buf, count) \
+    adc_dma_start(FW_XCAT(inst, _REG), FW_XCAT(inst, _DMA), (channel), (buf), (count))
+#define adc_stop_dma(inst) adc_dma_stop(FW_XCAT(inst, _REG), FW_XCAT(inst, _DMA))
+
+enum fw_status adc_dma_start(ADC_TypeDef *a, uint32_t route, unsigned channel, uint16_t *buf,
+                             size_t count);
+enum fw_status adc_dma_stop(ADC_TypeDef *a, uint32_t route);
 
 /* Power up and, where the block can, calibrate. */
 enum fw_status adc_setup(ADC_TypeDef *a);

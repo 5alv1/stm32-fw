@@ -1,0 +1,17 @@
+/* dma_ll.h - what each DMA controller version (dma_v*.c) does for dma.c. */
+#ifndef FW_DMA_LL_H
+#define FW_DMA_LL_H
+
+#include "dma.h"
+
+/* `irq`: enable the channel's interrupts too. Returns FW_ERR_RANGE if the
+ * count does not fit. */
+enum fw_status dma_ll_start(uint32_t route, volatile void *periph, const void *mem, size_t count,
+                            uint32_t flags, bool irq);
+/* The DMA_EV_* flags that are set, clearing them. */
+uint32_t dma_ll_take_events(uint32_t route);
+size_t dma_ll_remaining(uint32_t route);
+void dma_ll_stop(uint32_t route);
+IRQn_Type dma_ll_irqn(uint32_t route);
+
+#endif

@@ -10,6 +10,7 @@
 #ifndef FW_SPI_H
 #define FW_SPI_H
 
+#include "dma.h"
 #include "status.h"
 
 /* The divider is 2 << n: smallest n (0..7) that keeps SCK at or under max_hz. */
@@ -28,6 +29,18 @@
         FW_XCAT(inst, _CLK_ENABLE)();                                              \
         spi_setup(FW_XCAT(inst, _REG), SPI_DIV_BITS(FW_XCAT(inst, _CLK_HZ), max_hz), (mode)); \
     } while (0)
+
+/* Like spi_transfer(), in the background: end it with spi_dma_wait(). */
+#define spi_transfer_dma(inst, tx, rx, len)                                        \
+    spi_dma_start(FW_XCAT(inst, _REG), FW_XCAT(inst, _TX_DMA),                     \
+                  FW_XCAT(inst, _RX_DMA), (tx), (rx), (len))
+#define spi_dma_wait(inst) \
+    spi_dma_finish(FW_XCAT(inst, _REG), FW_XCAT(inst, _TX_DMA), FW_XCAT(inst, _RX_DMA))
+
+enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
+                             void *rx, size_t len);
+/* Waits for the last byte, then returns the port to spi_transfer(). */
+enum fw_status spi_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route);
 
 void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode);
 /* Full duplex. tx == NULL sends 0xFF; rx == NULL discards what arrives. */

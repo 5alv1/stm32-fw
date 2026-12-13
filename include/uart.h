@@ -17,6 +17,7 @@
 #ifndef FW_UART_H
 #define FW_UART_H
 
+#include "dma.h"
 #include "status.h"
 
 /* Divider for a UART_<INST> stem, computed by the compiler. */
@@ -49,6 +50,24 @@
         NVIC_SetPriority(FW_XCAT(inst, _IRQN), (priority));                       \
         NVIC_EnableIRQ(FW_XCAT(inst, _IRQN));                                     \
     } while (0)
+
+/* Sends from `data` in the background: dma_wait(<inst>_TX_DMA), then
+ * uart_flush() if the line must be idle. */
+#define uart_write_dma(inst, data, len) \
+    uart_dma_tx(FW_XCAT(inst, _REG), FW_XCAT(inst, _TX_DMA), (data), (len))
+/* Receives `len` bytes into `buf`: dma_wait(<inst>_RX_DMA). */
+#define uart_read_dma(inst, buf, len) \
+    uart_dma_rx(FW_XCAT(inst, _REG), FW_XCAT(inst, _RX_DMA), (buf), (len), 0u)
+/* Receives for ever into the ring `buf`; the next byte goes to
+ * len - dma_remaining(<inst>_RX_DMA). */
+#define uart_read_dma_circular(inst, buf, len) \
+    uart_dma_rx(FW_XCAT(inst, _REG), FW_XCAT(inst, _RX_DMA), (buf), (len), DMA_CIRCULAR)
+#define uart_stop_dma(inst) \
+    uart_dma_stop(FW_XCAT(inst, _REG), FW_XCAT(inst, _TX_DMA), FW_XCAT(inst, _RX_DMA))
+
+enum fw_status uart_dma_tx(USART_TypeDef *u, uint32_t route, const void *data, size_t len);
+enum fw_status uart_dma_rx(USART_TypeDef *u, uint32_t route, void *buf, size_t len, uint32_t flags);
+void uart_dma_stop(USART_TypeDef *u, uint32_t tx_route, uint32_t rx_route);
 
 void uart_setup(USART_TypeDef *u, uint32_t brr);
 /* What uart_rx_start() calls; `size` must be a power of two. */

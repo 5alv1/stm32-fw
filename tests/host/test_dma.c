@@ -1,0 +1,263 @@
+/* DMA (drivers/dma*.c) and the UART, SPI and ADC calls on top of it. The first
+ * part is the view of each controller version; the tests below it are shared. */
+#include "adc.h"
+#include "dma.h"
+#include "sim.h"
+#include "spi.h"
+#include "uart.h"
+
+#define ADDR(p) ((uint32_t)(uintptr_t)(p))
+
+struct xfer {
+    uint32_t mem, periph, count, request;
+    bool on, out, inc, circular, irq;
+};
+
+#if FW_DMA_VERSION == 1
+#define CH(r)    CHIP_DMA_CHANNEL(DMA_ROUTE_CTRL(r), DMA_ROUTE_CH(r))
+#define SHIFT(r) ((DMA_ROUTE_CH(r) - 1u) * 4u)
+static struct xfer look(uint32_t r)
+{
+    DMA_Channel_TypeDef *c = CH(r);
+    struct xfer x = {.mem = CHIP_DMA_CMAR(c), .periph = c->CPAR, .count = c->CNDTR,
+                     .on = c->CCR & DMA_CCR_EN, .out = c->CCR & DMA_CCR_DIR,
+                     .inc = c->CCR & DMA_CCR_MINC, .circular = c->CCR & DMA_CCR_CIRC,
+                     .irq = c->CCR & DMA_CCR_TCIE};
+#ifdef DMAMUX1_Channel0
+    unsigned mux = (DMA_ROUTE_CTRL(r) - 1u) * 8u + DMA_ROUTE_CH(r) - 1u;
+    x.request = (DMAMUX1_Channel0 + mux)->CCR;
+#else
+    x.request = DMA_ROUTE_REQ(r); /* fixed wiring */
+#endif
+    return x;
+}
+static void flags(uint32_t r, uint32_t ev)
+{
+    uint32_t f = ((ev & DMA_EV_DONE) ? DMA_ISR_TCIF1 : 0u) |
+                 ((ev & DMA_EV_HALF) ? DMA_ISR_HTIF1 : 0u) |
+                 ((ev & DMA_EV_ERROR) ? DMA_ISR_TEIF1 : 0u);
+    HW(CHIP_DMA(DMA_ROUTE_CTRL(r))->ISR) = f << SHIFT(r);
+}
+static void progress(uint32_t r) { CH(r)->CNDTR--; }
+
+#elif FW_DMA_VERSION == 2
+#define ST(r) CHIP_DMA_STREAM(DMA_ROUTE_CTRL(r), DMA_ROUTE_CH(r))
+static struct xfer look(uint32_t r)
+{
+    DMA_Stream_TypeDef *s = ST(r);
+    return (struct xfer){.mem = s->M0AR, .periph = s->PAR, .count = s->NDTR,
+                         .request = (s->CR & DMA_SxCR_CHSEL) >> DMA_SxCR_CHSEL_Pos,
+                         .on = s->CR & DMA_SxCR_EN, .out = s->CR & DMA_SxCR_DIR_0,
+                         .inc = s->CR & DMA_SxCR_MINC, .circular = s->CR & DMA_SxCR_CIRC,
+                         .irq = s->CR & DMA_SxCR_TCIE};
+}
+static void flags(uint32_t r, uint32_t ev)
+{
+    static const uint8_t shift[4] = {0, 6, 16, 22};
+    unsigned n = DMA_ROUTE_CH(r);
+    uint32_t f = ((ev & DMA_EV_DONE) ? DMA_LISR_TCIF0 : 0u) |
+                 ((ev & DMA_EV_HALF) ? DMA_LISR_HTIF0 : 0u) |
+                 ((ev & DMA_EV_ERROR) ? DMA_LISR_TEIF0 : 0u);
+    DMA_TypeDef *d = CHIP_DMA(DMA_ROUTE_CTRL(r));
+    if (n < 4u) {
+        HW(d->LISR) = f << shift[n & 3u];
+    } else {
+        HW(d->HISR) = f << shift[n & 3u];
+    }
+}
+static void progress(uint32_t r) { ST(r)->NDTR--; }
+
+#else
+#define CH(r) CHIP_DMA_CHANNEL(DMA_ROUTE_CTRL(r), DMA_ROUTE_CH(r))
+static struct xfer look(uint32_t r)
+{
+    DMA_Channel_TypeDef *c = CH(r);
+    bool out = c->CTR2 & DMA_CTR2_DREQ;
+    return (struct xfer){.mem = out ? c->CSAR : c->CDAR, .periph = out ? c->CDAR : c->CSAR,
+                         .count = (c->CBR1 & DMA_CBR1_BNDT) >>
+                                  ((c->CTR1 >> DMA_CTR1_SDW_LOG2_Pos) & 3u),
+                         .request = (c->CTR2 & DMA_CTR2_REQSEL) >> DMA_CTR2_REQSEL_Pos,
+                         .on = c->CCR & DMA_CCR_EN, .out = out,
+                         .inc = c->CTR1 & (out ? DMA_CTR1_SINC : DMA_CTR1_DINC),
+                         .circular = c->CLLR != 0u, .irq = c->CCR & DMA_CCR_TCIE};
+}
+static void flags(uint32_t r, uint32_t ev)
+{
+    HW(CH(r)->CSR) = ((ev & DMA_EV_DONE) ? DMA_CSR_TCF : 0u) |
+                     ((ev & DMA_EV_HALF) ? DMA_CSR_HTF : 0u) |
+                     ((ev & DMA_EV_ERROR) ? DMA_CSR_DTEF : 0u);
+}
+static void progress(uint32_t r) { CH(r)->CBR1--; }
+#endif
+
+/* The handler that serves USART1's transmit channel. */
+#if defined(STM32F030x8)
+#define TX_ISR DMA1_Channel2_3_IRQHandler
+#elif defined(STM32F401xE)
+#define TX_ISR DMA2_Stream7_IRQHandler
+#elif defined(STM32G071xx)
+#define TX_ISR DMA1_Ch4_7_DMAMUX1_OVR_IRQHandler
+#elif defined(STM32L552xx)
+#define TX_ISR DMA1_Channel6_IRQHandler
+#else
+#define TX_ISR GPDMA1_CH5_IRQHandler
+#endif
+void TX_ISR(void);
+
+#if FW_USART_VERSION == 1
+#define TXREG USART1->DR
+#define RXREG USART1->DR
+#else
+#define TXREG USART1->TDR
+#define RXREG USART1->RDR
+#endif
+
+static uint32_t got_events, got_calls;
+static uint32_t moving; /* route that advances while being waited for */
+static int moves;
+
+static void on_tx(uint32_t ev)
+{
+    got_events = ev;
+    got_calls++;
+}
+
+static void hardware(void)
+{
+    if (moving && moves > 0) {
+        progress(moving);
+        if (--moves == 0) {
+            flags(moving, DMA_EV_DONE);
+        }
+    }
+}
+
+static uint8_t data[64], back[64];
+static uint16_t samples[32];
+
+int main(void)
+{
+    struct xfer x;
+    sim_hw = hardware;
+
+    /* ---- transmit, polled -------------------------------------------- */
+    CHECK(uart_write_dma(UART_USART1, data, sizeof data) == FW_OK);
+    x = look(UART_USART1_TX_DMA);
+    CHECK(x.on && x.out && x.inc && !x.circular && !x.irq);
+    CHECK(x.mem == ADDR(data) && x.periph == ADDR(&TXREG) && x.count == sizeof data);
+    CHECK(x.request == DMA_ROUTE_REQ(UART_USART1_TX_DMA));
+    CHECK(USART1->CR3 & USART_CR3_DMAT);
+    CHECK(dma_remaining(UART_USART1_TX_DMA) == sizeof data);
+    CHECK(dma_events(UART_USART1_TX_DMA) == 0u);
+    flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+    flags(UART_USART1_TX_DMA, 0);
+    CHECK(dma_events(UART_USART1_TX_DMA) == DMA_EV_DONE); /* remembered */
+
+    CHECK(uart_write_dma(UART_USART1, data, 4u) == FW_OK);
+    CHECK(dma_events(UART_USART1_TX_DMA) == 0u); /* forgotten on a new start */
+    flags(UART_USART1_TX_DMA, DMA_EV_ERROR);
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_ERR_BUS);
+    flags(UART_USART1_TX_DMA, 0);
+
+    CHECK(uart_write_dma(UART_USART1, data, 4u) == FW_OK);
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_ERR_TIMEOUT);
+    CHECK(!look(UART_USART1_TX_DMA).on);
+
+    /* A slow transfer that keeps moving is not a timeout. */
+    CHECK(uart_write_dma(UART_USART1, data, 500u) == FW_OK);
+    moving = UART_USART1_TX_DMA;
+    moves = 400; /* four times CFG_IO_TIMEOUT_MS */
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+    moving = 0;
+    flags(UART_USART1_TX_DMA, 0);
+
+    CHECK(uart_write_dma(UART_USART1, data, 0u) == FW_ERR_RANGE);
+    CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 0x10000u, DMA_TO_PERIPH) == FW_ERR_RANGE);
+    CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 0x8000u, DMA_16BIT) == FW_ERR_RANGE);
+
+    /* ---- transmit, interrupt ----------------------------------------- */
+    dma_on_event(UART_USART1_TX_DMA, 2u, on_tx);
+    CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+    CHECK(look(UART_USART1_TX_DMA).irq);
+    TX_ISR(); /* nothing pending: no call */
+    CHECK(got_calls == 0u);
+    flags(UART_USART1_TX_DMA, DMA_EV_HALF | DMA_EV_DONE);
+    TX_ISR();
+    flags(UART_USART1_TX_DMA, 0);
+    CHECK(got_calls == 1u && got_events == (DMA_EV_HALF | DMA_EV_DONE));
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK); /* the handler took the flags */
+    dma_on_event(UART_USART1_TX_DMA, 2u, NULL);
+
+    /* ---- receive ----------------------------------------------------- */
+    static uint8_t ring[16];
+    uart_rx_start(UART_USART1, ring, 2u);
+    CHECK(uart_read_dma_circular(UART_USART1, back, sizeof back) == FW_OK);
+    x = look(UART_USART1_RX_DMA);
+    CHECK(x.on && !x.out && x.inc && x.circular);
+    CHECK(x.mem == ADDR(back) && x.periph == ADDR(&RXREG) && x.count == sizeof back);
+    CHECK(x.request == DMA_ROUTE_REQ(UART_USART1_RX_DMA));
+    CHECK(USART1->CR3 & USART_CR3_DMAR);
+#if FW_DMA_VERSION == 3
+    {
+        const uint32_t *node = (const uint32_t *)(uintptr_t)(
+            CH(UART_USART1_RX_DMA)->CLBAR | (CH(UART_USART1_RX_DMA)->CLLR & DMA_CLLR_LA));
+        CHECK(node[0] == sizeof back && node[1] == ADDR(&RXREG) && node[2] == ADDR(back));
+        CHECK(node[3] == CH(UART_USART1_RX_DMA)->CLLR); /* links to itself */
+    }
+#endif
+    uart_stop_dma(UART_USART1);
+    CHECK(!(USART1->CR3 & (USART_CR3_DMAR | USART_CR3_DMAT)));
+#if FW_DMA_VERSION != 3 /* there a suspend and reset stop the channel */
+    CHECK(!look(UART_USART1_RX_DMA).on);
+#endif
+
+    /* ---- SPI: two channels, receive armed as well as transmit ---------- */
+    CHECK(spi_transfer_dma(SPI_SPI1, data, back, sizeof data) == FW_OK);
+    x = look(SPI_SPI1_TX_DMA);
+    CHECK(x.on && x.out && x.inc && x.mem == ADDR(data) && x.count == sizeof data);
+    x = look(SPI_SPI1_RX_DMA);
+    CHECK(x.on && !x.out && x.inc && x.mem == ADDR(back));
+    CHECK(x.request == DMA_ROUTE_REQ(SPI_SPI1_RX_DMA));
+#if FW_SPI_VERSION == 3
+    CHECK((SPI1->CFG1 & (SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN)) ==
+          (SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN));
+    CHECK(SPI1->CR1 & SPI_CR1_CSTART);
+#else
+    CHECK((SPI1->CR2 & (SPI_CR2_TXDMAEN | SPI_CR2_RXDMAEN)) ==
+          (SPI_CR2_TXDMAEN | SPI_CR2_RXDMAEN));
+#endif
+    flags(SPI_SPI1_RX_DMA, DMA_EV_DONE);
+    CHECK(spi_dma_wait(SPI_SPI1) == FW_OK);
+    flags(SPI_SPI1_RX_DMA, 0);
+#if FW_SPI_VERSION == 3
+    CHECK(!(SPI1->CFG1 & (SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN)));
+    CHECK(SPI1->CR1 & SPI_CR1_SPE);
+#else
+    CHECK(!(SPI1->CR2 & (SPI_CR2_TXDMAEN | SPI_CR2_RXDMAEN)));
+#endif
+
+    /* Without buffers one fixed byte is sent and received over and over. */
+    CHECK(spi_transfer_dma(SPI_SPI1, NULL, NULL, 10u) == FW_OK);
+    x = look(SPI_SPI1_TX_DMA);
+    CHECK(!x.inc && *(const uint8_t *)(uintptr_t)x.mem == 0xFFu);
+    CHECK(!look(SPI_SPI1_RX_DMA).inc);
+    flags(SPI_SPI1_RX_DMA, DMA_EV_DONE);
+    CHECK(spi_dma_wait(SPI_SPI1) == FW_OK);
+    flags(SPI_SPI1_RX_DMA, 0);
+
+    /* ---- ADC: circular, 16 bit --------------------------------------- */
+    CHECK(adc_start_dma(ADC_ADC1, 4u, samples, 32u) == FW_OK);
+    x = look(ADC_ADC1_DMA);
+    CHECK(x.on && !x.out && x.inc && x.circular);
+    CHECK(x.mem == ADDR(samples) && x.periph == ADDR(&ADC1->DR) && x.count == 32u);
+    CHECK(x.request == DMA_ROUTE_REQ(ADC_ADC1_DMA));
+#if FW_DMA_VERSION != 2
+    CHECK(ADC1->CR & ADC_CR_ADSTART);
+    HW(ADC1->CR) &= ~ADC_CR_ADSTART; /* so that stopping does not wait */
+#else
+    CHECK((ADC1->CR2 & (ADC_CR2_DMA | ADC_CR2_CONT)) == (ADC_CR2_DMA | ADC_CR2_CONT));
+#endif
+    CHECK(adc_stop_dma(ADC_ADC1) == FW_OK);
+    return 0;
+}

@@ -20,6 +20,7 @@ are in [Basics](basics.md#useful-macros).
 | [Watchdog](watchdog.md) | Independent watchdog |
 | [Low power](power.md) | Sleep, Stop and Standby |
 | [Flash storage](flash.md) | Keep data across resets |
+| [DMA](dma.md) | Background transfers for UART, SPI and ADC |
 | [Fuzzing](fuzzing.md) | Harnesses, on the PC or on the board |
 | [TrustZone](trustzone.md) | Secure and non-secure images |
 

@@ -1,5 +1,5 @@
 /* spi_v3.c - SPI with CFG1/CFG2 and packet flags (G5, H5, H7, U5). */
-#include "spi.h"
+#include "spi_dma.h"
 
 void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
 {
@@ -36,4 +36,39 @@ enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len
         }
     }
     return FW_OK;
+}
+
+/* CFG1 can only change while the peripheral is off. */
+static void restart(SPI_TypeDef *s, uint32_t dma_bits)
+{
+    s->CR1 &= ~SPI_CR1_SPE;
+    s->CFG1 = (s->CFG1 & ~(SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN)) | dma_bits;
+}
+
+static void go(SPI_TypeDef *s)
+{
+    s->CR1 |= SPI_CR1_SPE;
+    s->CR1 |= SPI_CR1_CSTART;
+}
+
+enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
+                             void *rx, size_t len)
+{
+    restart(s, SPI_CFG1_RXDMAEN);
+    enum fw_status st = spi_dma_channels(&s->TXDR, (volatile void *)(uintptr_t)&s->RXDR, tx_route, rx_route, tx, rx, len);
+    if (st == FW_OK) {
+        s->CFG1 |= SPI_CFG1_TXDMAEN;
+    } else {
+        s->CFG1 &= ~SPI_CFG1_RXDMAEN;
+    }
+    go(s);
+    return st;
+}
+
+enum fw_status spi_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
+{
+    enum fw_status st = spi_dma_complete(tx_route, rx_route);
+    restart(s, 0u);
+    go(s);
+    return st;
 }
