@@ -218,6 +218,64 @@ that every call compiles and links on every board.
 
 ---
 
+## Libraries
+
+A library is a git repository that follows the template:
+
+```
+include/          public headers
+src/              sources (all compiled into the application)
+example/main.c    example and build test
+fw.libs           libraries it needs, if any
+```
+
+### Using one
+
+```sh
+./fw lib add git@example.com:me/ssd1306.git --ref v1.0   # --ref: tag, branch or commit
+./fw build
+```
+
+This writes a line to `fw.libs` and checks the repository out into
+`libs/ssd1306/`, along with everything it needs. Commit `fw.libs`; `libs/` is
+git-ignored. On another machine, or after `fw.libs` changes, run
+`./fw lib sync`. The build never uses the network and stops if `fw.libs` and the
+checkouts disagree. Access is whatever your `git` can already do (SSH keys,
+credential helper).
+
+```
+# fw.libs: <name> <git url> [<tag, branch or commit>]
+ssd1306  git@example.com:me/ssd1306.git  v1.0
+```
+
+Without `--ref`, `lib add` pins the commit it fetched. A branch name follows the
+branch at each `lib sync`. If two libraries need different versions of a third,
+the build asks you to choose with a line in your own `fw.libs`.
+
+Library code runs on your board like your own, so add only repositories you
+trust, including the ones they pull in.
+
+### Writing one
+
+```sh
+./fw lib new ../ssd1306 --remote git@example.com:me/ssd1306.git
+./fw lib check ../ssd1306        # builds example/main.c on every board
+cd ../ssd1306 && git add -A && git commit -m 'New library' && git push -u origin HEAD
+```
+
+`new` creates a working skeleton and runs `git init`; it pushes nothing. To fix
+a library from inside a project, edit `libs/<name>/`, which is a normal clone:
+commit, push, then update the ref in `fw.libs`. Local commits stay in place
+while `fw.libs` asks for the same ref, and `lib sync` refuses to switch a
+checkout that has uncommitted or unpushed work to another one.
+
+- Use the driver headers, not registers, so it works on every chip.
+- Name settings `CFG_<LIB>_*` and give defaults in the public header.
+- Header names must not clash with the template's or another library's.
+- With TrustZone, libraries go into the non-secure image only.
+
+---
+
 ## Layout
 
 ```
@@ -236,6 +294,7 @@ include/               public headers (fw.h is the one to include)
 core/                  startup, linker script template, SysTick, runtime helpers
 tools/                 vector-table generator, vendor fetch, hex rebase, udev rules
 vendor/                fetched headers (git-ignored)
+fw.libs, libs/         library list, and their checkouts (git-ignored)
 build/<board>/         output: .elf .hex .bin .map (git-ignored)
 ```
 

@@ -7,6 +7,7 @@
     ./fw debug                        start a GDB server and attach GDB
     ./fw monitor                      serial console on the ST-LINK virtual COM port
     ./fw doctor                       check tools, permissions and udev rules
+    ./fw lib add <git url>            use a library (./fw lib -h: create, sync, check)
 
 Run './fw <command> -h' for options. Settings are resolved in this order:
 command-line flag > environment variable (FW_*) > fw.env > default.
@@ -26,6 +27,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import libs  # noqa: E402  (tools/libs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
 
 DEFAULTS = {
@@ -234,6 +237,240 @@ def cmd_new_board(a):
     note(f"created boards/{a.name} from {a.from_board}. Now edit:")
     print(f"  boards/{a.name}/board.mk   chip family, device header, CPU flags, memory sizes, debug target")
     print(f"  boards/{a.name}/board.h    crystal, default clock, console UART, BOARD_PINS table")
+
+
+# --------------------------------------------------------------- libraries --
+LIB_HEADER = """/* {name}.h - what this library does, and an example call.
+ *
+ * Settings are CFG_{upper}_* macros: give each a default here, so a project
+ * overrides it in app/config.h. Reject impossible values with _Static_assert. */
+#ifndef {upper}_H
+#define {upper}_H
+
+#include "fw.h"
+#include "gpio.h"
+
+#ifndef CFG_{upper}_PERIOD_MS
+#define CFG_{upper}_PERIOD_MS 500u
+#endif
+FW_STATIC_ASSERT(CFG_{upper}_PERIOD_MS > 0u, "CFG_{upper}_PERIOD_MS must not be 0");
+
+/* Call often; toggles the pin every CFG_{upper}_PERIOD_MS. Needs time_init(). */
+void {ident}_poll(pin_t pin);
+
+#endif
+"""
+
+LIB_SOURCE = """/* {name}.c - use the driver headers (gpio.h, spi.h, ...), not registers, so the
+ * library works on every chip the template supports. */
+#include "{name}.h"
+#include "fw_time.h"
+#include "gpio.h"
+
+void {ident}_poll(pin_t pin)
+{{
+    static uint32_t last;
+    if (millis() - last >= CFG_{upper}_PERIOD_MS) {{
+        last = millis();
+        pin_toggle(pin);
+    }}
+}}
+"""
+
+LIB_EXAMPLE = """/* Example and build test: './fw lib check <this repo>' builds it for every board. */
+#include "{name}.h"
+#include "clock.h"
+#include "fw_time.h"
+#include "gpio.h"
+
+int main(void)
+{{
+    board_early_init();
+#if FW_WORLD != FW_WORLD_NS
+    clock_init();
+#endif
+    pins_init();
+    time_init();
+    for (;;) {{
+        {ident}_poll(PIN_LED);
+    }}
+}}
+"""
+
+LIB_README = """# {name}
+
+A library for stm32-fw projects.
+
+```sh
+./fw lib add <url of this repository> --ref <tag>    # in the project
+```
+
+| Path | Holds |
+|---|---|
+| `include/` | public headers |
+| `src/` | sources, all compiled into the application |
+| `example/main.c` | example, and the build test for `./fw lib check` |
+| `fw.libs` | libraries this one needs |
+"""
+
+LIB_DEPS = """# Libraries this one needs: <name> <git url> [<tag, branch or commit>]
+"""
+
+
+def lib_tree():
+    return libs.Tree(ROOT)
+
+
+def lib_new(a):
+    path = os.path.abspath(a.path)
+    name = os.path.basename(path)
+    if not libs.NAME_RE.match(name):
+        die(f"bad library name '{name}' (letters, digits, '_', '-')")
+    if os.path.exists(path) and os.listdir(path):
+        die(f"{path} exists and is not empty")
+    ident = name.replace("-", "_").lower()
+    if not ident[0].isalpha():
+        die("a library name must start with a letter")
+    if any(os.path.exists(os.path.join(ROOT, d, name + ".h")) for d in libs.PROJECT_INCLUDES):
+        die(f"the template already has a {name}.h; pick another name")
+    words = {"name": name, "ident": ident, "upper": ident.upper()}
+    for rel, text in ((f"include/{name}.h", LIB_HEADER), (f"src/{name}.c", LIB_SOURCE),
+                      ("example/main.c", LIB_EXAMPLE), ("README.md", LIB_README),
+                      ("fw.libs", LIB_DEPS)):
+        dst = os.path.join(path, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "w", encoding="utf-8") as f:
+            f.write(text.format(**words))
+    libs.git(path, "init", "--quiet")
+    if a.remote:
+        libs.git(path, "remote", "add", "origin", a.remote)
+    note(f"created {path}. Next:")
+    print(f"  ./fw lib check {a.path}        build the example on every board")
+    print(f"  cd {a.path} && git add -A && git commit -m 'New library'"
+          + ("" if a.remote else " && git remote add origin <url>") + " && git push -u origin HEAD")
+
+
+def lib_add(a):
+    tree = lib_tree()
+    name = a.name or re.sub(r"\.git$", "", re.split(r"[/:]", a.url.rstrip("/"))[-1])
+    if any(l.name == name for l in libs.parse(tree.manifest)):
+        die(f"'{name}' is already in fw.libs (edit its ref there, then './fw lib sync')")
+    url = a.url
+    if os.path.isdir(url):
+        url = os.path.abspath(url)
+        note("a local path only works on this machine; use the remote URL to share the project")
+    path = os.path.join(tree.dir, name)
+    existed = os.path.exists(path)
+    before = None
+    if os.path.exists(tree.manifest):
+        before = open(tree.manifest, encoding="utf-8").read()
+
+    def write(ref):
+        head = before if before is not None else \
+            "# Libraries: <name> <git url> [<tag, branch or commit>]\n"
+        with open(tree.manifest, "w", encoding="utf-8") as f:
+            f.write(head.rstrip("\n") + "\n" + f"{name} {url} {ref}".rstrip() + "\n")
+
+    try:
+        write(a.ref or "")
+        tree.sync()
+        if not any(os.path.isdir(os.path.join(path, d)) for d in ("include", "src")):
+            raise libs.LibError(f"{url} does not follow the template: no include/ or src/")
+        if not a.ref:  # pin what we got, so everybody builds the same code
+            ref = libs.git(path, "rev-parse", "HEAD")
+            write(ref)
+            libs.git(path, "config", "fw.ref", ref)
+        tree.check()
+    except libs.LibError:
+        if before is None:
+            if os.path.exists(tree.manifest):
+                os.remove(tree.manifest)
+        else:
+            with open(tree.manifest, "w", encoding="utf-8") as f:
+                f.write(before)
+        if not existed and os.path.isdir(path):
+            shutil.rmtree(path)  # only the clone made just now
+        raise
+    note(f"added '{name}' to fw.libs")
+
+
+def lib_remove(a):
+    tree = lib_tree()
+    if not any(l.name == a.name for l in libs.parse(tree.manifest)):
+        die(f"'{a.name}' is not in fw.libs")
+    lines = open(tree.manifest, encoding="utf-8").readlines()
+    with open(tree.manifest, "w", encoding="utf-8") as f:
+        f.writelines(l for l in lines if l.split()[:1] != [a.name])
+    note(f"removed '{a.name}' from fw.libs; the checkout in libs/{a.name} was left alone")
+
+
+def lib_sync(a):
+    n = len(lib_tree().sync())
+    note(f"libraries up to date: {n}")
+
+
+def lib_list(a):
+    tree = lib_tree()
+    direct = {l.name for l in libs.parse(tree.manifest)}
+    for lib in tree.walk():
+        path = tree.path(lib)
+        state = "not fetched"
+        if os.path.isdir(path):
+            state = libs.git(path, "rev-parse", "--short=12", "HEAD", check=False) or "no commit"
+            if libs.git(path, "status", "--porcelain", check=False):
+                state += " (modified)"
+        via = "" if lib.name in direct else f"  (needed by {os.path.basename(os.path.dirname(lib.origin))})"
+        print(f"{lib.name:16} {state:24} {lib.url} {lib.ref}{via}")
+
+
+def lib_check(a):
+    """Build a library's example on every board, as the project would."""
+    src = os.path.abspath(a.path)
+    if not os.path.isdir(src):
+        src = os.path.join(ROOT, "libs", a.path)
+    name = os.path.basename(src)
+    if not os.path.isfile(os.path.join(src, "example", "main.c")):
+        die(f"{src} has no example/main.c")
+    if not libs.NAME_RE.match(name):
+        die(f"bad library name '{name}'")
+    work = os.path.join("build", "libcheck", name)
+    shutil.rmtree(os.path.join(ROOT, work), ignore_errors=True)  # removes links, not targets
+    os.makedirs(os.path.join(ROOT, work, "libs"))
+    os.symlink(src, os.path.join(ROOT, work, "libs", name))
+    with open(os.path.join(ROOT, work, "fw.libs"), "w", encoding="utf-8") as f:
+        f.write(f"{name} local\n")
+    tree = libs.Tree(ROOT, f"{work}/fw.libs", f"{work}/libs")
+    tree.sync()
+    tree.check()
+
+    toolchain = Ctx(a).toolchain
+    failed = 0
+    for mk in sorted(glob.glob(os.path.join(ROOT, "boards", "*", "board.mk"))):
+        board = os.path.basename(os.path.dirname(mk))
+        for tz in ("0", "1"):
+            args = ["make", "-s", "-C", ROOT, f"BOARD={board}", f"TZ={tz}", f"TOOLCHAIN={toolchain}"]
+            if tz == "1" and subprocess.run(args + ["info"], capture_output=True).returncode != 0:
+                continue  # board without TrustZone
+            r = subprocess.run(args + [f"LIBS_FILE={work}/fw.libs", f"LIBS_DIR={work}/libs",
+                                       f"APP_SRCS={work}/libs/{name}/example/main.c",
+                                       f"BUILD_DIR={work}/out", "all"],
+                               capture_output=True, text=True)
+            log = r.stdout + r.stderr
+            bad = r.returncode != 0 or "warning:" in log
+            failed += bad
+            print(f"  {'FAIL' if bad else 'ok  '} {board} TZ={tz}")
+            if bad:
+                print("\n".join([l for l in log.splitlines()
+                                 if re.search(r"error|warning:", l, re.I)][:8]))
+    if failed:
+        die(f"{failed} builds failed")
+
+
+def cmd_lib(a):
+    try:
+        a.lib_fn(a)
+    except libs.LibError as e:
+        die(str(e))
 
 
 def cmd_flash(a):
@@ -650,6 +887,12 @@ def cmd_doctor(a):
               "this build of gdb is host-only: use gdb-multiarch or arm-none-eabi-gdb")
     vendor_ok = c.make("vendor-check", quiet=True).returncode == 0
     check("vendor headers", vendor_ok, "./fw vendor")
+    check("git", shutil.which("git"), "apt install git")
+    try:
+        lib_tree().check()
+        check("libraries (fw.libs)", True)
+    except libs.LibError as e:
+        check("libraries (fw.libs)", False, str(e))
     rules = glob.glob("/etc/udev/rules.d/*") + glob.glob("/usr/lib/udev/rules.d/*") + \
         glob.glob("/lib/udev/rules.d/*")
     st_rules = [r for r in rules if re.search(r"stlink|openocd|probe-rs|stm32", r, re.I)]
@@ -709,6 +952,30 @@ def main():
     sp.add_argument("name")
     sp.add_argument("--from", dest="from_board", default="nucleo_f030r8")
     sp.set_defaults(fn=cmd_new_board)
+
+    lib = sub.add_parser("lib", help="libraries from git remotes (fw.libs)")
+    lib.set_defaults(fn=cmd_lib, lib_fn=lib_list)
+    ls = lib.add_subparsers(metavar="<action>")
+
+    def lib_cmd(name, fn, help_):
+        sp = ls.add_parser(name, help=help_, description=help_)
+        sp.set_defaults(lib_fn=fn)
+        return sp
+
+    sp = lib_cmd("new", lib_new, "create a library repository from the template")
+    sp.add_argument("path", help="new directory; its name is the library's name")
+    sp.add_argument("--remote", help="git URL to set as origin (nothing is pushed)")
+    sp = lib_cmd("add", lib_add, "add a library to fw.libs and fetch it")
+    sp.add_argument("url")
+    sp.add_argument("--ref", help="tag, branch or commit (default: pin the current commit)")
+    sp.add_argument("--name", help="(default: from the URL)")
+    sp = lib_cmd("remove", lib_remove, "remove a library from fw.libs")
+    sp.add_argument("name")
+    lib_cmd("sync", lib_sync, "fetch everything fw.libs asks for")
+    lib_cmd("list", lib_list, "show the libraries and what is checked out")
+    sp = lib_cmd("check", lib_check, "build a library's example on every board")
+    sp.add_argument("path", help="library directory, or a name under libs/")
+    sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"])
 
     sp = add("flash", cmd_flash, "build and program the board", probe=True)
     sp.add_argument("--no-build", action="store_true")

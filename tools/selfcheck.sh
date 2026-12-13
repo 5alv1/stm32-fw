@@ -72,6 +72,26 @@ for b in $boards; do
     [ -f "$d/secure_phys.hex" ] && echo "  ok   $b: secure_phys.hex" || bad "$b: secure_phys.hex missing"
 done
 
+# Libraries, with local git repositories standing in for the remotes: a new
+# library builds on every board, and a project gets it and its dependency.
+echo "== libraries"
+rm -rf build/selfcheck-lib
+t=build/selfcheck-lib
+commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t commit -qm x; }
+(
+    ./fw lib new $t/leaf && commit $t/leaf && ./fw lib new $t/demo &&
+    echo "leaf $PWD/$t/leaf" >>$t/demo/fw.libs && commit $t/demo &&
+    ./fw lib check $t/demo &&
+    echo "demo $PWD/$t/demo" >$t/fw.libs &&
+    python3 -I tools/libs.py --file $t/fw.libs --dir $t/libs sync &&
+    make -s -B LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
+        APP_SRCS=$t/libs/demo/example/main.c &&
+    [ -f $t/libs/leaf/src/leaf.c ]
+) >build/selfcheck-lib.log 2>&1 && echo "  ok   new, check, sync, dependency" ||
+    { bad "libraries"; tail -15 build/selfcheck-lib.log; }
+rm -f build/selfcheck-lib.log
+rm -rf build/libcheck/demo
+
 CLANGD=$(command -v clangd || command -v clangd-18 || command -v clangd-19 || true)
 if [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"

@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""libs.py - libraries fetched from git remotes. Used by the Makefile and './fw lib'.
+
+A manifest (fw.libs) has one library per line:
+
+    <name>  <git url>  [<tag, branch or commit>]
+
+A library is a git repository with public headers in include/, sources in src/
+(both searched recursively for .c / .h) and, if it needs other libraries, its
+own fw.libs. They are checked out flat into libs/<name>. When two libraries ask
+for different versions of a third, the project's manifest has to choose.
+
+usage: libs.py [--root DIR] [--file fw.libs] [--dir libs] {make-vars|check|sync}
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
+# Headers in these directories are on the include path; a library must not shadow them.
+PROJECT_INCLUDES = ("include", "drivers", "app")
+
+
+class LibError(Exception):
+    pass
+
+
+class Lib:
+    def __init__(self, name, url, ref, origin):
+        self.name, self.url, self.ref, self.origin = name, url, ref, origin
+
+    def same(self, other):
+        return (self.url, self.ref) == (other.url, other.ref)
+
+
+def parse(path):
+    libs = []
+    if not os.path.exists(path):
+        return libs
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            words = line.split("#", 1)[0].split() if line.lstrip().startswith("#") else line.split()
+            if not words:
+                continue
+            where = f"{path}:{n}"
+            if len(words) not in (2, 3):
+                raise LibError(f"{where}: expected '<name> <url> [<ref>]'")
+            name, url, ref = words[0], words[1], words[2] if len(words) == 3 else ""
+            if not NAME_RE.match(name):
+                raise LibError(f"{where}: bad library name '{name}'")
+            if url.startswith("-") or ref.startswith("-"):
+                raise LibError(f"{where}: url and ref cannot start with '-'")
+            if any(l.name == name for l in libs):
+                raise LibError(f"{where}: '{name}' is listed twice")
+            libs.append(Lib(name, url, ref, path))
+    return libs
+
+
+class Tree:
+    def __init__(self, root, manifest="fw.libs", libs_dir="libs"):
+        self.root = root
+        self.manifest = os.path.join(root, manifest)
+        self.rel_dir = libs_dir
+        self.dir = os.path.join(root, libs_dir)
+
+    def path(self, lib):
+        return os.path.join(self.dir, lib.name)
+
+    def walk(self, fetch=None):
+        """Every library the project needs, direct ones first. `fetch(lib)` runs
+        before the library's own manifest is read."""
+        top = parse(self.manifest)
+        seen = {l.name: l for l in top}
+        direct = set(seen)
+        queue = list(top)
+        for lib in queue:  # grows while we iterate
+            if fetch:
+                fetch(lib)
+            for dep in parse(os.path.join(self.path(lib), "fw.libs")):
+                old = seen.get(dep.name)
+                if old is None:
+                    seen[dep.name] = dep
+                    queue.append(dep)
+                elif dep.name not in direct and not old.same(dep):
+                    raise LibError(
+                        f"two versions of '{dep.name}': {old.origin} wants {old.url} {old.ref}, "
+                        f"{dep.origin} wants {dep.url} {dep.ref}. Choose one in {self.manifest}.")
+        return queue
+
+    # ------------------------------------------------------------ build side --
+    def files(self, lib, sub, ext):
+        found = []
+        for base, dirs, names in os.walk(os.path.join(self.path(lib), sub)):
+            dirs.sort()
+            found += [os.path.relpath(os.path.join(base, n), self.root)
+                      for n in sorted(names) if n.endswith(ext)]
+        return found
+
+    def make_vars(self):
+        words = []
+        for lib in self.walk():
+            if not os.path.isdir(self.path(lib)):
+                continue  # 'check' reports it before anything is compiled
+            words.append(f"inc:{self.rel_dir}/{lib.name}/include")
+            words += [f"src:{s}" for s in self.files(lib, "src", ".c")]
+        return words
+
+    def check(self):
+        headers = {}
+        for d in PROJECT_INCLUDES:
+            top = os.path.join(self.root, d)
+            if os.path.isdir(top):
+                headers.update({n: d for n in os.listdir(top) if n.endswith(".h")})
+        for lib in self.walk():
+            path = self.path(lib)
+            if not os.path.isdir(path):
+                raise LibError(f"library '{lib.name}' is not fetched: run './fw lib sync'")
+            if not os.path.islink(path) and git(path, "config", "--get", "fw.ref", check=False) != lib.ref:
+                raise LibError(f"library '{lib.name}': {lib.origin} asks for "
+                               f"'{lib.ref or 'the default branch'}', which is not what was "
+                               "fetched: run './fw lib sync'")
+            inc = os.path.join(path, "include")
+            for h in self.files(lib, "include", ".h"):
+                rel = os.path.relpath(os.path.join(self.root, h), inc)
+                if rel in headers:
+                    raise LibError(f"library '{lib.name}': header '{rel}' clashes with the one "
+                                   f"in {headers[rel]}")
+                headers[rel] = f"library '{lib.name}'"
+
+    # ------------------------------------------------------------ fetch side --
+    def fetch(self, lib):
+        """Clone lib, or move an existing checkout to the requested ref. Never
+        discards work: local changes or unpushed commits stop the move."""
+        path = self.path(lib)
+        if os.path.islink(path):
+            return
+        fresh = not os.path.exists(path)
+        if fresh:
+            os.makedirs(self.dir, exist_ok=True)
+            git(self.dir, "clone", "--quiet", "--", lib.url, lib.name, capture=False)
+        elif not os.path.isdir(os.path.join(path, ".git")):
+            raise LibError(f"{path} exists and is not a git checkout")
+        elif git(path, "remote", "get-url", "origin") != lib.url:
+            raise LibError(f"{path} was cloned from another URL than {lib.url}; "
+                           "move it away and sync again")
+        else:
+            git(path, "fetch", "--quiet", "--tags", "origin", capture=False)
+
+        # A branch name means the remote's branch, not a stale local one.
+        names = [f"origin/{lib.ref}", lib.ref] if lib.ref else ["origin/HEAD"]
+        for name in names:
+            target = git(path, "rev-parse", "--verify", "--quiet", name + "^{commit}", check=False)
+            if target:
+                break
+        else:
+            raise LibError(f"library '{lib.name}': no tag, branch or commit '{lib.ref}' in {lib.url}")
+
+        head = git(path, "rev-parse", "HEAD")
+        if (not fresh and head != target and git(path, "config", "--get", "fw.ref", check=False) == lib.ref
+                and git(path, "merge-base", target, head, check=False) == target):
+            # Same request as last time, with local commits on top: keep them.
+            print(f"  {lib.name}: keeping local commits on top of {target[:12]}")
+        elif fresh or head != target:
+            if not fresh:
+                if git(path, "status", "--porcelain"):
+                    raise LibError(f"{path} has uncommitted changes; not touching it")
+                if not git(path, "for-each-ref", "--contains", "HEAD",
+                           "refs/remotes", "refs/tags"):
+                    raise LibError(f"{path} has commits that are not pushed; not touching it")
+            git(path, "checkout", "--quiet", "--detach", target)
+            print(f"  {lib.name}: {target[:12]} ({lib.ref or 'default branch'})")
+        git(path, "config", "fw.ref", lib.ref)
+
+    def sync(self):
+        failed = []
+
+        def fetch(lib):
+            try:
+                self.fetch(lib)
+            except LibError as e:
+                failed.append(str(e))
+
+        libs = self.walk(fetch)
+        if failed:
+            raise LibError("\n".join(failed))
+        return libs
+
+
+def git(cwd, *args, check=True, capture=True):
+    r = subprocess.run(["git", "-C", cwd, *args], text=True,
+                       stdout=subprocess.PIPE if capture else None,
+                       stderr=subprocess.PIPE if capture else None)
+    if r.returncode != 0 and check:
+        raise LibError(f"git {' '.join(args)} failed in {cwd}" +
+                       (f":\n{r.stderr.strip()}" if r.stderr else ""))
+    return (r.stdout or "").strip() if r.returncode == 0 else ""
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    p.add_argument("--file", default="fw.libs")
+    p.add_argument("--dir", default="libs")
+    p.add_argument("command", choices=["make-vars", "check", "sync"])
+    a = p.parse_args()
+    tree = Tree(a.root, a.file, a.dir)
+    try:
+        if a.command == "make-vars":
+            print(" ".join(tree.make_vars()))
+        elif a.command == "check":
+            tree.check()
+        else:
+            tree.sync()
+    except LibError as e:
+        sys.exit(f"libs: {e}")
+
+
+if __name__ == "__main__":
+    main()

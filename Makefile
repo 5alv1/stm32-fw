@@ -51,6 +51,21 @@ CFLAGS += $(CPU_FLAGS) $(OPT) -g3 -std=c11 -ffreestanding -ffunction-sections -f
           -fno-common $(WARN) $(INCLUDES) $(DEFS) -MMD -MP $(EXTRA_CFLAGS)
 LDFLAGS += $(CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--print-memory-usage $(EXTRA_LDFLAGS)
 
+# ------------------------------------------------------------ libraries ----
+# Fetched by './fw lib sync' (the build never touches the network).
+LIBS_FILE ?= fw.libs
+LIBS_DIR  ?= libs
+LIB_TOOL := python3 -I $(ROOT)/tools/libs.py --root $(ROOT) --file $(LIBS_FILE) --dir $(LIBS_DIR)
+LIB_MANIFEST := $(wildcard $(abspath $(if $(filter /%,$(LIBS_FILE)),,$(ROOT)/)$(LIBS_FILE)))
+ifneq ($(LIB_MANIFEST),)
+  LIB_VARS := $(shell $(LIB_TOOL) make-vars)
+  ifneq ($(.SHELLSTATUS),0)
+    $(error cannot read the library list, see the message above)
+  endif
+  LIB_SRCS := $(patsubst src:%,%,$(filter src:%,$(LIB_VARS)))
+  INCLUDES += $(patsubst inc:%,-I$(ROOT)/%,$(filter inc:%,$(LIB_VARS)))
+endif
+
 # -------------------------------------------------------------- sources ----
 CORE_SRCS  := core/startup.c core/support.c core/time.c
 CHIP_SRCS  := $(addprefix chip/$(CHIP_FAMILY)/,$(CHIP_C_SRCS)) $(DRIVER_SRCS)
@@ -94,7 +109,7 @@ $(1)_OBJS := $$(addprefix $$($(1)_DIR)/,$$(patsubst %.c,%.o,$(3))) $$($(1)_DIR)/
 $(1)_ELF  := $(OUT)/$(1).elf
 $(1)_CFLAGS := $(CFLAGS) -DFW_WORLD=FW_WORLD_$(2) $(4)
 
-$$($(1)_DIR)/%.o: $(ROOT)/%.c | vendor-check
+$$($(1)_DIR)/%.o: $(ROOT)/%.c | vendor-check libs-check
 	$$(call say,CC,$$<)
 	@mkdir -p $$(@D)
 	$(Q)$$(CC) $$($(1)_CFLAGS) -c $$< -o $$@
@@ -113,7 +128,7 @@ $$($(1)_DIR)/link.ld: $(ROOT)/core/link.ld.in $(ROOT)/boards/$(BOARD)/board.mk
 	@mkdir -p $$(@D)
 	$(Q)$$(CC) -E -P -x c $(5) $$< -o $$@
 
-$$($(1)_ELF): $$($(1)_OBJS) $$($(1)_DIR)/link.ld $(7)
+$$($(1)_ELF): $$($(1)_OBJS) $$($(1)_DIR)/link.ld $(7) $(LIB_MANIFEST) | libs-check
 	$$(call say,LD,$$@)
 	$(Q)$$(CC) $(LDFLAGS) -T$$($(1)_DIR)/link.ld -Wl,-Map=$(OUT)/$(1).map $$($(1)_OBJS) $(6) $(LDLIBS) -o $$@
 	$(Q)$$(OBJCOPY) -O ihex $$@ $(OUT)/$(1).hex
@@ -131,7 +146,7 @@ ifeq ($(TZ),1)
       -DNSC_ORG=$(NSC_ORG) -DNSC_LEN=$(TZ_NSC),\
       -Wl$(comma)--cmse-implib -Wl$(comma)--out-implib=$(SEC_IMPLIB) \
       -Wl$(comma)--section-start=.gnu.sgstubs=$(NSC_ORG),))
-  $(eval $(call IMAGE,nonsecure,NS,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS),\
+  $(eval $(call IMAGE,nonsecure,NS,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS) $(LIB_SRCS),\
       $(TZ_DEFS),\
       -DFLASH_ORG=$(NS_FLASH_ORG) -DFLASH_LEN=$(NS_FLASH_LEN) -DRAM_ORG=$(NS_RAM_ORG) -DRAM_LEN=$(NS_RAM_LEN),\
       $(SEC_IMPLIB),$(secure_ELF)))
@@ -143,12 +158,12 @@ ifeq ($(TZ),1)
 	$(Q)python3 -I $(ROOT)/tools/hex_rebase.py $(OUT)/secure.hex $@ -$(call hex,$(FLASH_BASE_S) - $(FLASH_BASE_NS))
   EXTRA_OUTPUTS := $(OUT)/secure_phys.hex
 else
-  $(eval $(call IMAGE,app,ANY,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS),,\
+  $(eval $(call IMAGE,app,ANY,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS) $(LIB_SRCS),,\
       -DFLASH_ORG=$(FLASH_BASE_NS) -DFLASH_LEN=$(FLASH_SIZE) -DRAM_ORG=$(RAM_BASE_NS) -DRAM_LEN=$(RAM_SIZE),,))
 endif
 
 # -------------------------------------------------------------- targets ----
-.PHONY: all clean distclean vendor vendor-check info format
+.PHONY: all clean distclean vendor vendor-check libs-check info format
 .DEFAULT_GOAL := all
 
 all: $(foreach i,$(IMAGES),$($(i)_ELF)) $(EXTRA_OUTPUTS)
@@ -178,6 +193,9 @@ distclean:
 
 vendor:
 	@$(ROOT)/tools/fetch_vendor.sh $(VENDOR_DIR) $(VENDOR_DEVICE_REPO)
+
+libs-check:
+	$(if $(LIB_MANIFEST),@$(LIB_TOOL) check)
 
 vendor-check:
 	@test -f $(DEVICE_HEADER_PATH) || { \
