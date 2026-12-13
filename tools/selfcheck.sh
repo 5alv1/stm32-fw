@@ -152,6 +152,17 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t co
 ) >build/selfcheck-lib.log 2>&1 && echo "  ok   new, check, sync, dependency, docs export" ||
     { bad "libraries"; tail -15 build/selfcheck-lib.log; }
 rm -f build/selfcheck-lib.log
+# fw.boards: a library limited to one board is refused on the others, also
+# when it only comes in as a dependency.
+echo nucleo_l552ze_q >$t/libs/leaf/fw.boards
+board_build() {
+    make -s -B BOARD="$1" LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
+        APP_SRCS=$t/libs/demo/example/main.c 2>&1
+}
+if log=$(board_build nucleo_f030r8); then bad "fw.boards: a wrong board was accepted"
+elif echo "$log" | grep -q "library 'leaf' needs board nucleo_l552ze_q"; then echo "  ok   wrong board refused"
+else bad "fw.boards: refused without the reason"; echo "$log" | tail -5; fi
+board_build nucleo_l552ze_q >/dev/null && echo "  ok   listed board builds" || bad "fw.boards: listed board does not build"
 rm -rf build/libcheck/demo
 
 # The docs server must refuse requests without the password, when it has one.
@@ -206,7 +217,7 @@ elif [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"
     ./fw compdb >/dev/null
     n=0; total=0
-    for f in $(find app secure core chip drivers include boards tests -name '*.[ch]' | sort); do
+    for f in $(find app core chip drivers include boards tests -name '*.[ch]' | sort); do
         total=$((total + 1))
         diag=$("$CLANGD" --check="$f" --compile-commands-dir=. 2>&1 | grep -E '^E\[[^]]*\] \[[A-Za-z_-]+\] Line' || true)
         if [ -n "$diag" ]; then n=$((n + 1)); bad "$f"; echo "$diag" | head -3; fi

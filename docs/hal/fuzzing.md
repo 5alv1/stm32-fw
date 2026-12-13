@@ -24,12 +24,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 ## Writing code that can be fuzzed
 
-A harness cannot link `app/main.c`, which has its own `main`. Put the logic you
+A harness cannot link `app/nonsecure/main.c`, which has its own `main`. Put the logic you
 want to test (parsers, protocols, state machines) in other files, and name them
 in the harness's first comment:
 
 ```c
-/* FUZZ_SRCS:  app/packet.c app/crc.c
+/* FUZZ_SRCS:  app/nonsecure/packet.c app/nonsecure/crc.c
  * FUZZ_MODES: rehost target
  */
 ```

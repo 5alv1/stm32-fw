@@ -1,4 +1,4 @@
-/* secure/main.c - TrustZone secure image: set up the machine, partition it,
+/* app/secure/main.c - TrustZone secure image: set up the machine, partition it,
  * then hand control to the non-secure application. */
 #include "clock.h"
 #include "gpio.h"

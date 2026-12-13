@@ -12,7 +12,11 @@ includes. If the library needs other libraries, it lists them in its own
 fw.libs. They are checked out flat into libs/<name>. When two libraries ask for
 different versions of a third, the project's manifest has to choose.
 
-usage: libs.py [--root DIR] [--file fw.libs] [--dir libs] {make-vars|check|sync}
+A library that only works on some boards names them in fw.boards, one per line
+('#' starts a comment). Building it, or anything that needs it, for another
+board fails. No file, or no names: any board.
+
+usage: libs.py [--root DIR] [--file fw.libs] [--dir libs] [--board B] {make-vars|check|sync}
 """
 import argparse
 import os
@@ -60,6 +64,21 @@ def parse(path):
     return libs
 
 
+def parse_boards(path):
+    boards = []
+    if not os.path.exists(path):
+        return boards
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            words = line.split("#", 1)[0].split()
+            if not words:
+                continue
+            if len(words) != 1 or not NAME_RE.match(words[0]):
+                raise LibError(f"{path}:{n}: expected one board name")
+            boards.append(words[0])
+    return boards
+
+
 class Tree:
     def __init__(self, root, manifest="fw.libs", libs_dir="libs"):
         self.root = root
@@ -100,6 +119,19 @@ class Tree:
                       for n in sorted(names) if n.endswith(ext)]
         return found
 
+    def boards(self, lib):
+        """The boards this library is limited to; empty means any."""
+        return parse_boards(os.path.join(self.path(lib), "fw.boards"))
+
+    def refusal(self, board):
+        """Why the libraries cannot be built for this board, or None."""
+        for lib in self.walk():
+            boards = self.boards(lib)
+            if boards and board not in boards:
+                return (f"library '{lib.name}' needs board {' or '.join(boards)} "
+                        f"({self.rel_dir}/{lib.name}/fw.boards), not {board}")
+        return None
+
     def make_vars(self):
         words = []
         for lib in self.walk():
@@ -109,7 +141,7 @@ class Tree:
             words += [f"src:{s}" for s in self.files(lib, "src", ".c")]
         return words
 
-    def check(self):
+    def check(self, board=None):
         headers = {}
         for d in PROJECT_INCLUDES:
             top = os.path.join(self.root, d)
@@ -133,6 +165,9 @@ class Tree:
                     raise LibError(f"library '{lib.name}': header '{rel}' clashes with the one "
                                    f"in {headers[rel]}")
                 headers[rel] = f"library '{lib.name}'"
+        reason = board and self.refusal(board)
+        if reason:
+            raise LibError(reason)
 
     # ----------------------------------------------------------------- the API --
     def undeclared(self, lib, symbols):
@@ -236,6 +271,7 @@ def main():
     p.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     p.add_argument("--file", default="fw.libs")
     p.add_argument("--dir", default="libs")
+    p.add_argument("--board", help="check: the board being built")
     p.add_argument("command", choices=["make-vars", "check", "sync"])
     a = p.parse_args()
     tree = Tree(a.root, a.file, a.dir)
@@ -243,7 +279,7 @@ def main():
         if a.command == "make-vars":
             print(" ".join(tree.make_vars()))
         elif a.command == "check":
-            tree.check()
+            tree.check(a.board)
         else:
             tree.sync()
     except LibError as e:

@@ -22,7 +22,7 @@
     X(CON_RX, A, 3,  AF,  PP, UP,   HIGH, 3, NS)
 
 /* TrustZone (TZ=1): the board has a single user LED, so no pin is left for
- * the secure world to own; secure calls are only counted (see secure/nsc.c).
+ * the secure world to own; secure calls are only counted (see app/secure/nsc.c).
  * Interrupts the non-secure image handles (NVIC ITNS bits). */
 #define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn)
 

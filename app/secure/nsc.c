@@ -1,4 +1,4 @@
-/* secure/nsc.c - non-secure callable entry points (see include/nsc_api.h).
+/* app/secure/nsc.c - non-secure callable entry points (see include/nsc_api.h).
  *
  * Every entry is reached through an SG veneer in the NSC region. Anything a
  * caller passes in is untrusted: validate pointers with cmse_check_address_range()

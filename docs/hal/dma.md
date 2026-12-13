@@ -21,7 +21,7 @@ Initialise the peripheral first (`uart_init`, `spi_init`, `adc_init`).
 There is no separate DMA setup call. Initialise the UART as usual; each
 `uart_*_dma` call enables the DMA clock, picks the channel and starts it.
 
-This whole `app/main.c` uses the console port, so it needs no wiring. It sends a
+This whole `app/nonsecure/main.c` uses the console port, so it needs no wiring. It sends a
 message by DMA, then echoes what you type, received by DMA.
 
 ```c

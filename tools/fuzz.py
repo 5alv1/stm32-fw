@@ -4,7 +4,7 @@ Used by './fw fuzz'. Standard library only.
 A harness is fuzz/<name>.c, in the project or in a library, defining
 LLVMFuzzerTestOneInput. Two lines of its first comment steer the build:
 
-    FUZZ_SRCS:  app/parser.c ...     sources under test (relative to its repository)
+    FUZZ_SRCS:  app/nonsecure/parser.c ...     sources under test (relative to its repository)
     FUZZ_MODES: rehost target        where it can run (default: both)
 
 Library sources are always linked: they are part of every build.
@@ -130,7 +130,8 @@ def host_commands(tree, harness, board, cc, engine):
               else SANITIZERS).split()
     flags += ["-fno-sanitize-recover=all"]
     # The host chip.h comes before everything else.
-    dirs = [HOST_DIR, "include", "drivers", "app", os.path.join("boards", board)] + lib_includes
+    dirs = [HOST_DIR, "include", "drivers", "app", os.path.join("app", "nonsecure"),
+            os.path.join("boards", board)] + lib_includes
     flags += [f"-I{os.path.join(root, d)}" for d in dirs]
     commands = []
     for src in dict.fromkeys(srcs):
@@ -266,7 +267,7 @@ def campaign(target, seeds, findings, runs, seconds, limit=512):
 # ---------------------------------------------------------------- skeleton --
 SKELETON = """/* {name}: what this harness exercises.
  *
- * FUZZ_SRCS:            (list the .c files under test, e.g. app/parser.c)
+ * FUZZ_SRCS:            (list the .c files under test, e.g. app/nonsecure/parser.c)
  * FUZZ_MODES: rehost target
  */
 #include "fuzz.h"

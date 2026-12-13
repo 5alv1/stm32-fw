@@ -1,7 +1,7 @@
 # TrustZone
 
 On the L5 and G5, `./fw build --tz` produces two programs: a **secure** image
-(`secure/`) that sets up the machine, and a **non-secure** image (`app/`) that it
+(`app/secure/`) that sets up the machine, and a **non-secure** image (`app/nonsecure/`) that it
 starts. Enabling TrustZone on a chip changes its option bytes: read the
 README before running `./fw provision-tz`.
 
@@ -33,7 +33,7 @@ The application calls into the secure image through gateway functions:
 | `void s_led_toggle(void)` | Toggles the secure-only LED, if the board has one |
 | `uint32_t s_call_count(void)` | Number of `s_led_toggle` calls |
 
-To add one, declare it in `include/nsc_api.h` and define it in `secure/nsc.c`
+To add one, declare it in `include/nsc_api.h` and define it in `app/secure/nsc.c`
 with `__attribute__((cmse_nonsecure_entry))`. Treat every argument as untrusted:
 check pointers with `cmse_check_address_range()` before using them.
 

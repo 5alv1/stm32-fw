@@ -388,6 +388,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 }}
 """
 
+LIB_BOARDS = """# Boards this library needs, one name from boards/ per line. None: any board.
+"""
+
 LIB_README = """# {name}
 
 A library for stm32-fw projects.
@@ -404,6 +407,7 @@ A library for stm32-fw projects.
 | `fuzz/` | fuzzing harnesses |
 | `example/main.c` | example, and the build test for `./fw lib check` |
 | `fw.libs` | libraries this one needs |
+| `fw.boards` | boards this one needs, if only some will do |
 """
 
 LIB_DEPS = """# Libraries this one needs: <name> <git url> [<tag, branch or commit>]
@@ -429,7 +433,8 @@ def lib_new(a):
     words = {"name": name, "ident": ident, "upper": ident.upper()}
     for rel, text in ((f"include/{name}.h", LIB_HEADER), (f"src/{name}.c", LIB_SOURCE),
                       ("example/main.c", LIB_EXAMPLE), ("README.md", LIB_README),
-                      ("fw.libs", LIB_DEPS), (f"fuzz/{ident}_fuzz.c", LIB_FUZZ)):
+                      ("fw.libs", LIB_DEPS),
+                      ("fw.boards", LIB_BOARDS), (f"fuzz/{ident}_fuzz.c", LIB_FUZZ)):
         dst = os.path.join(path, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "w", encoding="utf-8") as f:
@@ -486,6 +491,9 @@ def lib_add(a):
             shutil.rmtree(path)  # only the clone made just now
         raise
     note(f"added '{name}' to fw.libs")
+    reason = tree.refusal(setting("FW_BOARD"))
+    if reason:
+        note(f"warning: {reason}: pick one with './fw use <board>'")
 
 
 def lib_remove(a):
@@ -514,11 +522,13 @@ def lib_list(a):
             if libs.git(path, "status", "--porcelain", check=False):
                 state += " (modified)"
         via = "" if lib.name in direct else f"  (needed by {os.path.basename(os.path.dirname(lib.origin))})"
-        print(f"{lib.name:16} {state:24} {lib.url} {lib.ref}{via}")
+        boards = tree.boards(lib) if os.path.isdir(path) else []
+        only = f"  [only {', '.join(boards)}]" if boards else ""
+        print(f"{lib.name:16} {state:24} {lib.url} {lib.ref}{via}{only}")
 
 
 def lib_check(a):
-    """Build a library's example on every board, as the project would."""
+    """Build a library's example on every board it allows, as the project would."""
     src = os.path.abspath(a.path)
     if not os.path.isdir(src):
         src = os.path.join(ROOT, "libs", a.path)
@@ -540,8 +550,19 @@ def lib_check(a):
     toolchain = Ctx(a).toolchain
     nm = "llvm-nm" if toolchain == "clang" else os.environ.get("ARM_GCC_PREFIX", "arm-none-eabi-") + "nm"
     failed = 0
-    for mk in sorted(glob.glob(os.path.join(ROOT, "boards", "*", "board.mk"))):
-        board = os.path.basename(os.path.dirname(mk))
+    built = []
+    all_boards = sorted(os.path.basename(os.path.dirname(mk))
+                        for mk in glob.glob(os.path.join(ROOT, "boards", "*", "board.mk")))
+    for lib in tree.walk():
+        unknown = [b for b in tree.boards(lib) if b not in all_boards]
+        if unknown:
+            note(f"warning: {lib.name}/fw.boards names boards not in boards/: {', '.join(unknown)}")
+    for board in all_boards:
+        reason = tree.refusal(board)
+        if reason:
+            print(f"  skip {board}: {reason}")
+            continue
+        built.append(board)
         for tz in ("0", "1"):
             args = ["make", "-s", "-C", ROOT, f"BOARD={board}", f"TZ={tz}", f"TOOLCHAIN={toolchain}"]
             if tz == "1" and subprocess.run(args + ["info"], capture_output=True).returncode != 0:
@@ -559,6 +580,10 @@ def lib_check(a):
                                  if re.search(r"error|warning:", l, re.I)][:8]))
     if failed:
         die(f"{failed} builds failed")
+    if not built:
+        die("nothing was built: no board in boards/ is allowed by fw.boards")
+    # Harnesses are built for the current board, or one the library allows.
+    harness_board = Ctx(a).board if Ctx(a).board in built else built[0]
 
     # Every function the library defines must be in include/<name>.h. Objects of
     # all boards are looked at, so family-specific functions are covered too.
@@ -590,12 +615,12 @@ def lib_check(a):
     for h in [h for h in fuzz.discover(tree) if h.lib == name]:
         try:
             if "rehost" in h.modes:
-                log = fuzz.build_rehost(tree, h, Ctx(a).board, setting("FW_FUZZ_CC"))[2]
+                log = fuzz.build_rehost(tree, h, harness_board, setting("FW_FUZZ_CC"))[2]
                 if "warning:" in log:
                     die(f"{h.name} has warnings:\n{log}")
             if "target" in h.modes:
                 c = Ctx(a)
-                c.tz = "0"
+                c.board, c.tz = harness_board, "0"
                 c.extra = fuzz.make_vars(tree, h) + [f"LIBS_FILE={work}/fw.libs", f"LIBS_DIR={work}/libs"]
                 r = c.make("all", quiet=True)
                 if r.returncode != 0:

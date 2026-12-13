@@ -60,7 +60,7 @@ LDFLAGS += $(CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--print-memory-usage $(E
 # Fetched by './fw lib sync' (the build never touches the network).
 LIBS_FILE ?= fw.libs
 LIBS_DIR  ?= libs
-LIB_TOOL := python3 -I $(ROOT)/tools/libs.py --root $(ROOT) --file $(LIBS_FILE) --dir $(LIBS_DIR)
+LIB_TOOL := python3 -I $(ROOT)/tools/libs.py --root $(ROOT) --file $(LIBS_FILE) --dir $(LIBS_DIR) --board $(BOARD)
 LIB_MANIFEST := $(wildcard $(abspath $(if $(filter /%,$(LIBS_FILE)),,$(ROOT)/)$(LIBS_FILE)))
 ifneq ($(LIB_MANIFEST),)
   LIB_VARS := $(shell $(LIB_TOOL) make-vars)
@@ -75,8 +75,15 @@ endif
 CORE_SRCS  := core/startup.c core/support.c core/time.c
 CHIP_SRCS  := $(addprefix chip/$(CHIP_FAMILY)/,$(CHIP_C_SRCS)) $(DRIVER_SRCS)
 BOARD_SRCS := $(wildcard boards/$(BOARD)/*.c)
-APP_SRCS   ?= $(wildcard app/*.c)
-SEC_SRCS   ?= $(wildcard secure/*.c)
+# app/nonsecure is the application: the only image without TrustZone, the
+# non-secure one with TZ=1. app/secure is built with TZ=1 only. app/config.h is
+# shared. A source anywhere else would be left out without a word, so refuse it.
+STRAY_SRCS := $(patsubst $(ROOT)/%,%,$(wildcard $(ROOT)/app/*.c $(ROOT)/secure/*.c))
+ifneq ($(STRAY_SRCS),)
+  $(error Move $(STRAY_SRCS) to app/nonsecure/ or app/secure/)
+endif
+APP_SRCS   ?= $(wildcard app/nonsecure/*.c)
+SEC_SRCS   ?= $(wildcard app/secure/*.c)
 
 # ---------------------------------------------------- memory partitioning --
 # Single image (no TrustZone, or TZ-capable chip with TZEN=0).
@@ -231,4 +238,4 @@ vendor-check:
 
 format:
 	@command -v clang-format >/dev/null || { echo "clang-format not installed"; exit 1; }
-	find app secure core chip drivers include boards tests -name '*.[ch]' | xargs clang-format -i
+	find app core chip drivers include boards tests -name '*.[ch]' | xargs clang-format -i

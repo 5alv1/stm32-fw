@@ -1,4 +1,4 @@
-/* app/main.c - example application: blink, print, echo.
+/* app/nonsecure/main.c - example application: blink, print, echo.
  *
  * The same file builds as a plain single image (no TrustZone) or as the
  * non-secure image of a TZ=1 build, where it also calls into the secure world. */

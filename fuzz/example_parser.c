@@ -1,7 +1,7 @@
 /* Example harness that runs rehosted and in place: a tiny length-prefixed
  * message parser, standing in for your own protocol code.
  *
- * FUZZ_SRCS:            (list the .c files under test, e.g. app/parser.c)
+ * FUZZ_SRCS:            (list the .c files under test, e.g. app/nonsecure/parser.c)
  * FUZZ_MODES: rehost target
  */
 #include "fuzz.h"

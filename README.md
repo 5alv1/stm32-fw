@@ -242,6 +242,7 @@ src/              sources (all compiled into the application)
 example/main.c    example and build test
 docs/             documentation, see "Documentation"
 fw.libs           libraries it needs, if any
+fw.boards         boards it needs, if only some will do
 ```
 
 ### Using one
@@ -284,6 +285,18 @@ commit, push, then update the ref in `fw.libs`. Local commits stay in place
 while `fw.libs` asks for the same ref, and `lib sync` refuses to switch a
 checkout that has uncommitted or unpushed work to another one.
 
+- If the library only works on some boards (a part soldered on, a particular
+  wiring), name them in `fw.boards`, one per line:
+
+  ```
+  # fw.boards
+  nucleo_l552ze_q
+  nucleo_g564re
+  ```
+
+  A build for any other board stops and says which are needed, also when the
+  library is pulled in by another one. `lib add` warns, `lib list` shows the
+  limit, and `lib check` builds only the listed boards.
 - `include/<name>.h` is where a user looks to see what the library offers. It
   declares every exposed function, directly or through headers it includes.
   `lib check` fails on any other global function: declare it there, make it
@@ -380,8 +393,10 @@ creates from `requirements.txt` (on Debian/Ubuntu: `apt install python3-venv`).
 fw                     command-line tool (Python, stdlib only)
 Makefile               build engine; './fw' drives it, plain 'make' works too
 mk/toolchain-*.mk      gcc / clang specifics
-app/                   your application: main.c, config.h
-secure/                TrustZone secure image (main.c, nsc.c entry points)
+app/config.h           your settings, shared by both images
+app/nonsecure/         your application: the whole firmware without TrustZone,
+                       the non-secure image with it
+app/secure/            TrustZone secure image (main.c, nsc.c entry points)
 boards/<name>/         what the PCB has: board.mk (chip, memory, debug target)
                        and board.h (crystal, default clock, console, BOARD_PINS)
 chip/<family>/         what the chip family is: chip.h (clock-tree math, limits,
@@ -466,7 +481,7 @@ non-secure-jump code is `core/tz_m33.c`.
   the SAU regions, the SRAM block security (GTZC MPCBB) and the flash
   watermarks are all derived from these three numbers, so they can't disagree.
 - **Calling into the secure world.** Declare a function in
-  `include/nsc_api.h` and define it in `secure/nsc.c` with
+  `include/nsc_api.h` and define it in `app/secure/nsc.c` with
   `__attribute__((cmse_nonsecure_entry))`. Linking the secure image writes
   `secure_nsc.o`, which holds only the gateway addresses; the non-secure image
   links against it and calls the function normally. Treat every pointer the
