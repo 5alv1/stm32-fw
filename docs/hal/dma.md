@@ -107,7 +107,7 @@ transfers cannot use one channel at a time:
 
 | Family | Shared by default |
 |---|---|
-| F0 | fixed wiring: USART2 with SPI2 (channels 4 and 5) |
+| F0 | fixed wiring: USART1 with SPI1 (channels 2 and 3), USART2 with SPI2 (channels 4 and 5) |
 | G0 | USART1 with SPI2 |
 | F4 | USART1 TX with USART6 TX |
 | L5, G5 | none |
