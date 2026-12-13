@@ -68,8 +68,9 @@ at compile time; blocking calls return `enum fw_status` (`include/status.h`).
 Each chip picks its IP versions in `chip.mk` (`DRIVER_SRCS`) and `FW_*_VERSION`
 in `chip.h`. Calls that enable an interrupt take an optional handler
 argument, and the handler the user defines by name keeps working. A new timer
-goes into `TIM_VECTORS` in `chip.h`. A new API also goes into `tests/hal_smoke.c`, or its macros are
-never compiled.
+goes into `TIM_VECTORS` (a new UART into `UART_VECTORS`) in `chip.h`. A new API also goes into `tests/hal_smoke.c`, or its macros are
+never compiled. Driver logic is tested in `tests/host/` (`make BOARD=x
+host-test`): extend it with every driver change.
 
 ## Conventions
 

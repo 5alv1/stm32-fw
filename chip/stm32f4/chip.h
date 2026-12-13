@@ -102,6 +102,9 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define UART_USART6_ISR         USART6_IRQHandler
 #define UART_USART6_BRR_MUL     1u
 
+/* Every instance above, for the driver's receive interrupt handlers. */
+#define UART_VECTORS(X) X(UART_USART1) X(UART_USART2) X(UART_USART6)
+
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                        \
     do {                                           \

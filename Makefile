@@ -163,6 +163,27 @@ else
 endif
 
 # -------------------------------------------------------------- targets ----
+# -Wno-overflow: the headers' UL masks are 64 bits wide there.
+# Driver logic on the PC: each tests/host/test_*.c runs this board's real
+# drivers against memory at the peripherals' addresses (tests/host/sim.h).
+HOSTCC ?= cc
+HOST_TESTS := $(basename $(notdir $(wildcard $(ROOT)/tests/host/test_*.c)))
+HOST_FLAGS = -std=c11 -g -Wall -Wextra -Wshadow -Wno-overflow -include $(ROOT)/tests/host/host_cmsis.h \
+    $(filter-out -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC),$(INCLUDES)) \
+    -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS)
+
+host-test: vendor-check
+	@mkdir -p $(OUT)/host
+	$(Q)for t in $(HOST_TESTS); do \
+	    $(HOSTCC) $(HOST_FLAGS) -no-pie -fsanitize=undefined -fno-sanitize-recover \
+	        -ffunction-sections -Wl,--gc-sections $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
+	        $(addprefix $(ROOT)/,$(DRIVER_SRCS)) -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
+	done
+
+host-flags:
+	@echo $(HOSTCC) $(subst ",\",$(HOST_FLAGS))
+
+.PHONY: host-test host-flags
 .PHONY: all clean distclean vendor vendor-check libs-check info format
 .DEFAULT_GOAL := all
 

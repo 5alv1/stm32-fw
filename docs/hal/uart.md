@@ -28,7 +28,8 @@ if (c >= 0) {
 
 ## Other ports (`uart.h`)
 
-Polled. Do not `uart_init` the console's instance a second time.
+Sending is polled. Receiving is polled too, unless you give the port a buffer
+(below). Do not `uart_init` the console's instance a second time.
 
 | Function | Does |
 |---|---|
@@ -36,6 +37,9 @@ Polled. Do not `uart_init` the console's instance a second time.
 | `enum fw_status uart_write(USART_TypeDef *u, const void *data, size_t len)` | Sends `len` bytes |
 | `enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)` | Receives exactly `len` bytes |
 | `int uart_getc(USART_TypeDef *u)` | A received byte, or -1 if none |
+| `uart_rx_start(stem, buf, priority)` | Receives into `buf` from the interrupt, see below |
+| `void uart_rx_stop(USART_TypeDef *u)` | Back to polled reception |
+| `uint32_t uart_rx_lost(USART_TypeDef *u)` | Bytes lost since `uart_rx_start` |
 
 ```c
 uart_init(UART_USART1, 9600u);
@@ -50,9 +54,40 @@ if (uart_read(USART1, reply, sizeof reply) == FW_OK) {
 - Add TX and RX to `BOARD_PINS` as `AF` pins.
 - `uart_write` returns once the last byte is handed to the hardware, which may
   still be sending it.
-- Reception is not buffered: bytes that arrive while you are not reading can be
-  lost.
+- Without `uart_rx_start`, reception is not buffered: bytes that arrive while you
+  are not reading can be lost.
 - When `uart_read` times out, you are not told how many bytes arrived.
+
+## Interrupt-driven receive
+
+```c
+static uint8_t rx[64];   /* an array whose size is a power of two */
+
+uart_init(UART_USART1, 115200u);
+uart_rx_start(UART_USART1, rx, 2u);          /* interrupt priority 2 */
+
+int c = uart_getc(USART1);                   /* from the buffer */
+```
+
+`uart_getc` and `uart_read` now take bytes from the buffer. To be told when a
+byte arrives, pass a function as a fourth argument; it runs in the interrupt,
+after the byte is stored.
+
+```c
+static volatile bool arrived;
+static void on_byte(void) { arrived = true; }
+
+uart_rx_start(UART_USART1, rx, 2u, on_byte);
+```
+
+- Call `uart_init` first. Calling it again returns the port to polled reception.
+- A full buffer drops new bytes and counts them in `uart_rx_lost`. An overrun
+  in the hardware (the interrupt was held off too long) counts as one.
+- Read the buffer from one place only: the main loop, or one handler.
+- A `UART_USART1_ISR` of your own replaces the driver's handler; the buffer
+  then stays empty and the hardware is yours to read.
+- With TrustZone, list the port's interrupt in `BOARD_TZ_NS_IRQS` if the
+  non-secure image uses it.
 
 ## Instances
 

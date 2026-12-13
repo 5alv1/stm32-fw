@@ -1188,6 +1188,13 @@ def cmd_compdb(a, quiet=False):
                 if e["file"] not in seen and "/build/" not in e["file"]:
                     seen.add(e["file"])
                     entries.append(e)
+    # Host driver tests are built for the PC, with the current board's headers.
+    p = subprocess.run(["make", "-s", "-C", ROOT, f"BOARD={c.board}", "host-flags"],
+                       capture_output=True, text=True)
+    if p.returncode == 0:
+        flags = shlex.split(p.stdout)
+        for src in sorted(glob.glob(os.path.join(ROOT, "tests", "host", "*.c"))):
+            entries.append({"directory": ROOT, "arguments": flags + ["-c", src], "file": src})
     try:
         tree = libs.Tree(ROOT)
         for h in fuzz.discover(tree):

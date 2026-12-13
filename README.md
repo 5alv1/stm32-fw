@@ -185,7 +185,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 |---|---|---|
 | `gpio.h` | `gpio_config`, `pin_write/read/toggle` | pins come from `BOARD_PINS` |
 | `gpio_irq.h` | `gpio_irq_enable/disable`, optional handler argument, or your `gpio_irq_handler(line)` | the driver owns the `EXTI*_IRQHandler` vectors |
-| `uart.h` | `uart_init`, `uart_write`, `uart_read`, `uart_getc` | polled; `console.h` stays the debug UART |
+| `uart.h` | `uart_init`, `uart_write`, `uart_read`, `uart_getc`, `uart_rx_start` | polled, or interrupt-buffered receive; `console.h` stays the debug UART |
 | `spi.h` | `spi_init`, `spi_transfer` | controller, 8-bit, you drive chip select |
 | `i2c.h` | `i2c_init`, `i2c_write`, `i2c_read`, `i2c_write_read` | controller, 7-bit, up to 400 kHz |
 | `timer.h` | `timer_start`, `timer_stop`, `timer_ack`, `pwm_init`, `pwm_set` | optional handler argument, or define `TIM_TIMx_ISR` |
@@ -534,6 +534,15 @@ roughly 150 lines per RCC style.
 ST's newest families need recent probe tools. OpenOCD 0.12 handles F0 and
 L5, including `stm32l4x trustzone`. Check that your OpenOCD or probe-rs knows
 the STM32G5 before relying on `fw flash` for it.
+
+## Tests
+
+`make BOARD=<board> host-test` runs the programs in `tests/host/`: the board's
+real drivers, built for the PC against its device header, with plain memory at
+the peripherals' addresses. A test sets the flags the hardware would set and
+checks what the driver does. This tests driver logic, not the hardware: it needs
+a host C compiler, and says nothing about timing or real register behaviour.
+`tools/selfcheck.sh` runs them for every board.
 
 ## Continuous integration
 

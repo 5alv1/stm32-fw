@@ -40,6 +40,11 @@ nothing unless you define it.
 
 `timer_start` takes a handler in the same way, see [Timers and PWM](timer.md).
 
+## UART receive
+
+`uart_rx_start` buffers incoming bytes from the interrupt, see
+[UART](uart.md#interrupt-driven-receive).
+
 ## Priorities
 
 A **lower number is more urgent**. A handler is interrupted only by one with a

@@ -7,7 +7,8 @@
 # 1. every board (and TZ variants) builds with no warnings
 # 2. vector tables: console IRQ slot -> its handler, Reset, SysTick, stack
 # 3. TrustZone: SG veneers in NSC, BXNS returns, BLXNS world switch
-# 4. clangd --check: zero diagnostics on every .c/.h (skipped without clangd)
+# 4. drivers: tests/host/ run on the PC
+# 5. clangd --check: zero diagnostics on every .c/.h (skipped without clangd)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -54,6 +55,13 @@ for tc_s in $TOOLCHAINS; do
                               END { exit !(t != "" && t != d) }' || bad "$tc_s $b TZ=$tz: TIM1 vector is not the driver's handler"
         done
     done
+done
+
+# Driver logic, run on the PC against each board's device header.
+echo "== driver tests (host)"
+for b in $boards; do
+    log=$(make -s BOARD="$b" BUILD_DIR=build/selfcheck-host host-test 2>&1) || { bad "host test $b"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; continue; }
+    if echo "$log" | grep -q "warning:"; then bad "host test $b has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $b"; fi
 done
 
 echo "== vector tables ($tc)"

@@ -30,6 +30,11 @@ static void on_button(unsigned line)
     events += line;
 }
 
+static void on_byte(void)
+{
+    events++;
+}
+
 static void on_tick(void)
 {
     events++;
@@ -55,6 +60,11 @@ int main(void)
     events += uart_write(USART1, buf, sizeof buf);
     events += uart_read(USART1, buf, sizeof buf);
     events += (uint32_t)uart_getc(USART1);
+    static uint8_t rx_buf[16];
+    uart_rx_start(UART_USART1, rx_buf, 2u);
+    uart_rx_start(UART_USART1, rx_buf, 2u, on_byte);
+    events += uart_rx_lost(USART1);
+    uart_rx_stop(USART1);
 
     spi_init(SPI_SPI1, 1000000u, 0);
     events += spi_transfer(SPI1, buf, buf, sizeof buf);
