@@ -97,6 +97,11 @@ never compiled.
 - Docs: Markdown in `docs/`, exported by `tools/docs.py`. A library's
   `docs/API.md` is generated from its public header. Never write into
   `libs/<name>/` while exporting, and escape all HTML in library content.
+- Fuzzing: harnesses are `fuzz/*.c` (`LLVMFuzzerTestOneInput`), fuzzer
+  agnostic. A new or changed driver API also needs its model in
+  `core/fuzz/host/fw_host.c` (and registers/stems in the host
+  `fw_host_device.h` / `chip.h`), or rehosted harnesses stop linking. Keep the
+  in-place protocol (`core/fuzz/target_runner.c`, `tools/fuzz.py`) in step.
 - `fw` settings: flag > env `FW_*` > `fw.env` > default. New settings go in
   `DEFAULTS` with a comment, the README table, and `fw doctor` if they can be
   checked.

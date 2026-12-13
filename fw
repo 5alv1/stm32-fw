@@ -11,6 +11,7 @@
     ./fw docs new / build             write a docs/ skeleton / export it to docs/html/
     ./fw docs serve / stop            serve the HTML in the background (localhost by default)
     ./fw docs password                protect the docs server with a password
+    ./fw fuzz list / run <harness>    fuzz rehosted on the PC, or in place with --target
     ./fw set FW_DOCS_HOST=0.0.0.0     change a setting in fw.env ('./fw set' lists them)
 
 Run './fw <command> -h' for options. Settings are resolved in this order:
@@ -36,6 +37,7 @@ import time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import docs  # noqa: E402  (tools/docs.py)
+import fuzz  # noqa: E402  (tools/fuzz.py)
 import libs  # noqa: E402  (tools/libs.py)
 import serve_docs  # noqa: E402  (tools/serve_docs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
@@ -58,6 +60,7 @@ DEFAULTS = {
     "FW_BAUD": "115200",
     "FW_DOCS_HOST": "127.0.0.1",      # 0.0.0.0 to let other machines read the docs
     "FW_DOCS_PORT": "8000",
+    "FW_FUZZ_CC": "clang",            # host compiler for rehosted fuzzing (afl-clang-fast, hfuzz-clang)
     "FW_JOBS": str(os.cpu_count() or 2),
 }
 
@@ -124,12 +127,13 @@ class Ctx:
         self.probe = setting("FW_PROBE", getattr(a, "probe", None))
         self.release = getattr(a, "release", False)
         self._info = None
+        self.extra = []  # more make variables (fuzz builds)
 
     def make_args(self):
         args = [f"BOARD={self.board}", f"TOOLCHAIN={self.toolchain}", f"TZ={self.tz}"]
         if self.release:
             args.append("OPT=-O2")
-        return args
+        return args + self.extra
 
     def make(self, *targets, check=True, quiet=False):
         cmd = ["make", "-C", ROOT, f"-j{setting('FW_JOBS')}"] + self.make_args() + list(targets)
@@ -368,6 +372,22 @@ int main(void)
 }}
 """
 
+LIB_FUZZ = """/* Fuzzing harness: './fw fuzz run {name}/{ident}_fuzz' in a project that uses
+ * the library. Its sources are linked automatically.
+ *
+ * FUZZ_MODES: rehost
+ */
+#include "{name}.h"
+#include "fuzz.h"
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{{
+    fuzz_feed(data, size); /* what the peripherals will receive */
+    {ident}_poll(PIN_LED);
+    return 0;
+}}
+"""
+
 LIB_README = """# {name}
 
 A library for stm32-fw projects.
@@ -381,6 +401,7 @@ A library for stm32-fw projects.
 | `include/{name}.h` | the API: every function the library exposes |
 | `src/` | sources, all compiled into the application |
 | `docs/` | documentation; `./fw docs build <this repo>` exports it to HTML |
+| `fuzz/` | fuzzing harnesses |
 | `example/main.c` | example, and the build test for `./fw lib check` |
 | `fw.libs` | libraries this one needs |
 """
@@ -408,7 +429,7 @@ def lib_new(a):
     words = {"name": name, "ident": ident, "upper": ident.upper()}
     for rel, text in ((f"include/{name}.h", LIB_HEADER), (f"src/{name}.c", LIB_SOURCE),
                       ("example/main.c", LIB_EXAMPLE), ("README.md", LIB_README),
-                      ("fw.libs", LIB_DEPS)):
+                      ("fw.libs", LIB_DEPS), (f"fuzz/{ident}_fuzz.c", LIB_FUZZ)):
         dst = os.path.join(path, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "w", encoding="utf-8") as f:
@@ -565,6 +586,24 @@ def lib_check(a):
         die(f"docs/API.md is out of date: run './fw docs build {a.path}'")
     print("  ok   docs/")
 
+    # Harnesses are optional; those that exist must build.
+    for h in [h for h in fuzz.discover(tree) if h.lib == name]:
+        try:
+            if "rehost" in h.modes:
+                log = fuzz.build_rehost(tree, h, Ctx(a).board, setting("FW_FUZZ_CC"))[2]
+                if "warning:" in log:
+                    die(f"{h.name} has warnings:\n{log}")
+            if "target" in h.modes:
+                c = Ctx(a)
+                c.tz = "0"
+                c.extra = fuzz.make_vars(tree, h) + [f"LIBS_FILE={work}/fw.libs", f"LIBS_DIR={work}/libs"]
+                r = c.make("all", quiet=True)
+                if r.returncode != 0:
+                    die(f"{h.name} does not build for the board:\n{r.stderr}")
+        except fuzz.FuzzError as e:
+            die(str(e))
+        print(f"  ok   harness {h.name}")
+
 
 def cmd_lib(a):
     try:
@@ -691,8 +730,142 @@ def cmd_docs(a):
         docs_serve(os.path.join(path, "docs", "html"))
 
 
-def cmd_flash(a):
+# ----------------------------------------------------------------- fuzzing --
+def fuzz_target_build(tree, h, a, flash):
+    """Build (and program) the board with the harness as its application."""
     c = Ctx(a)
+    c.tz = "0"  # the runner is a single image
+    c.extra = fuzz.make_vars(tree, h)
+    c.make("all")
+    if flash:
+        cmd_flash(argparse.Namespace(**vars(a), no_build=True, ctx=c))
+
+
+def fuzz_rehost_build(tree, h, a):
+    c = Ctx(a)
+    binary, engine, log = fuzz.build_rehost(tree, h, c.board, setting("FW_FUZZ_CC"))
+    if log.strip():
+        print(log.strip(), file=sys.stderr)
+    if engine == "standalone":
+        note("no libFuzzer (install clang): using the standalone driver, without coverage feedback")
+    return binary
+
+
+def fuzz_findings(h):
+    path = os.path.join(ROOT, "fuzz", "crashes", h.name)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def fuzz_seeds(h):
+    """Committed seed inputs: fuzz/corpus/<name>/ next to the harness."""
+    name = os.path.splitext(os.path.basename(h.path))[0]
+    return os.path.join(os.path.dirname(h.path), "corpus", name)
+
+
+def fuzz_modes(h, mode):
+    if mode not in h.modes:
+        die(f"{h.name} is not a '{mode}' harness (FUZZ_MODES: {' '.join(h.modes)})")
+
+
+def fuzz_list(a, tree):
+    for h in fuzz.discover(tree):
+        print(f"{h.name:28} {' '.join(h.modes):14} {h.rel}"
+              + (f"  (tests {', '.join(h.srcs)})" if h.srcs else ""))
+
+
+def fuzz_new(a, tree):
+    note(f"created {os.path.relpath(fuzz.new_harness(ROOT, a.name))}")
+
+
+def fuzz_build(a, tree):
+    harnesses = [fuzz.find(tree, a.name)] if a.name else fuzz.discover(tree)
+    if not harnesses:
+        die("no harnesses: './fw fuzz new <name>' writes one")
+    for h in harnesses:
+        if "rehost" in h.modes:
+            fuzz_rehost_build(tree, h, a)
+        if "target" in h.modes:
+            fuzz_target_build(tree, h, a, flash=False)
+        note(f"built {h.name} ({' '.join(h.modes)})")
+
+
+def fuzz_run(a, tree):
+    h = fuzz.find(tree, a.name)
+    seeds = fuzz_seeds(h)
+    findings = fuzz_findings(h)
+    if a.target:
+        fuzz_modes(h, "target")
+        if not a.no_flash:
+            fuzz_target_build(tree, h, a, flash=True)
+        fd, port, _ = open_serial(a.port)
+        time.sleep(0.5)
+        inputs = []
+        for p in sorted(glob.glob(os.path.join(seeds, "*"))):
+            with open(p, "rb") as f:
+                inputs.append(f.read())
+        note(f"fuzzing {h.name} in place on {port} (black box, Ctrl-C stops)")
+        try:
+            sent, found = fuzz.campaign(fuzz.Target(fd), inputs, findings, a.runs, a.time)
+        except KeyboardInterrupt:
+            return
+        finally:
+            os.close(fd)
+        note(f"{sent} inputs, {len(found)} findings")
+        sys.exit(1 if found else 0)
+    fuzz_modes(h, "rehost")
+    binary = fuzz_rehost_build(tree, h, a)
+    corpus = os.path.join(ROOT, fuzz.work_dir(h, "rehost"), "corpus")
+    os.makedirs(corpus, exist_ok=True)
+    cmd = [binary, f"-artifact_prefix={findings}/"]
+    engine = fuzz.compiler(setting("FW_FUZZ_CC"))[1]
+    if a.runs or engine == "standalone":
+        cmd.append(f"-runs={a.runs or 100000}")
+    if a.time and engine == "libfuzzer":
+        cmd.append(f"-max_total_time={int(a.time)}")
+    cmd += a.engine_args + [corpus] + ([seeds] if os.path.isdir(seeds) else [])
+    r = run(cmd, check=False, env=fuzz.run_env(), cwd=ROOT)
+    if r.returncode:
+        note(f"finding saved in {os.path.relpath(findings)}; './fw fuzz repro {h.name} <file>'")
+        sys.exit(1)
+
+
+def fuzz_repro(a, tree):
+    """Run given inputs once. Exit status 0 = survived, 1 = crash or hang, so
+    any external fuzzer or script can drive the board with --target."""
+    h = fuzz.find(tree, a.name)
+    files = [os.path.abspath(f) for f in a.files]
+    if a.target:
+        fuzz_modes(h, "target")
+        if a.flash:
+            fuzz_target_build(tree, h, a, flash=True)
+        fd, _, _ = open_serial(a.port)
+        bad = 0
+        try:
+            target = fuzz.Target(fd)
+            for path in files:
+                with open(path, "rb") as f:
+                    result = target.send(f.read())
+                print(f"{result:6} {path}")
+                bad += result != "ok"
+        finally:
+            os.close(fd)
+        sys.exit(1 if bad else 0)
+    fuzz_modes(h, "rehost")
+    binary = fuzz_rehost_build(tree, h, a)
+    r = run([binary, f"-artifact_prefix={fuzz_findings(h)}/"] + files, check=False, env=fuzz.run_env())
+    sys.exit(1 if r.returncode else 0)
+
+
+def cmd_fuzz(a):
+    try:
+        a.fuzz_fn(a, libs.Tree(ROOT))
+    except (fuzz.FuzzError, libs.LibError) as e:
+        die(str(e))
+
+
+def cmd_flash(a):
+    c = getattr(a, "ctx", None) or Ctx(a)
     if not a.no_build:
         c.make("all")
     files = c.flash_files()
@@ -821,14 +994,14 @@ def find_serial_port():
     return None
 
 
-def cmd_monitor(a):
+def open_serial(port=None, baud=None):
+    """The board's serial port in raw mode: (fd, path, baud)."""
     import termios
-    import tty
 
-    port = setting("FW_PORT", a.port) or find_serial_port()
+    port = setting("FW_PORT", port) or find_serial_port()
     if not port:
         die("no serial port found; pass --port /dev/ttyACM0 (is the board plugged in?)")
-    baud = int(setting("FW_BAUD", a.baud))
+    baud = int(setting("FW_BAUD", baud))
     speed = getattr(termios, f"B{baud}", None)
     if speed is None:
         die(f"baud {baud} not supported by termios")
@@ -846,6 +1019,14 @@ def cmd_monitor(a):
     attrs[6][termios.VMIN] = 0
     attrs[6][termios.VTIME] = 0
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    return fd, port, baud
+
+
+def cmd_monitor(a):
+    import termios
+    import tty
+
+    fd, port, baud = open_serial(a.port, a.baud)
 
     note(f"{port} @ {baud}, Ctrl-] to quit")
     stdin = sys.stdin.fileno()
@@ -1007,6 +1188,21 @@ def cmd_compdb(a, quiet=False):
                 if e["file"] not in seen and "/build/" not in e["file"]:
                     seen.add(e["file"])
                     entries.append(e)
+    try:
+        tree = libs.Tree(ROOT)
+        for h in fuzz.discover(tree):
+            more = []
+            if "target" in h.modes:
+                more, _ = _compile_entries([f"BOARD={c.board}", "TZ=0"] + fuzz.make_vars(tree, h))
+            commands, _ = fuzz.host_commands(tree, h, c.board, "cc", "standalone")
+            more = (more or []) + [{"directory": ROOT, "arguments": argv, "file": src}
+                                   for src, argv in commands]
+            for e in more:
+                if e["file"] not in seen and "/build/" not in e["file"]:
+                    seen.add(e["file"])
+                    entries.append(e)
+    except (fuzz.FuzzError, libs.LibError) as e:
+        note(f"fuzzing harnesses left out: {e}")
     out = os.path.join(ROOT, "compile_commands.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(entries, f, indent=1)
@@ -1106,6 +1302,8 @@ def cmd_doctor(a):
     vendor_ok = c.make("vendor-check", quiet=True).returncode == 0
     check("vendor headers", vendor_ok, "./fw vendor")
     check("git", shutil.which("git"), "apt install git")
+    check("libFuzzer (FW_FUZZ_CC, optional)", fuzz.has_libfuzzer(setting("FW_FUZZ_CC")),
+          "apt install clang; without it './fw fuzz' uses its own simple driver")
     check("Python environment (.venv)", os.path.exists(os.path.join(ROOT, ".venv", "bin", "python")),
           "./fw vendor (needs python3-venv)")
     try:
@@ -1164,6 +1362,35 @@ def main():
     sp = sub.add_parser("set", help="change settings in fw.env; without arguments, list them")
     sp.add_argument("assignments", nargs="*", metavar="KEY=VALUE", help="KEY= goes back to the default")
     sp.set_defaults(fn=cmd_set)
+
+    fz = sub.add_parser("fuzz", help="fuzzing harnesses (fuzz/), rehosted or on the board")
+    fz.set_defaults(fn=cmd_fuzz, fuzz_fn=fuzz_list)
+    fs = fz.add_subparsers(metavar="<action>")
+
+    def fuzz_cmd(name, fn, help_):
+        sp = fs.add_parser(name, help=help_, description=help_)
+        sp.set_defaults(fuzz_fn=fn, board=None, tz=None, toolchain=None, probe=None, release=False)
+        sp.add_argument("-b", "--board", help="board directory name (FW_BOARD)")
+        return sp
+
+    fuzz_cmd("list", fuzz_list, "show the project's and libraries' harnesses")
+    sp = fuzz_cmd("new", fuzz_new, "write a harness skeleton in fuzz/")
+    sp.add_argument("name")
+    sp = fuzz_cmd("build", fuzz_build, "build one or every harness, in every mode it declares")
+    sp.add_argument("name", nargs="?")
+    sp = fuzz_cmd("run", fuzz_run, "fuzz a harness (arguments after -- go to the engine)")
+    sp.add_argument("name")
+    sp.add_argument("--runs", type=int, default=0, help="stop after this many inputs")
+    sp.add_argument("--time", type=float, default=0, help="stop after this many seconds")
+    sp.add_argument("--no-flash", action="store_true", help="--target: the board already runs it")
+    sp2 = fuzz_cmd("repro", fuzz_repro, "run inputs once; exit status 1 on crash or hang")
+    sp2.add_argument("name")
+    sp2.add_argument("files", nargs="+")
+    sp2.add_argument("--flash", action="store_true", help="--target: program the board first")
+    for p_ in (sp, sp2):
+        p_.add_argument("--target", action="store_true", help="in place, on the board")
+        p_.add_argument("--port")
+        p_.add_argument("-p", "--probe", choices=["openocd", "stlink", "probe-rs"])
 
     add("build", cmd_build, "build all images for the board")
     add("clean", cmd_clean, "remove this board's build output")
@@ -1234,7 +1461,12 @@ def main():
     add("vscode", cmd_vscode, "regenerate .vscode/launch.json + compile_commands.json")
     add("doctor", cmd_doctor, "check tools, permissions and udev rules", probe=True)
 
-    a = p.parse_args()
+    argv, engine_args = sys.argv[1:], []
+    if argv[:2] == ["fuzz", "run"] and "--" in argv:
+        cut = argv.index("--")
+        argv, engine_args = argv[:cut], argv[cut + 1:]
+    a = p.parse_args(argv)
+    a.engine_args = engine_args
     if not a.cmd:
         p.print_help()
         sys.exit(0)

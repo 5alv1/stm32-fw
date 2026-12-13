@@ -127,6 +127,27 @@ got = [status(), status(method="HEAD"), status("wrong"), status("secret"), statu
 sys.exit(0 if got == [401, 401, 401, 200, 200, 401] else f"got {got}")
 PY
 
+# Every harness builds rehosted and for every board, survives a short run, and a
+# run that must fail does fail.
+echo "== fuzzing harnesses"
+for b in $boards; do
+    log=$(./fw fuzz build -b "$b" 2>&1) || { bad "fuzz build $b"; echo "$log" | grep -m5 -i error || true; continue; }
+    if echo "$log" | grep -q "warning:"; then bad "fuzz build $b has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $b"; fi
+done
+for h in fuzz/*.c; do
+    h=$(basename "$h" .c)
+    ./fw fuzz run "$h" --runs 20000 >build/selfcheck-fuzz.log 2>&1 || { bad "fuzz run $h"; tail -5 build/selfcheck-fuzz.log; }
+done
+printf '#include <stdint.h>\n#include <stdlib.h>\nint LLVMFuzzerTestOneInput(const uint8_t *d, size_t n);\nint LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) { if (n > 3 && d[0] > 127) abort(); return 0; }\n' >build/selfcheck-bug.c
+if gcc build/selfcheck-bug.c core/fuzz/standalone.c -o build/selfcheck-bug 2>/dev/null &&
+    ! build/selfcheck-bug -artifact_prefix=build/selfcheck- -runs=10000 >/dev/null 2>&1 &&
+    [ -s build/selfcheck-crash-input ]; then
+    echo "  ok   standalone driver finds a planted crash and saves it"
+else
+    bad "standalone driver missed a planted crash"
+fi
+rm -f build/selfcheck-bug* build/selfcheck-fuzz.log build/selfcheck-crash-input
+
 CLANGD=$(command -v clangd || command -v clangd-18 || command -v clangd-19 || true)
 if [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"

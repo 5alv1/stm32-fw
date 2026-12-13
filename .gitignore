@@ -3,6 +3,7 @@ vendor/
 libs/
 .venv/
 docs/html/
+fuzz/crashes/
 compile_commands.json
 fw.env
 .cache/

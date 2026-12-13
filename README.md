@@ -102,6 +102,7 @@ variable, then `fw.env`, then the default.
 | `FW_PORT`, `FW_BAUD` | auto, `115200` | serial console |
 | `FW_DOCS_HOST` | `127.0.0.1` | address `fw docs serve` binds; `0.0.0.0` lets other machines read |
 | `FW_DOCS_PORT` | `8000` | port of the docs server |
+| `FW_FUZZ_CC` | `clang` | host compiler for rehosted fuzzing |
 | `FW_DOCS_PASSWORD_HASH` | (empty) | written by `fw docs password`, not by `fw set` |
 | `ARM_GCC_PREFIX` | `arm-none-eabi-` | e.g. `/opt/arm-gnu/bin/arm-none-eabi-` |
 | `VENDOR_DIR` | `vendor` | share one header checkout between projects |
@@ -292,6 +293,25 @@ checkout that has uncommitted or unpushed work to another one.
 
 ---
 
+## Fuzzing
+
+The tooling knows about fuzzing: a harness in `fuzz/` (or in a library's `fuzz/`)
+with the libFuzzer entry point runs **rehosted** on your PC, with the drivers
+modelled, or **in place** on the board.
+
+```sh
+./fw fuzz list
+./fw fuzz run example_parser                 # rehosted
+./fw fuzz run example_parser --target        # flashes the board and feeds it
+./fw fuzz repro example_parser crash-file    # exit status 1 if it still crashes
+```
+
+`clang` gives libFuzzer (`apt install clang`); without it a basic built-in driver
+is used. Details, the protocol and how to plug in another fuzzer are in
+[`docs/hal/fuzzing.md`](docs/hal/fuzzing.md).
+
+---
+
 ## Documentation
 
 Projects and libraries document themselves the same way: Markdown in `docs/`,
@@ -365,6 +385,7 @@ chip/<family>/         what the chip family is: chip.h (clock-tree math, limits,
                        clock-enable table, UART table), rcc.c, tz.c
 drivers/               peripheral drivers grouped by IP *version*, not family
 tests/                 driver smoke test (build only)
+fuzz/                  fuzzing harnesses, seeds and findings
 include/               public headers (fw.h is the one to include)
 core/                  startup, linker script template, SysTick, runtime helpers
 tools/                 vector-table generator, vendor fetch, hex rebase, udev rules
