@@ -21,7 +21,7 @@ chip/stm32f0/chip.h:50: error: static assertion failed: STM32F0 runs at 48 MHz a
 |---|---|---|---|
 | `nucleo_f030r8` | STM32F030R8 | Cortex-M0 | full (clock, GPIO, console) |
 | `nucleo_l552ze_q` | STM32L552ZE | Cortex-M33 | full, **plus TrustZone** (`--tz`) |
-| `nucleo_g564re` | STM32G564RE | Cortex-M33 | HSI 64 MHz only (PLL1 not ported yet), **plus TrustZone** (`--tz`) |
+| `nucleo_g564re` | STM32G564RE | Cortex-M33 | HSI 64 MHz by default, up to 280 MHz via PLL1, **plus TrustZone** (`--tz`) |
 | `nucleo_f401re` | STM32F401RE | Cortex-M4F | example port |
 | `nucleo_g071rb` | STM32G071RB | Cortex-M0+ | example port |
 

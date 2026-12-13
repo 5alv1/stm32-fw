@@ -64,6 +64,29 @@ for b in $boards; do
     if echo "$log" | grep -q "warning:"; then bad "host test $b has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $b"; fi
 done
 
+# Clock trees other than the boards' defaults: the drivers' compile-time
+# arithmetic and clock_init() itself, then settings that must be refused.
+echo "== clock configurations"
+hse="-DCFG_CLK_SRC=CLK_SRC_HSE"
+for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
+           "nucleo_g564re $hse -DCFG_SYSCLK_HZ=160000000u" \
+           "nucleo_g564re $hse -DCFG_SYSCLK_HZ=280000000u"; do
+    b=${cfg%% *} flags=${cfg#* }
+    log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all 2>&1 &&
+          make -s BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" host-test 2>&1) ||
+        { bad "clock $cfg"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; continue; }
+    if echo "$log" | grep -q "warning:"; then bad "clock $cfg has warnings"; else echo "  ok   $cfg"; fi
+done
+for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u" \
+           "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u"; do
+    b=${cfg%% *} flags=${cfg#* }
+    if make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all >/dev/null 2>&1; then
+        bad "clock $cfg was accepted"
+    else
+        echo "  ok   refused: $cfg"
+    fi
+done
+
 echo "== vector tables ($tc)"
 for b in $boards; do
     python3 -I tools/check_vectors.py "$b" "build/selfcheck-$tc/$b/app.elf" "$NM" "$OBJCOPY" || fail=1
