@@ -45,7 +45,7 @@ the chip.
 | chip | `chip/<family>/` | `chip.h` (clock math + limits + `UART_<INST>_*` + `GPIO_CLK_ENABLE`), `rcc.c`, `tz.c` | facts about the silicon family |
 | drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`) | no family `#ifdef`s; family differences go through chip.h macros |
 | core | `core/`, `include/` | startup, linker template, SysTick, runtime helpers, public headers | generic Cortex-M only |
-| libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/`, `src/`, `example/`, `fw.libs` | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
+| libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/<name>.h` (all exposed functions), `src/`, `example/`, `fw.libs` | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
 | tools | `tools/`, `fw` | generators, fetch, checks, CLI | Python stdlib only, POSIX sh |
 
 Include model: `fw.h` = `fw_base.h` (device header + `config.h` + `board.h`)

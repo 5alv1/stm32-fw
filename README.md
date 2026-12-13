@@ -223,7 +223,7 @@ that every call compiles and links on every board.
 A library is a git repository that follows the template:
 
 ```
-include/          public headers
+include/<name>.h  the API: every function the library exposes
 src/              sources (all compiled into the application)
 example/main.c    example and build test
 fw.libs           libraries it needs, if any
@@ -269,6 +269,11 @@ commit, push, then update the ref in `fw.libs`. Local commits stay in place
 while `fw.libs` asks for the same ref, and `lib sync` refuses to switch a
 checkout that has uncommitted or unpushed work to another one.
 
+- `include/<name>.h` is where a user looks to see what the library offers. It
+  declares every exposed function, directly or through headers it includes.
+  `lib check` fails on any other global function: declare it there, make it
+  `static`, or, if only the library's own files share it, declare it in a header
+  under `src/`.
 - Use the driver headers, not registers, so it works on every chip.
 - Name settings `CFG_<LIB>_*` and give defaults in the public header.
 - Header names must not clash with the template's or another library's.

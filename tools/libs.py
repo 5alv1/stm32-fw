@@ -6,9 +6,11 @@ A manifest (fw.libs) has one library per line:
     <name>  <git url>  [<tag, branch or commit>]
 
 A library is a git repository with public headers in include/, sources in src/
-(both searched recursively for .c / .h) and, if it needs other libraries, its
-own fw.libs. They are checked out flat into libs/<name>. When two libraries ask
-for different versions of a third, the project's manifest has to choose.
+(both searched recursively for .c / .h). include/<name>.h is required: it
+declares every function the library exposes, itself or through headers it
+includes. If the library needs other libraries, it lists them in its own
+fw.libs. They are checked out flat into libs/<name>. When two libraries ask for
+different versions of a third, the project's manifest has to choose.
 
 usage: libs.py [--root DIR] [--file fw.libs] [--dir libs] {make-vars|check|sync}
 """
@@ -122,12 +124,36 @@ class Tree:
                                f"'{lib.ref or 'the default branch'}', which is not what was "
                                "fetched: run './fw lib sync'")
             inc = os.path.join(path, "include")
+            if not os.path.isfile(os.path.join(inc, lib.name + ".h")):
+                raise LibError(f"library '{lib.name}' has no include/{lib.name}.h, the file "
+                               "that declares everything it exposes")
             for h in self.files(lib, "include", ".h"):
                 rel = os.path.relpath(os.path.join(self.root, h), inc)
                 if rel in headers:
                     raise LibError(f"library '{lib.name}': header '{rel}' clashes with the one "
                                    f"in {headers[rel]}")
                 headers[rel] = f"library '{lib.name}'"
+
+    # ----------------------------------------------------------------- the API --
+    def undeclared(self, lib, symbols):
+        """Which of these global functions are neither in the public API nor
+        declared internal by a header under src/."""
+        path = self.path(lib)
+        inc = os.path.join(path, "include")
+        queue, seen, text = [os.path.join(inc, lib.name + ".h")], set(), ""
+        for header in queue:  # grows while we iterate
+            if header in seen or not os.path.isfile(header):
+                continue
+            seen.add(header)
+            code = read_code(header)
+            text += code
+            queue += [os.path.join(d, n) for n in re.findall(r'#\s*include\s*"([^"]+)"', code)
+                      for d in (os.path.dirname(header), inc)]
+        text += "".join(read_code(os.path.join(self.root, h)) for h in self.files(lib, "src", ".h"))
+        # Interrupt handlers are called by the hardware, not by the user.
+        return sorted(s for s in set(symbols)
+                      if not s.endswith("_Handler") and not s.endswith("_IRQHandler")
+                      and not re.search(rf"\b{re.escape(s)}\b\s*\)?\s*\(", text))
 
     # ------------------------------------------------------------ fetch side --
     def fetch(self, lib):
@@ -186,6 +212,12 @@ class Tree:
         if failed:
             raise LibError("\n".join(failed))
         return libs
+
+
+def read_code(path):
+    """A C file without its comments."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return re.sub(r"/\*.*?\*/|//[^\n]*", " ", f.read(), flags=re.S)
 
 
 def git(cwd, *args, check=True, capture=True):
