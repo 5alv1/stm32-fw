@@ -172,14 +172,16 @@ endif
 # drivers against memory at the peripherals' addresses (tests/host/sim.h).
 HOSTCC ?= cc
 HOST_TESTS := $(basename $(notdir $(wildcard $(ROOT)/tests/host/test_*.c)))
-HOST_FLAGS = -std=c11 -g -Wall -Wextra -Wshadow -Wno-overflow -include $(ROOT)/tests/host/host_cmsis.h \
+HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -g -Wall -Wextra -Wshadow -Wno-overflow -include $(ROOT)/tests/host/host_cmsis.h \
     $(filter-out -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC),$(INCLUDES)) \
-    -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS)
+    -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS) $(EXTRA_CFLAGS)
 
+# The programs are linked high so that the randomised heap cannot land on the
+# simulated flash or peripherals.
 host-test: vendor-check
 	@mkdir -p $(OUT)/host
 	$(Q)for t in $(HOST_TESTS); do \
-	    $(HOSTCC) $(HOST_FLAGS) -no-pie -fsanitize=undefined -fno-sanitize-recover \
+	    $(HOSTCC) $(HOST_FLAGS) -no-pie -Wl,-Ttext-segment=0x70000000 -fsanitize=undefined -fno-sanitize-recover \
 	        -ffunction-sections -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100 $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
 	        $(addprefix $(ROOT)/,$(DRIVER_SRCS)) -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
 	done
