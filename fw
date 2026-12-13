@@ -9,6 +9,9 @@
     ./fw doctor                       check tools, permissions and udev rules
     ./fw lib add <git url>            use a library (./fw lib -h: create, sync, check)
     ./fw docs new / build             write a docs/ skeleton / export it to docs/html/
+    ./fw docs serve / stop            serve the HTML in the background (localhost by default)
+    ./fw docs password                protect the docs server with a password
+    ./fw set FW_DOCS_HOST=0.0.0.0     change a setting in fw.env ('./fw set' lists them)
 
 Run './fw <command> -h' for options. Settings are resolved in this order:
 command-line flag > environment variable (FW_*) > fw.env > default.
@@ -16,6 +19,7 @@ The build uses only the Python standard library. Other tools may use the
 packages in requirements.txt, installed into .venv by './fw vendor'.
 """
 import argparse
+import getpass
 import glob
 import json
 import os
@@ -24,6 +28,7 @@ import select
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -32,6 +37,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import docs  # noqa: E402  (tools/docs.py)
 import libs  # noqa: E402  (tools/libs.py)
+import serve_docs  # noqa: E402  (tools/serve_docs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
 
 DEFAULTS = {
@@ -50,6 +56,8 @@ DEFAULTS = {
     "FW_GDB_LISTEN": "localhost",     # 0.0.0.0 to let other machines attach
     "FW_PORT": "",                    # serial port, auto-detected when empty
     "FW_BAUD": "115200",
+    "FW_DOCS_HOST": "127.0.0.1",      # 0.0.0.0 to let other machines read the docs
+    "FW_DOCS_PORT": "8000",
     "FW_JOBS": str(os.cpu_count() or 2),
 }
 
@@ -73,6 +81,15 @@ def read_env_file():
                 k, v = line.split("=", 1)
                 vals[k.strip()] = v.strip()
     return vals
+
+
+def write_env_file(vals):
+    with open(ENV_FILE, "w", encoding="utf-8") as f:
+        if "FW_DOCS_PASSWORD_HASH" in vals:
+            os.chmod(ENV_FILE, 0o600)
+        f.write("# Written by './fw use' and './fw set'. Environment variables override these.\n")
+        for k in sorted(vals):
+            f.write(f"{k}={vals[k]}\n")
 
 
 def setting(name, cli_value=None):
@@ -172,14 +189,38 @@ def cmd_use(a):
             vals[k] = v
     if not os.path.isdir(os.path.join(ROOT, "boards", a.board)):
         die(f"unknown board '{a.board}' (see './fw boards')")
-    with open(ENV_FILE, "w", encoding="utf-8") as f:
-        f.write("# Written by './fw use'. Environment variables override these.\n")
-        for k in sorted(vals):
-            f.write(f"{k}={vals[k]}\n")
+    write_env_file(vals)
     note(f"now using {a.board}" + (" (TrustZone)" if a.tz else ""))
     if not a.no_ide:
         a2 = argparse.Namespace(board=None, tz=None, toolchain=None, probe=None, release=False)
         cmd_vscode(a2)
+
+
+def cmd_set(a):
+    """KEY=VALUE writes a setting to fw.env, KEY= removes it, nothing lists them."""
+    vals = read_env_file()
+    if not a.assignments:
+        for k in sorted(DEFAULTS):
+            source = "environment" if os.environ.get(k) else "fw.env" if k in vals else "default"
+            print(f"{k:22} {setting(k):28} ({source})")
+        return
+    for item in a.assignments:
+        key, sep, value = item.partition("=")
+        value = value.strip()
+        if not sep or key not in DEFAULTS:
+            die(f"expected KEY=VALUE with a key listed by './fw set', not '{item}'")
+        if "\n" in value or "\r" in value:
+            die(f"{key}: a value is a single line")
+        if key == "FW_BOARD" and value and not os.path.isdir(os.path.join(ROOT, "boards", value)):
+            die(f"unknown board '{value}' (see './fw boards')")
+        if value:
+            vals[key] = value
+        else:
+            vals.pop(key, None)
+        if os.environ.get(key):
+            note(f"warning: {key} is also set in the environment, which wins over fw.env")
+    write_env_file(vals)
+    note("fw.env updated")
 
 
 def cmd_build(a):
@@ -532,8 +573,109 @@ def cmd_lib(a):
         die(str(e))
 
 
+DOCS_STATE = os.path.join(ROOT, ".cache", "docs-server.json")
+DOCS_LOG = os.path.join(ROOT, ".cache", "docs-server.log")
+SERVER = os.path.join(ROOT, "tools", "serve_docs.py")
+
+
+def docs_server():
+    """State of the background server started by 'fw docs serve', or None. The
+    PID is trusted only while it still runs our command line."""
+    try:
+        with open(DOCS_STATE, encoding="utf-8") as f:
+            state = json.load(f)
+        with open(f"/proc/{int(state['pid'])}/cmdline", "rb") as f:
+            argv = f.read().decode(errors="replace").split("\0")
+    except (OSError, ValueError, KeyError):
+        return None
+    return state if SERVER in argv and state["dir"] in argv else None
+
+
+def docs_stop():
+    state = docs_server()
+    if state:
+        os.kill(state["pid"], signal.SIGTERM)
+        for _ in range(50):
+            if not docs_server():
+                break
+            time.sleep(0.1)
+    if os.path.exists(DOCS_STATE):
+        os.remove(DOCS_STATE)
+    return state
+
+
+def docs_serve(directory):
+    host, port = setting("FW_DOCS_HOST"), setting("FW_DOCS_PORT")
+    if not re.fullmatch(r"[0-9A-Za-z.:]+", host):
+        die(f"FW_DOCS_HOST '{host}' is not an address or host name")
+    if not port.isdigit() or not 0 < int(port) < 65536:
+        die(f"FW_DOCS_PORT '{port}' is not a port number")
+    stored = setting("FW_DOCS_PASSWORD_HASH")
+    docs_stop()  # settings or directory may have changed
+    os.makedirs(os.path.dirname(DOCS_STATE), exist_ok=True)
+    with open(DOCS_LOG, "w", encoding="utf-8") as log:
+        server = subprocess.Popen(
+            [sys.executable, "-I", SERVER, directory, host, port],
+            env=dict(os.environ, FW_DOCS_PASSWORD_HASH=stored),  # not on the command line
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    time.sleep(1.0)
+    if server.poll() is not None:
+        lines = open(DOCS_LOG, encoding="utf-8", errors="replace").read().strip().splitlines()
+        die(f"cannot serve on {host}:{port}: {lines[-1] if lines else 'server exited'}\n"
+            "  Pick another port with './fw set FW_DOCS_PORT=<n>'.")
+    with open(DOCS_STATE, "w", encoding="utf-8") as f:
+        json.dump({"pid": server.pid, "dir": directory, "host": host, "port": port}, f)
+
+    loopback = host in ("localhost", "::1") or host.startswith("127.")
+    shown = "localhost" if host in ("localhost", "127.0.0.1") else socket.gethostname() if host in ("0.0.0.0", "::") else host
+    shown = f"[{shown}]" if ":" in shown else shown
+    note(f"serving the docs at http://{shown}:{port}/ (bound to {host}); './fw docs stop' ends it")
+    if stored:
+        note("a password is asked (any user name)")
+    if not loopback:
+        note("warning: plain HTTP, the password can be read on the network" if stored else
+             "warning: other machines can read the docs; './fw docs password' protects them")
+    elif os.environ.get("SSH_CONNECTION"):
+        note(f"over SSH, on your computer: ssh -L {port}:{shown}:{port} <user>@<this machine>")
+
+
+def docs_password(clear):
+    """Store (or remove) the hash of the docs server's password in fw.env."""
+    vals = read_env_file()
+    if clear:
+        vals.pop("FW_DOCS_PASSWORD_HASH", None)
+    else:
+        if sys.stdin.isatty():
+            password = getpass.getpass("New docs password: ")
+            if getpass.getpass("Again: ") != password:
+                die("the passwords differ")
+        else:  # a script: one line on standard input
+            password = sys.stdin.readline().rstrip("\n")
+        if not password:
+            die("empty password ('./fw docs password --clear' removes it)")
+        vals["FW_DOCS_PASSWORD_HASH"] = serve_docs.hash_password(password)
+    write_env_file(vals)
+    note("password removed" if clear else "password set (only its hash is in fw.env)")
+    if os.environ.get("FW_DOCS_PASSWORD_HASH"):
+        note("warning: FW_DOCS_PASSWORD_HASH is set in the environment, which wins over fw.env")
+    state = docs_server()
+    if state:  # a running server must not keep the old rule
+        docs_serve(state["dir"])
+
+
 def cmd_docs(a):
     path = os.path.abspath(a.path) if a.path else ROOT
+    if a.clear and a.action != "password":
+        die("--clear goes with './fw docs password'")
+    if a.action == "password":
+        if a.path:
+            die("'./fw docs password' takes no path, and never the password itself")
+        docs_password(a.clear)
+        return
+    if a.action == "stop":
+        state = docs_stop()
+        note(f"stopped the server on port {state['port']}" if state else "no docs server is running")
+        return
     try:
         if a.action == "new":
             made = docs.skeleton(path)
@@ -545,6 +687,8 @@ def cmd_docs(a):
     except docs.DocsError as e:
         die(str(e))
     run([venv_python(), "-I", os.path.join(ROOT, "tools", "docs.py"), path])
+    if a.action == "serve":
+        docs_serve(os.path.join(path, "docs", "html"))
 
 
 def cmd_flash(a):
@@ -1017,6 +1161,10 @@ def main():
     sp.add_argument("--no-ide", action="store_true", help="do not refresh VS Code files")
     sp.set_defaults(fn=cmd_use)
 
+    sp = sub.add_parser("set", help="change settings in fw.env; without arguments, list them")
+    sp.add_argument("assignments", nargs="*", metavar="KEY=VALUE", help="KEY= goes back to the default")
+    sp.set_defaults(fn=cmd_set)
+
     add("build", cmd_build, "build all images for the board")
     add("clean", cmd_clean, "remove this board's build output")
     sp = add("vendor", cmd_vendor, "set up the project: .venv, and CMSIS core + device headers")
@@ -1054,8 +1202,11 @@ def main():
     sp.add_argument("-t", "--toolchain", choices=["gcc", "clang"])
 
     sp = sub.add_parser("docs", help="Markdown documentation in docs/, exported to HTML")
-    sp.add_argument("action", choices=["new", "build"],
-                    help="new: write what is missing under docs/; build: export to docs/html/")
+    sp.add_argument("action", choices=["new", "build", "serve", "stop", "password"],
+                    help="new: write what is missing under docs/; build: export to docs/html/; "
+                         "serve: build, then serve it in the background; stop: end the server; "
+                         "password: ask for a password that the server will require")
+    sp.add_argument("--clear", action="store_true", help="with password: remove it")
     sp.add_argument("path", nargs="?", help="a library directory (default: this project)")
     sp.set_defaults(fn=cmd_docs)
 

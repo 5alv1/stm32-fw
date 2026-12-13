@@ -5,6 +5,10 @@ Linux and for working on remote machines. There's no STM32CubeIDE, no CubeMX
 and no HAL: you get ARM's CMSIS core headers, ST's register headers, a Makefile,
 and a `./fw` command for building, flashing, debugging and the serial console.
 
+**About the name:** `fw` is short for *firmware*. It is the name of the
+command-line tool, and it also prefixes what belongs to the template: settings
+(`FW_BOARD`), macros (`FW_ARRAY_LEN`) and headers (`fw.h`).
+
 You configure it with plain C macros. Clock dividers, baud-rate registers and
 memory maps are worked out **at compile time**, and an impossible combination
 stops the build with a readable message, so the board never boots wrong:
@@ -96,6 +100,9 @@ variable, then `fw.env`, then the default.
 | `FW_GDB_REMOTE` | (empty) | `host:port` of a GDB server elsewhere; `fw debug` then starts none |
 | `FW_OPENOCD_INTERFACE` | `interface/stlink.cfg` | OpenOCD adapter config |
 | `FW_PORT`, `FW_BAUD` | auto, `115200` | serial console |
+| `FW_DOCS_HOST` | `127.0.0.1` | address `fw docs serve` binds; `0.0.0.0` lets other machines read |
+| `FW_DOCS_PORT` | `8000` | port of the docs server |
+| `FW_DOCS_PASSWORD_HASH` | (empty) | written by `fw docs password`, not by `fw set` |
 | `ARM_GCC_PREFIX` | `arm-none-eabi-` | e.g. `/opt/arm-gnu/bin/arm-none-eabi-` |
 | `VENDOR_DIR` | `vendor` | share one header checkout between projects |
 
@@ -294,7 +301,33 @@ exported to HTML in `docs/html/` (git-ignored).
 ./fw docs new                    # write docs/index.md for this project
 ./fw docs build                  # export; open docs/html/index.html
 ./fw docs build ../ssd1306       # a library on its own
+./fw docs serve                  # build, then serve in the background
+./fw docs stop
 ```
+
+The server listens on `127.0.0.1:8000` only. Over SSH, forward the port
+(`ssh -L 8000:localhost:8000 user@host`) and open <http://localhost:8000>. To
+change the address or port, `set` writes it to `fw.env`; run `serve` again to
+apply it:
+
+```sh
+./fw set FW_DOCS_HOST=0.0.0.0    # anyone on the network can read the docs
+./fw set FW_DOCS_HOST=           # back to the default
+./fw set                         # list every setting and where it comes from
+```
+
+To ask visitors for a password:
+
+```sh
+./fw docs password               # prompts twice; restarts a running server
+./fw docs password --clear       # no password again
+```
+
+The browser asks for a user name too; anything goes. `fw.env` keeps only a
+salted hash. The password applies on every address, localhost included. It
+travels **unencrypted** (plain HTTP), so it keeps casual visitors out but not
+someone who can watch the network. Across a network you don't trust, keep the
+default address and use the SSH tunnel.
 
 ```
 docs/index.md     start page (required): your project's, never overwritten

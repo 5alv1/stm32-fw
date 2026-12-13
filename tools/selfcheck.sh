@@ -105,6 +105,28 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t co
 rm -f build/selfcheck-lib.log
 rm -rf build/libcheck/demo
 
+# The docs server must refuse requests without the password, when it has one.
+echo "== docs server"
+python3 - <<'PY' && echo "  ok   password required, wrong one refused" || bad "docs server password"
+import base64, sys, threading, urllib.error, urllib.request
+sys.dont_write_bytecode = True
+sys.path.insert(0, "tools")
+import serve_docs
+serve_docs.Handler.log_message = lambda *a: None
+server = serve_docs.make_server(".", "127.0.0.1", 0, serve_docs.hash_password("secret"))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+def status(password=None, method="GET"):
+    req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/README.md", method=method)
+    if password:
+        req.add_header("Authorization", "Basic " + base64.b64encode(f"u:{password}".encode()).decode())
+    try:
+        return urllib.request.urlopen(req, timeout=10).status
+    except urllib.error.HTTPError as e:
+        return e.code
+got = [status(), status(method="HEAD"), status("wrong"), status("secret"), status("secret"), status("wrong")]
+sys.exit(0 if got == [401, 401, 401, 200, 200, 401] else f"got {got}")
+PY
+
 CLANGD=$(command -v clangd || command -v clangd-18 || command -v clangd-19 || true)
 if [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"
