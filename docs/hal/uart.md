@@ -93,7 +93,8 @@ uart_rx_start(UART_USART1, rx, 2u, on_byte);
 
 ## In the background
 
-`uart_write_dma` and `uart_read_dma`, see [DMA](dma.md).
+`uart_write_dma` and `uart_read_dma` need no setup beyond `uart_init`. There is a
+complete program under [UART, start to finish](dma.md#uart-start-to-finish).
 
 ## Instances
 

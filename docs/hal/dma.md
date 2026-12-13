@@ -16,13 +16,62 @@ else. Use it through the peripheral calls:
 
 Initialise the peripheral first (`uart_init`, `spi_init`, `adc_init`).
 
-```c
-static const char msg[] = "sent by DMA\r\n";
+## UART, start to finish
 
-uart_write_dma(UART_USART1, msg, sizeof msg - 1u);
-/* ... other work ... */
-dma_wait(UART_USART1_TX_DMA);
+There is no separate DMA setup call. Initialise the UART as usual; each
+`uart_*_dma` call enables the DMA clock, picks the channel and starts it.
+
+This whole `app/main.c` uses the console port, so it needs no wiring. It sends a
+message by DMA, then echoes what you type, received by DMA.
+
+```c
+#include "clock.h"
+#include "console.h"
+#include "fw_time.h"
+#include "gpio.h"
+#include "uart.h"
+
+/* The console's DMA routes. For another port write UART_USART1_TX_DMA etc. */
+#define TX_DMA FW_XCAT(BOARD_CONSOLE, _TX_DMA)
+#define RX_DMA FW_XCAT(BOARD_CONSOLE, _RX_DMA)
+
+static const char hello[] = "sent by DMA\r\n";
+static uint8_t ring[64];
+
+int main(void)
+{
+    board_early_init();
+    clock_init();
+    pins_init();
+    time_init();
+    console_init(); /* does the uart_init() of this port */
+    __enable_irq();
+
+    uart_write_dma(BOARD_CONSOLE, hello, sizeof hello - 1u);
+    dma_wait(TX_DMA); /* returns when the DMA has read the whole buffer */
+
+    uart_read_dma_circular(BOARD_CONSOLE, ring, sizeof ring);
+    size_t tail = 0;
+    for (;;) {
+        /* The DMA writes at `head`; everything before it is new. */
+        size_t head = (sizeof ring - dma_remaining(RX_DMA)) % sizeof ring;
+        while (tail != head) {
+            console_putc((char)ring[tail]);
+            tail = (tail + 1u) % sizeof ring;
+        }
+    }
+}
 ```
+
+For another port, replace `console_init()` with
+`uart_init(UART_USART1, 115200u)`, add its TX and RX pins to `BOARD_PINS`, and
+use `UART_USART1` in place of `BOARD_CONSOLE`.
+
+- Do not send with `console_puts` or `uart_write` while a DMA send is running.
+- The ring is overwritten if you do not read it in time, without any warning.
+- With TrustZone this is the non-secure `main`: leave out `clock_init()`.
+
+## ADC with a handler
 
 ```c
 static uint16_t samples[64];
