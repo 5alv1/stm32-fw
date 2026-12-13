@@ -535,6 +535,12 @@ ST's newest families need recent probe tools. OpenOCD 0.12 handles F0 and
 L5, including `stm32l4x trustzone`. Check that your OpenOCD or probe-rs knows
 the STM32G5 before relying on `fw flash` for it.
 
+## Continuous integration
+
+`.github/workflows/selfcheck.yml` runs `tools/selfcheck.sh` with both
+toolchains and clangd on every push to `master` and on every pull request. It
+fetches the latest CMSIS headers, so an upstream change can also turn it red.
+
 ## Verification status
 
 What has been checked, so you know what to trust:
