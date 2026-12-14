@@ -18,6 +18,9 @@ static inline void usart_ll_init(USART_TypeDef *u, uint32_t brr, bool rx_irq)
 static inline bool usart_ll_tx_ready(USART_TypeDef *u) { return u->SR & USART_SR_TXE; }
 static inline bool usart_ll_tx_done(USART_TypeDef *u) { return u->SR & USART_SR_TC; }
 static inline void usart_ll_tx(USART_TypeDef *u, uint8_t b) { u->DR = b; }
+/* Only an SR read followed by a DR write clears TC by itself, and DMA never
+ * reads SR. TC is cleared by writing 0; writing 1 leaves the other flags. */
+static inline void usart_ll_tx_done_clear(USART_TypeDef *u) { u->SR = ~USART_SR_TC; }
 
 static inline volatile void *usart_ll_tx_reg(USART_TypeDef *u) { return (volatile void *)(uintptr_t)&u->DR; }
 static inline volatile void *usart_ll_rx_reg(USART_TypeDef *u) { return (volatile void *)(uintptr_t)&u->DR; }

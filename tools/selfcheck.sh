@@ -68,7 +68,9 @@ done
 # arithmetic and clock_init() itself, then settings that must be refused.
 echo "== clock configurations"
 hse="-DCFG_CLK_SRC=CLK_SRC_HSE"
-for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=16000000u" \
+for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=8000000u" \
+           "nucleo_g564re -DCFG_SYSCLK_HZ=32000000u" \
+           "nucleo_l552ze_q -DCFG_SYSCLK_HZ=16000000u" \
            "nucleo_l552ze_q -DCFG_SYSCLK_HZ=24000000u" \
            "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=160000000u" \
@@ -89,8 +91,13 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_f030r8 -DSMOKE_USB|no USB device driver for this chip" \
             "nucleo_f401re -DSMOKE_USB|USB needs CFG_CLK_SRC=CLK_SRC_HSE" \
             "nucleo_f030r8 -DSMOKE_RNG|this chip has no random number generator" \
+            "nucleo_l552ze_q -DSMOKE_RNG -DCFG_SYSCLK_HZ=24000000u|the RNG needs HCLK above 26 MHz" \
+            "nucleo_l552ze_q -DSMOKE_USB -DCFG_SYSCLK_HZ=16000000u|USB needs HCLK above 26 MHz" \
             "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC" \
-            "nucleo_f030r8 -DSMOKE_HASH|this chip has no hash unit"; do
+            "nucleo_f030r8 -DSMOKE_HASH|this chip has no hash unit" \
+            "nucleo_f401re -DSMOKE_BAUD=1200u|baud rate not reachable" \
+            "nucleo_f030r8 -DCFG_CONSOLE_BAUD=600u|console baud rate not reachable" \
+            "nucleo_l552ze_q -DCFG_CONSOLE_BAUD=30000000u|console baud rate not reachable"; do
     cfg=${case%|*} msg=${case#*|}
     b=${cfg%% *} flags=${cfg#* }
     app=

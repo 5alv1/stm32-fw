@@ -27,6 +27,11 @@ Instance: `ADC_ADC1`.
 
 `adc_start_dma` for continuous conversion, see [DMA](dma.md).
 
+- `adc_init` on an ADC that is already on changes nothing, so it does not
+  interrupt a stream.
+- If the buffer stops filling (a DMA error or an overrun), `adc_stop_dma` then
+  `adc_start_dma` recovers: starting clears the overrun flag.
+
 ## Useful macros
 
 The ADC has no macros of its own. `ADC_ADC1_CLK_HZ` gives the bus clock it is

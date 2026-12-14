@@ -11,6 +11,7 @@
 static struct endpoint {
     bool open, stalled, pending, armed; /* pending: a packet waits for the host */
     uint16_t len, size;
+    uint32_t resets;                    /* data toggle set back to DATA0 */
     uint8_t data[64];
 } eps[2][4];
 static uint8_t address;
@@ -50,6 +51,7 @@ void usb_dcd_ep_send(uint8_t ep, const void *data, uint16_t len)
 {
     struct endpoint *e = ep_at(ep);
     CHECK((ep & 0x80u) && e->open && !e->pending && len <= e->size);
+    CHECK(!e->stalled); /* would end the halt on usb_fs */
     e->pending = true;
     e->len = len;
     if (len) {
@@ -60,7 +62,7 @@ void usb_dcd_ep_send(uint8_t ep, const void *data, uint16_t len)
 void usb_dcd_ep_receive(uint8_t ep)
 {
     struct endpoint *e = ep_at(ep);
-    CHECK(!(ep & 0x80u) && e->open);
+    CHECK(!(ep & 0x80u) && e->open && !e->stalled);
     e->armed = true;
 }
 
@@ -68,6 +70,7 @@ void usb_dcd_ep_stall(uint8_t ep, bool on)
 {
     struct endpoint *e = ep_at(ep);
     e->stalled = on;
+    e->resets += !on;
     e->pending = e->armed = false; /* drops the transfer */
 }
 
@@ -376,6 +379,59 @@ static void test_halt_suspend_reset(void)
     CHECK(usb_serial_write("x", 1u) == FW_ERR_NO_HOST);
 }
 
+/* A halted endpoint stays halted whatever the application does, and what it
+ * wrote is sent once the halt is over. */
+static void test_halt_holds(void)
+{
+    uint8_t d[64], packet[64] = {0};
+    enumerate();
+    reset_host();
+    CHECK(control_out(0x02u, 3u, 0u, 0x81u, NULL, 0u));
+    CHECK(usb_serial_write("held", 4u) == FW_OK);
+    CHECK(usb_serial_flush() == FW_ERR_TIMEOUT);
+    CHECK(ep_at(0x81u)->stalled && !ep_at(0x81u)->pending);
+    usb_event_suspend(true);
+    usb_event_suspend(false);
+    CHECK(ep_at(0x81u)->stalled && !ep_at(0x81u)->pending);
+    CHECK(control_out(0x02u, 1u, 0u, 0x81u, NULL, 0u));
+    drain();
+    CHECK(host_len == 4u && memcmp(host_got, "held", 4u) == 0);
+
+    /* OUT, halted while the buffer is full: reading makes room, no more. */
+    while (ep_at(0x01u)->armed) {
+        CHECK(give(0x01u, packet, 64u));
+    }
+    CHECK(control_out(0x02u, 3u, 0u, 0x01u, NULL, 0u));
+    while (usb_serial_getc() >= 0) {
+    }
+    CHECK(ep_at(0x01u)->stalled && !ep_at(0x01u)->armed);
+    CHECK(control_out(0x02u, 1u, 0u, 0x01u, NULL, 0u) && ep_at(0x01u)->armed);
+    CHECK(control_in(0x82u, 0u, 0u, 0x01u, d, 2u) == 2 && d[0] == 0u);
+}
+
+/* SET_INTERFACE: the endpoints of that interface, and only those, go back to
+ * DATA0 and lose their halt. */
+static void test_set_interface(void)
+{
+    uint8_t d[64];
+    enumerate();
+    reset_host();
+    uint32_t out = ep_at(0x01u)->resets, in = ep_at(0x81u)->resets;
+    uint32_t notify = ep_at(0x82u)->resets;
+    CHECK(control_out(0x01u, 11u, 0u, 1u, NULL, 0u));
+    CHECK(ep_at(0x01u)->resets == out + 1u && ep_at(0x81u)->resets == in + 1u);
+    CHECK(ep_at(0x82u)->resets == notify && ep_at(0x01u)->armed);
+    CHECK(control_out(0x01u, 11u, 0u, 0u, NULL, 0u));
+    CHECK(ep_at(0x82u)->resets == notify + 1u && ep_at(0x81u)->resets == in + 1u);
+
+    CHECK(control_out(0x02u, 3u, 0u, 0x81u, NULL, 0u));
+    CHECK(usb_serial_write("z", 1u) == FW_OK);
+    CHECK(control_out(0x01u, 11u, 0u, 1u, NULL, 0u) && !ep_at(0x81u)->stalled);
+    drain();
+    CHECK(host_len == 1u && host_got[0] == 'z');
+    CHECK(control_in(0x82u, 0u, 0u, 0x81u, d, 2u) == 2 && d[0] == 0u);
+}
+
 /* Anything a broken or hostile host might do, in any order. The checks in the
  * fake controller and the sanitiser watch; afterwards enumeration must work. */
 static uint32_t seed = 1u;
@@ -454,6 +510,8 @@ int main(void)
     test_receive();
     test_send();
     test_halt_suspend_reset();
+    test_halt_holds();
+    test_set_interface();
     test_random();
     return 0;
 }

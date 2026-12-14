@@ -25,9 +25,15 @@
     ((uint32_t)(((uint64_t)FW_XCAT(inst, _BRR_MUL) * FW_XCAT(inst, _CLK_HZ) +       \
                  (baud) / 2u) / (baud)))
 
+/* Whether the divider fits: USART_BRR has 16 bits, from 16 up. An LPUART
+ * (BRR_MUL 256) has 20, and values under 0x300 are forbidden. */
+#define UART_BRR_OK(inst, baud)                                                     \
+    (UART_BRR(inst, baud) >= (FW_XCAT(inst, _BRR_MUL) == 256u ? 0x300u : 16u) &&    \
+     UART_BRR(inst, baud) <= (FW_XCAT(inst, _BRR_MUL) == 256u ? 0xFFFFFu : 0xFFFFu))
+
 #define uart_init(inst, baud)                                                       \
     do {                                                                            \
-        FW_STATIC_ASSERT(UART_BRR(inst, baud) >= 16u && UART_BRR(inst, baud) <= 0xFFFFFu, \
+        FW_STATIC_ASSERT(UART_BRR_OK(inst, baud),                                   \
                          "baud rate not reachable from this peripheral clock");     \
         FW_XCAT(inst, _CLK_ENABLE)();                                               \
         uart_setup(FW_XCAT(inst, _REG), UART_BRR(inst, baud));                      \

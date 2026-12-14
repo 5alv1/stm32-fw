@@ -21,6 +21,9 @@ static inline void rtc_ll_clear(uint32_t flag)
 #ifdef RTC_CR_WUTE
 #define RTC_LL_CLEAR_WAKEUP() rtc_ll_clear(RTC_ISR_WUTF)
 #define RTC_LL_WUT_WRITABLE   RTC_ISR_WUTWF
+#define RTC_LL_WAKE_EXPIRED() (RTC->ISR & RTC_ISR_WUTF)
+#else
+#define RTC_LL_WAKE_EXPIRED() (RTC->ISR & RTC_ISR_ALRAF)
 #endif
 
 #endif

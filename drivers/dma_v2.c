@@ -72,6 +72,14 @@ void dma_ll_stop(uint32_t route)
 {
     CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
     STREAM(route)->CR &= ~DMA_SxCR_EN;
+    /* The item in flight is still moved; EN reads 1 until it has been. */
+    (void)fw_wait_clear(&STREAM(route)->CR, DMA_SxCR_EN);
+}
+
+void dma_ll_irq_off(uint32_t route)
+{
+    CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
+    STREAM(route)->CR &= ~(DMA_SxCR_TCIE | DMA_SxCR_HTIE | DMA_SxCR_TEIE);
 }
 
 IRQn_Type dma_ll_irqn(uint32_t route)

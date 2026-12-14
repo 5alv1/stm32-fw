@@ -101,6 +101,8 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         RCC->APBENR1 |= RCC_APBENR1_PWREN; \
         (void)RCC->APBENR1;              \
     } while (0)
+/* The wake-up clock needs no more flash wait states than the PLL's. */
+#define CHIP_PWR_BEFORE_STOP()    ((void)0)
 /* RCC has no say here: PWR_CR1.LPMS picks the mode (Stop 1, or Standby). */
 #define CHIP_PWR_SET_STOP()       (PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | 1u)
 #define CHIP_PWR_SET_STANDBY()    (PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | 3u)
@@ -290,6 +292,8 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         RCC->APBENR1 |= RCC_APBENR1_PWREN | RCC_APBENR1_RTCAPBEN; \
         (void)RCC->APBENR1;                \
         PWR->CR1 |= PWR_CR1_DBP;           \
+        while (!(PWR->CR1 & PWR_CR1_DBP)) { \
+        }                                  \
     } while (0)
 #define CHIP_RTC_EXTI_ENABLE() ((void)0)
 #define CHIP_RTC_EXTI_CLEAR()  ((void)0)

@@ -5,6 +5,7 @@
 #define FW_USB_FS_V2_H
 
 #include "fw.h"
+#include "status.h"
 
 #if FW_USB_VERSION == 2 /* empty elsewhere, so an editor can open it */
 
@@ -53,6 +54,14 @@ static inline void usb_ll_buffers(uint32_t n, uint32_t tx, uint32_t rx)
 static inline void usb_ll_tx_count(uint32_t n, uint32_t len)
 {
     usb_ll_pma(8u * n)[0] = (usb_ll_pma(8u * n)[0] & 0xFFFFu) | len << 16;
+}
+
+/* This peripheral raises VTRX before it has finished writing the packet and
+ * its count, so wait before reading either (ST's USB_DRD_GET_EP_RX_CNT does).
+ * 800 ns are wanted at full speed; this is at least 1 us at any core clock. */
+static inline void usb_ll_rx_wait(void)
+{
+    fw_delay_us(1u);
 }
 
 static inline uint32_t usb_ll_rx_count(uint32_t n)

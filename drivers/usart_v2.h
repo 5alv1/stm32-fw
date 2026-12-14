@@ -30,6 +30,7 @@ static inline void usart_ll_init(USART_TypeDef *u, uint32_t brr, bool rx_irq)
 static inline bool usart_ll_tx_ready(USART_TypeDef *u) { return u->ISR & USART_ISR_TXE; }
 static inline bool usart_ll_tx_done(USART_TypeDef *u) { return u->ISR & USART_ISR_TC; }
 static inline void usart_ll_tx(USART_TypeDef *u, uint8_t b) { u->TDR = b; }
+static inline void usart_ll_tx_done_clear(USART_TypeDef *u) { u->ICR = USART_ICR_TCCF; }
 
 static inline volatile void *usart_ll_tx_reg(USART_TypeDef *u) { return (volatile void *)(uintptr_t)&u->TDR; }
 static inline volatile void *usart_ll_rx_reg(USART_TypeDef *u) { return (volatile void *)(uintptr_t)&u->RDR; }

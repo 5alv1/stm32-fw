@@ -97,7 +97,8 @@ size_t dma_remaining(uint32_t route);
 enum fw_status dma_wait(uint32_t route);
 void dma_stop(uint32_t route);
 /* Call `handler` from the channel's interrupt. Set it before dma_start();
- * NULL goes back to polling. A DMA*_IRQHandler of your own replaces this. */
+ * NULL goes back to polling, also while a transfer runs. A DMA*_IRQHandler of
+ * your own replaces this. */
 void dma_on_event(uint32_t route, uint32_t priority, dma_fn handler);
 #define dma_on_event(route, priority, handler)                                        \
     do {                                                                              \

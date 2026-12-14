@@ -27,9 +27,13 @@ bool usb_class_setup(const struct usb_setup *s, uint8_t *reply, uint16_t *len);
 bool usb_class_data(const struct usb_setup *s, const uint8_t *data, uint16_t len);
 void usb_class_received(uint8_t ep, const uint8_t *data, uint16_t len);
 void usb_class_sent(uint8_t ep);
+/* An endpoint is back in its default state (its halt was ended, or
+ * SET_INTERFACE): what the controller held for it is gone. */
 void usb_class_halt_cleared(uint8_t ep);
 
 /* A host has selected the configuration and the bus is not suspended. */
 bool usb_core_configured(void);
+/* The host has halted the endpoint: do not send or receive on it. */
+bool usb_core_halted(uint8_t ep);
 
 #endif

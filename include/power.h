@@ -22,10 +22,12 @@ static inline void pwr_sleep(void)
 }
 
 /* Sleeps in Stop mode until an EXTI interrupt (gpio_irq_enable), then restores
- * the clock tree with clock_init(). millis() does not advance meanwhile. */
+ * the clock tree with clock_init(). millis() does not advance meanwhile.
+ * Returns at once if an enabled interrupt is already pending. */
 void pwr_stop(void);
 
-/* Standby until a rising edge on one of the pins, or a reset. Does not return. */
+/* Standby until a rising edge on one of the pins, or a reset. Does not return.
+ * Disables SysTick and every interrupt, so that none can hold the chip awake. */
 #define pwr_standby(pins)                                                  \
     do {                                                                   \
         FW_STATIC_ASSERT(((pins) & ~CHIP_WAKEUP_PINS) == 0u,               \

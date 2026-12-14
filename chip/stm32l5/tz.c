@@ -11,10 +11,17 @@
 #include <arm_cmse.h>
 
 #include "gpio.h"
+#include "rtc.h"
 #include "tz.h"
 
 #if !defined(__ARM_FEATURE_CMSE) || __ARM_FEATURE_CMSE != 3
 #error "tz.c belongs to the secure image (compile with -mcmse)"
+#endif
+
+/* 0: the RTC stays secure and untouched, and rtc.h does not work in the
+ * non-secure image. */
+#ifndef CFG_TZ_NS_RTC
+#define CFG_TZ_NS_RTC 1
 #endif
 
 #define SRAM_BLOCK 256u /* MPCBB granularity */
@@ -30,6 +37,48 @@ static void sram_set_nonsecure(GTZC_MPCBB_TypeDef *mpcbb, uint32_t first_block, 
     }
 }
 
+#if CFG_TZ_NS_RTC
+/* Waits for an oscillator without millis(), which the secure image has not
+ * started: several seconds at any clock, enough for a crystal. */
+static void wait_ready(const volatile uint32_t *reg, uint32_t ready)
+{
+    for (uint32_t n = 0; n < 40000000u && !(*reg & ready); n++) {
+    }
+}
+
+/* Selects the RTC's clock and hands the RTC to the non-secure world.
+ *
+ * The selection has to happen here: in the boot in which the RTC is released or
+ * the backup domain reset, the non-secure world can neither see nor change the
+ * RTC bits of RCC_BDCR (L552). Another source than CFG_RTC_CLOCK is replaced
+ * by a backup domain reset, as rtc_init() does without TrustZone. */
+static void release_rtc(void)
+{
+    CHIP_RTC_UNLOCK_BACKUP();
+    uint32_t wanted = (uint32_t)CFG_RTC_CLOCK << CHIP_RTC_SEL_POS;
+    uint32_t selected = CHIP_RTC_BDCR & CHIP_RTC_SEL_MASK;
+    if (selected != wanted) {
+        if (selected != 0u) {
+            uint32_t keep = CHIP_RTC_BDCR & CHIP_RTC_KEEP;
+            CHIP_RTC_BDCR |= CHIP_RTC_BDRST;
+            CHIP_RTC_BDCR &= ~CHIP_RTC_BDRST;
+            CHIP_RTC_BDCR = keep;
+        }
+#if CFG_RTC_CLOCK == RTC_CLK_LSE
+        CHIP_RTC_BDCR |= CHIP_RTC_LSEON;
+        wait_ready(&CHIP_RTC_BDCR, CHIP_RTC_LSERDY);
+#else
+        CHIP_RTC_LSI_REG |= CHIP_RTC_LSION;
+        wait_ready(&CHIP_RTC_LSI_REG, CHIP_RTC_LSIRDY);
+#endif
+        CHIP_RTC_BDCR |= wanted;
+    }
+    CHIP_RTC_BDCR |= CHIP_RTC_RTCEN;
+    RTC->SMCR = RTC_SMCR_DECPROT | RTC_SMCR_INITDPROT | RTC_SMCR_CALDPROT | RTC_SMCR_TSDPROT |
+                RTC_SMCR_WUTDPROT | RTC_SMCR_ALRADPROT | RTC_SMCR_ALRBDPROT;
+}
+#endif
+
 void tz_init(void)
 {
     /* 1. SAU, SecureFault, non-secure FPU access (core/tz_m33.c). */
@@ -44,11 +93,10 @@ void tz_init(void)
     /* 2b/2c. NS pins and interrupts. Peripherals reset to non-secure (TZSC). */
     tz_release_board();
 
-    /* 2d. The RTC is the exception: secure after reset (SMCR.DECPROT = 0).
-     * Hand all of it over, so rtc.h works in the non-secure image. */
-    CHIP_RTC_UNLOCK_BACKUP();
-    RTC->SMCR = RTC_SMCR_DECPROT | RTC_SMCR_INITDPROT | RTC_SMCR_CALDPROT | RTC_SMCR_TSDPROT |
-                RTC_SMCR_WUTDPROT | RTC_SMCR_ALRADPROT | RTC_SMCR_ALRBDPROT;
+    /* 2d. The RTC is the exception: secure after reset (SMCR.DECPROT = 0). */
+#if CFG_TZ_NS_RTC
+    release_rtc();
+#endif
 
     __DSB();
     __ISB();

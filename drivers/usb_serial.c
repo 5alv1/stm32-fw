@@ -79,7 +79,7 @@ static void unlock(uint32_t masked)
 /* Both run in the interrupt, or with it locked out. */
 static void arm_rx(void)
 {
-    if (usb_core_configured() && !port.rx_armed &&
+    if (usb_core_configured() && !port.rx_armed && !usb_core_halted(EP_OUT) &&
         RX_SIZE - (port.rx_head - port.rx_tail) >= USB_PACKET_SIZE) {
         port.rx_armed = true;
         usb_dcd_ep_receive(EP_OUT);
@@ -88,7 +88,8 @@ static void arm_rx(void)
 
 static void kick_tx(void)
 {
-    if (!usb_core_configured() || port.tx_busy) {
+    if (!usb_core_configured() || port.tx_busy || usb_core_halted(EP_IN)) {
+        /* What is in the buffer waits there until the halt is ended. */
         return;
     }
     uint32_t n = port.tx_head - port.tx_tail;
@@ -190,7 +191,7 @@ void usb_class_sent(uint8_t ep)
     }
 }
 
-/* Ending a halt drops what the controller held. */
+/* Ending a halt (or SET_INTERFACE) drops what the controller held. */
 void usb_class_halt_cleared(uint8_t ep)
 {
     if (ep == EP_IN) {

@@ -15,7 +15,9 @@ Picks the fastest clock that does not exceed `max_hz` (the bus clock divided by
 | 2 | 1 | 0 |
 | 3 | 1 | 1 |
 
-Both `max_hz` and `mode` must be constants.
+Both `max_hz` and `mode` must be constants. From `spi_init` on, the port
+drives SCK and MOSI between transfers too, so they do not float while a device
+is selected.
 
 ## `spi_transfer`
 

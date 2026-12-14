@@ -7,8 +7,10 @@ void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
     /* Software NSS held high, set before MASTER so no mode fault fires. */
     s->CR1 = SPI_CR1_SSI;
     s->CFG1 = (7u << SPI_CFG1_DSIZE_Pos) | (div_bits << SPI_CFG1_MBR_Pos);
-    s->CFG2 = SPI_CFG2_MASTER | SPI_CFG2_SSM | ((mode & 2u) ? SPI_CFG2_CPOL : 0u) |
-              ((mode & 1u) ? SPI_CFG2_CPHA : 0u);
+    /* AFCNTR: keep driving the pins while SPE is off, as it is around every
+     * DMA transfer; a floating SCK can clock a selected device. */
+    s->CFG2 = SPI_CFG2_MASTER | SPI_CFG2_SSM | SPI_CFG2_AFCNTR |
+              ((mode & 2u) ? SPI_CFG2_CPOL : 0u) | ((mode & 1u) ? SPI_CFG2_CPHA : 0u);
     s->CR2 = 0; /* TSIZE = 0: endless transfer, one CSTART covers every call */
     s->CR1 |= SPI_CR1_SPE;
     s->CR1 |= SPI_CR1_CSTART;

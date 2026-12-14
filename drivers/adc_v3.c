@@ -39,7 +39,8 @@ static void select_channel(ADC_TypeDef *a, unsigned channel)
     }
     ADC_PRESELECT(a, channel);
     a->SQR1 = (uint32_t)channel << ADC_SQR1_SQ1_Pos; /* L = 0: one conversion */
-    a->ISR = ADC_ISR_EOC | ADC_ISR_EOS;
+    /* OVR too: while it is set, an overrun from an earlier stream blocks DMA. */
+    a->ISR = ADC_ISR_EOC | ADC_ISR_EOS | ADC_ISR_OVR;
 }
 
 enum fw_status adc_read(ADC_TypeDef *a, unsigned channel, uint16_t *value)

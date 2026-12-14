@@ -67,6 +67,11 @@ static inline void usb_ll_write(uint32_t offset, const uint8_t *from, uint32_t l
     }
 }
 
+/* Between seeing CTR_RX and reading the count and data: nothing to wait for. */
+static inline void usb_ll_rx_wait(void)
+{
+}
+
 static inline void usb_ll_read(uint8_t *to, uint32_t offset, uint32_t len)
 {
     const volatile uint16_t *from = usb_ll_pma(offset);

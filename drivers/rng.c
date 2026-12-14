@@ -1,26 +1,36 @@
-/* rng.c - the true random number generator of the L5 and G5 (see rng.h), left
- * in its reset configuration. */
+/* rng.c - the true random number generator of the L5 and G5 (see rng.h), set
+ * up with ST's values for NIST SP 800-90B (chip.h). */
 #include "rng.h"
 
 #define FAULTS (RNG_SR_SEIS | RNG_SR_CEIS | RNG_SR_SECS | RNG_SR_CECS)
 
+/* Writes the configuration and enables the generator. The fields only take a
+ * write that has CONDRST set, and the health test registers only while it stays
+ * set; clearing it restarts the conditioning with fresh noise, which is also
+ * the way out of a seed error. A wait that fails shows up in rng_read(). */
+static void configure(void)
+{
+#ifdef RNG_SR_BUSY
+    (void)fw_wait_clear(&RNG->SR, RNG_SR_BUSY);
+#endif
+    RNG->CR = CHIP_RNG_CR | RNG_CR_CONDRST; /* RNGEN off */
+    CHIP_RNG_WRITE_TESTS();
+    RNG->CR = CHIP_RNG_CR;
+    (void)fw_wait_clear(&RNG->CR, RNG_CR_CONDRST);
+    RNG->CR = CHIP_RNG_CR | RNG_CR_RNGEN;
+}
+
 void rng_setup(void)
 {
     RNG_CLK_ENABLE();
-    RNG->CR |= RNG_CR_RNGEN;
+    configure();
 }
 
-/* After a fault: clear the flags and reset the conditioning, which starts over
- * with fresh noise. */
+/* After a fault. */
 static void restart(void)
 {
+    configure();
     RNG->SR &= ~(RNG_SR_SEIS | RNG_SR_CEIS);
-    uint32_t cr = RNG->CR & ~RNG_CR_RNGEN;
-    RNG->CR = cr | RNG_CR_CONDRST;
-    RNG->CR = cr & ~RNG_CR_CONDRST;
-    for (uint32_t n = 0; n < 100000u && (RNG->CR & RNG_CR_CONDRST); n++) {
-    }
-    RNG->CR = (cr & ~RNG_CR_CONDRST) | RNG_CR_RNGEN;
 }
 
 enum fw_status rng_read(void *buf, size_t len)

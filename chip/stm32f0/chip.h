@@ -56,6 +56,7 @@
 FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32F0 runs at 48 MHz at most");
 #if CLK_USE_PLL
 FW_STATIC_ASSERT(CFG_PLL_MUL >= 2u && CFG_PLL_MUL <= 16u, "PLLMUL out of range x2..x16");
+FW_STATIC_ASSERT(CFG_SYSCLK_HZ >= 16000000u, "PLL output below 16 MHz");
 FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
                  "CFG_SYSCLK_HZ must be a multiple of the PLL input (4 MHz from HSI)");
 #endif
@@ -91,6 +92,8 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
         RCC->APB1ENR |= RCC_APB1ENR_PWREN;     \
         (void)RCC->APB1ENR;                    \
     } while (0)
+/* The wake-up clock needs no more flash wait states than the PLL's. */
+#define CHIP_PWR_BEFORE_STOP()    ((void)0)
 /* Stop with the regulator in low-power mode; PDDS picks Standby instead. */
 #define CHIP_PWR_SET_STOP()       (PWR->CR = (PWR->CR & ~PWR_CR_PDDS) | PWR_CR_LPDS)
 #define CHIP_PWR_SET_STANDBY()    (PWR->CR |= PWR_CR_PDDS)
@@ -258,6 +261,8 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
         RCC->APB1ENR |= RCC_APB1ENR_PWREN; \
         (void)RCC->APB1ENR;                \
         PWR->CR |= PWR_CR_DBP;             \
+        while (!(PWR->CR & PWR_CR_DBP)) {  \
+        }                                  \
     } while (0)
 #define CHIP_RTC_EXTI_ENABLE() (EXTI->RTSR |= 1u << 17, EXTI->IMR |= 1u << 17)
 #define CHIP_RTC_EXTI_CLEAR()  (EXTI->PR = 1u << 17)

@@ -5,6 +5,11 @@
  *   <= 100 kHz     1 : 1         250 + 1000 ns
  *   <= 400 kHz     2 : 1         100 +  300 ns
  *
+ * Data hold (SDADEL) covers the slowest SCL fall the bus allows, 300 ns:
+ *   SDADEL x tPRESC >= tf - tAF(min) - 3 kernel clocks
+ * with the analog filter's minimum delay tAF = 50 ns and no digital filter
+ * (the formula in ST's BSP bus drivers, I2C_Compute_PRESC_SCLDEL_SDADEL).
+ *
  * The real bus runs a little slower than asked (the block adds sync delays). */
 #ifndef FW_I2C_V2_H
 #define FW_I2C_V2_H
@@ -28,9 +33,14 @@
 #define I2C_PRESC(clk, hz) \
     I2C_MAX(I2C_DIV_UP(I2C_LOW(clk, hz), 256u), I2C_DIV_UP(I2C_SETUP(clk, hz), 16u))
 
+/* 300 - 50 ns in kernel clocks, of which synchronisation takes 3. */
+#define I2C_FALL(clk) ((uint32_t)I2C_DIV_UP((uint64_t)(clk) * 250u, 1000000000u))
+#define I2C_HOLD(clk) (I2C_FALL(clk) > 3u ? I2C_FALL(clk) - 3u : 0u)
+
 #define I2C_TIMING(clk, hz)                                                          \
     (((I2C_PRESC(clk, hz) - 1u) << I2C_TIMINGR_PRESC_Pos) |                          \
      ((I2C_DIV_UP(I2C_SETUP(clk, hz), I2C_PRESC(clk, hz)) - 1u) << I2C_TIMINGR_SCLDEL_Pos) | \
+     (I2C_DIV_UP(I2C_HOLD(clk), I2C_PRESC(clk, hz)) << I2C_TIMINGR_SDADEL_Pos) |      \
      ((I2C_DIV_UP(I2C_HIGH(clk, hz), I2C_PRESC(clk, hz)) - 1u) << I2C_TIMINGR_SCLH_Pos) |    \
      ((I2C_DIV_UP(I2C_LOW(clk, hz), I2C_PRESC(clk, hz)) - 1u) << I2C_TIMINGR_SCLL_Pos))
 

@@ -16,10 +16,20 @@ if (rng_read(nonce, sizeof nonce) != FW_OK) {
 }
 ```
 
+On the L552 the generator does not work in voltage range 2 (datasheet DS12737,
+"modes overview"), where the chip starts and stays up to 26 MHz: `rng_init()`
+is a build error unless `CFG_SYSCLK_HZ` is above 26 MHz. The hash unit has no
+such restriction.
+
 On a fault `rng_read` returns `FW_ERR_ENTROPY`, zeroes the buffer and restarts
-the generator for the next call. The generator keeps its reset configuration,
-which is not the one ST's certification reports were made with. With TrustZone,
-each image that uses it calls `rng_init` itself.
+the generator for the next call. With TrustZone, each image that uses it calls
+`rng_init` itself.
+
+`rng_init` sets the generator up with ST's values for NIST SP 800-90B (`chip.h`
+says where each comes from): on the L552 those of `HAL_RNG_Init` (AN4230), on
+the G564 the values the device header calls the NIST candidate certification
+ones, which clock the noise source at 48 MHz / 32. This is not a certification
+of your product, and neither setting has been run on hardware yet.
 
 ## Useful macros
 
@@ -27,3 +37,4 @@ each image that uses it calls `rng_init` itself.
 |---|---|
 | `FW_RNG_VERSION` | Nonzero where there is a generator |
 | `RNG_CLK_ENABLE()` | Starts HSI48 and clocks the generator; `rng_init` does it |
+| `CHIP_RNG_CR` | The configuration written to `RNG->CR` |

@@ -8,6 +8,11 @@ void clock_init(void);
 
 Brings the chip to `CFG_SYSCLK_HZ` from `CFG_CLK_SRC`. Call it first, before any
 peripheral is set up. In a TrustZone build only the secure image calls it.
+It may be called again: if the PLL already drives the system it first switches
+to the HSI.
+
+CMSIS's `SystemCoreClock` follows it. In a TrustZone non-secure image the
+variable starts at `HCLK_HZ`, since the secure image has set the clocks up.
 
 The resulting frequencies are compile-time constants you can use directly:
 

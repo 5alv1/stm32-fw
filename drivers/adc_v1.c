@@ -34,7 +34,8 @@ static void select_channel(ADC_TypeDef *a, unsigned channel)
     for (uint32_t n = 0; n < 1000u && !(a->ISR & ADC_ISR_CCRDY); n++) {
     }
 #endif
-    a->ISR = ADC_ISR_EOC | ADC_ISR_EOS;
+    /* OVR too: while it is set, an overrun from an earlier stream blocks DMA. */
+    a->ISR = ADC_ISR_EOC | ADC_ISR_EOS | ADC_ISR_OVR;
 }
 
 enum fw_status adc_read(ADC_TypeDef *a, unsigned channel, uint16_t *value)

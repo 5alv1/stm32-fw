@@ -107,6 +107,7 @@ static void endpoint_event(uint32_t n)
     }
     if (reg & LL_EP_CTR_RX) {
         uint8_t packet[USB_PACKET_SIZE];
+        usb_ll_rx_wait();
         uint32_t len = usb_ll_rx_count(n);
         if (len > sizeof packet) {
             len = sizeof packet;

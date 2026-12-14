@@ -19,12 +19,15 @@ void pwr_stop(void)
     CHIP_PWR_CLK_ENABLE();
     CHIP_PWR_CLEAR_WAKEUP();
     CHIP_PWR_SET_STOP();
+    CHIP_PWR_BEFORE_STOP();
     SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
     __DSB();
     __WFI();
     SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
 
-    clock_init(); /* Stop leaves the chip on an internal oscillator */
+    /* Stop leaves the chip on an internal oscillator. If the wait ended before
+     * Stop was entered the PLL still runs, which clock_init() copes with. */
+    clock_init();
     SysTick->CTRL |= tick;
     __set_PRIMASK(primask);
 }
@@ -33,6 +36,16 @@ void pwr_stop(void)
 void pwr_standby_enter(uint32_t pins)
 {
     __disable_irq();
+    /* A pending interrupt ends WFI at once and, masked, stays pending: the chip
+     * would never power down. Silence them all; Standby is left by a reset, and
+     * its wake-up sources do not go through the NVIC. In a TrustZone non-secure
+     * image this reaches that world's interrupts, the only ones it uses. */
+    SysTick->CTRL = 0u;
+    for (size_t i = 0; i < FW_ARRAY_LEN(NVIC->ICER); i++) {
+        NVIC->ICER[i] = 0xFFFFFFFFu;
+        NVIC->ICPR[i] = 0xFFFFFFFFu;
+    }
+    SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
     CHIP_PWR_CLK_ENABLE();
     CHIP_PWR_WAKEUP_ENABLE(pins);
     /* After enabling: that alone can set a wake-up flag. */

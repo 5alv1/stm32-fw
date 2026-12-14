@@ -34,7 +34,9 @@ void usb_dcd_ep_send(uint8_t ep, const void *data, uint16_t len);
  * then the endpoint answers NAK. */
 void usb_dcd_ep_receive(uint8_t ep);
 /* Stalling, and ending a stall, drop a transfer in progress. Ending one also
- * resets the data toggle. On endpoint 0 the next SETUP ends it. */
+ * resets the data toggle. On endpoint 0 the next SETUP ends it. Sending or
+ * receiving on a stalled endpoint is not allowed: on some controllers that
+ * ends the stall. */
 void usb_dcd_ep_stall(uint8_t ep, bool stall);
 
 /* ------------------------------------------------- the driver reports ---- */

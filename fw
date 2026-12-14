@@ -1139,11 +1139,15 @@ G5_FLASH = 0x40022000
 G5_OPTKEYR, G5_OPTCR, G5_SR = G5_FLASH + 0x00C, G5_FLASH + 0x01C, G5_FLASH + 0x020
 G5_OPTSR2_PRG, G5_OPTSR2_CUR = G5_FLASH + 0x074, G5_FLASH + 0x070
 G5_SECWM1R_PRG, G5_SECWM2R_PRG = G5_FLASH + 0x0E4, G5_FLASH + 0x1E4
-G5_SECWM1R_CUR = G5_FLASH + 0x0E0
+G5_SECWM1R_CUR, G5_SECWM2R_CUR = G5_FLASH + 0x0E0, G5_FLASH + 0x1E0
 G5_TZEN_ENABLED = 0xB4            # FLASH_OPTSR2.TZEN[31:24]; 0xC3 = disabled (from the DFP SVD)
-# Option-byte unlock sequence. NOT in the CMSIS headers or the DFP: this is the
-# value ST documents for the H5 flash controller. Check it against the G5
-# reference manual before the first '--yes'.
+# Option-byte unlock sequence: LL_FLASH_OB_OPTKEY1/2 in ST's
+# stm32g5xx_ll_flash.h (stm32g5xx-drivers).
+# UNVERIFIED: ST's HAL only sets the secure watermarks from secure code, and
+# this writes SECWMxR_PRG through the non-secure registers while TZEN is still
+# disabled, together with TZEN. The writes might be ignored, leaving whatever
+# watermark TZEN = 1 starts with (possibly all flash secure). Check the G5
+# reference manual before the first '--yes', and the values printed after it.
 G5_OPT_KEYS = (0x08192A3B, 0x4C5D6E7F)
 
 
@@ -1165,7 +1169,8 @@ def _provision_g5(info):
            f"mww {G5_OPTCR:#x} 0x2; "      # OPTSTRT
            f"while {{[read_memory {G5_SR:#x} 32 1] & 1}} {{ sleep 10 }}; "
            "reset halt; "
-           f"echo \"OPTSR2_CUR / SECWM1R_CUR after reset:\"; mdw {G5_OPTSR2_CUR:#x}; mdw {G5_SECWM1R_CUR:#x}; "
+           f"echo \"OPTSR2_CUR / SECWM1R_CUR / SECWM2R_CUR after reset:\"; "
+           f"mdw {G5_OPTSR2_CUR:#x}; mdw {G5_SECWM1R_CUR:#x}; mdw {G5_SECWM2R_CUR:#x}; "
            "shutdown")
     what = (f"TZEN = 0xB4 (FLASH_OPTSR2), bank 1 pages 0..{pend} secure ({s_flash // 1024} KB, "
             "8 KB pages), bank 2 non-secure")

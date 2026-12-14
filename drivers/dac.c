@@ -8,6 +8,10 @@ void dac_setup(DAC_TypeDef *d, unsigned channel)
     /* The interface needs telling how fast its bus is. */
     d->MCR = (d->MCR & ~DAC_MCR_HFSEL) | CHIP_DAC_HFSEL;
 #endif
+#ifdef DAC_CR_HFSEL
+    /* The same, but in CR (L5). Set before the channel is enabled. */
+    d->CR = (d->CR & ~DAC_CR_HFSEL) | CHIP_DAC_CR_HFSEL;
+#endif
     d->CR |= channel == 1u ? DAC_CR_EN1 : DAC_CR_EN1 << 16;
     fw_delay_us(10u); /* tWAKEUP */
 }

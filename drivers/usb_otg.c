@@ -33,17 +33,28 @@ static uint16_t out_len[EP_COUNT];
 static bool out_ready[EP_COUNT];
 static void (*volatile service)(void); /* set by init, so an unused USB costs little */
 
+/* Waits, but not for ever: this runs in the interrupt, where millis() may
+ * stand still. */
+static void wait_bits(const volatile uint32_t *reg, uint32_t mask, uint32_t value)
+{
+    for (uint32_t n = 0; n < 100000u && (*reg & mask) != value; n++) {
+    }
+}
+
 static void flush_tx(uint32_t fifo) /* 0x10: all of them */
 {
+    wait_bits(&OTG->GRSTCTL, USB_OTG_GRSTCTL_AHBIDL, USB_OTG_GRSTCTL_AHBIDL);
     OTG->GRSTCTL = USB_OTG_GRSTCTL_TXFFLSH | fifo << USB_OTG_GRSTCTL_TXFNUM_Pos;
-    for (uint32_t n = 0; n < 100000u && (OTG->GRSTCTL & USB_OTG_GRSTCTL_TXFFLSH); n++) {
-    }
+    wait_bits(&OTG->GRSTCTL, USB_OTG_GRSTCTL_TXFFLSH, 0u);
 }
 
 static void disable_in(uint32_t n)
 {
     if (EP_IN(n)->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
-        EP_IN(n)->DIEPCTL |= USB_OTG_DIEPCTL_EPDIS | USB_OTG_DIEPCTL_SNAK;
+        EP_IN(n)->DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
+        EP_IN(n)->DIEPCTL |= USB_OTG_DIEPCTL_EPDIS;
+        /* A disable still pending would also cancel the next transfer. */
+        wait_bits(&EP_IN(n)->DIEPCTL, USB_OTG_DIEPCTL_EPENA, 0u);
     }
     flush_tx(n);
     EP_IN(n)->DIEPINT = 0xFFu;
@@ -231,19 +242,13 @@ __attribute__((weak)) void CHIP_USB_ISR(void)
     service();
 }
 
-static void wait_reset_bits(uint32_t mask, uint32_t value)
-{
-    for (uint32_t n = 0; n < 100000u && (OTG->GRSTCTL & mask) != value; n++) {
-    }
-}
-
 void usb_dcd_init(uint32_t priority)
 {
     chip_usb_enable();
     OTG->GUSBCFG |= USB_OTG_GUSBCFG_PHYSEL;
-    wait_reset_bits(USB_OTG_GRSTCTL_AHBIDL, USB_OTG_GRSTCTL_AHBIDL);
+    wait_bits(&OTG->GRSTCTL, USB_OTG_GRSTCTL_AHBIDL, USB_OTG_GRSTCTL_AHBIDL);
     OTG->GRSTCTL |= USB_OTG_GRSTCTL_CSRST;
-    wait_reset_bits(USB_OTG_GRSTCTL_CSRST, 0u);
+    wait_bits(&OTG->GRSTCTL, USB_OTG_GRSTCTL_CSRST, 0u);
     /* Transceiver on; no VBUS pin needed. */
     OTG->GCCFG = USB_OTG_GCCFG_PWRDWN | USB_OTG_GCCFG_NOVBUSSENS;
     OTG->GUSBCFG = (OTG->GUSBCFG & ~(USB_OTG_GUSBCFG_FHMOD | USB_OTG_GUSBCFG_TRDT)) |

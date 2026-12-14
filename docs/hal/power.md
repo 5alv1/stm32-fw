@@ -19,6 +19,8 @@ pwr_stop();                    /* returns after the button interrupt */
 Set up what should wake the chip first, normally
 [`gpio_irq_enable`](interrupts.md). `pwr_stop` returns after the clocks have
 been set up again, and the handler of the waking interrupt runs as it returns.
+If an enabled interrupt is already pending, the chip does not stop: the call
+sets the clocks up again and returns at once.
 
 To sleep only while there is nothing to do, check with interrupts masked, or an
 event that arrives between the check and the sleep is slept through:
@@ -40,6 +42,9 @@ __enable_irq();
 The mode used is Stop with the low-power regulator on F0 and F4, Stop 1 on G0,
 Stop 2 on L5 and Stop on G5.
 
+The G5 wakes on the 64 MHz HSI, so `pwr_stop` raises the flash wait states to at
+least two before stopping; `clock_init` sets the final value.
+
 ## Standby
 
 ```c
@@ -53,6 +58,11 @@ Waking restarts the program from reset, with RAM cleared. `PWR_WKUP(n)` selects
 pin `WKUPn`, rising edge; combine several with `|`. Which pad that is, and
 whether your board wires anything to it, is in the datasheet. A pin number the
 chip does not have fails the build.
+
+`pwr_standby` turns SysTick and every interrupt in the NVIC off first: one left
+pending would keep the chip from powering down. None of the wake-up sources
+needs them. In a TrustZone non-secure image this covers that image's
+interrupts.
 
 For a timed wake-up see [RTC](rtc.md): `rtc_wake_after` before `pwr_stop` or
 `pwr_standby`.

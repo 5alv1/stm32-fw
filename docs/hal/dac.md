@@ -19,6 +19,9 @@ dac_init(DAC_DAC1, 1u);
 dac_write(DAC1, 1u, 2048u); /* half of the supply */
 ```
 
+`dac_init` also sets the high-frequency interface mode that the L552 and G564
+need above 80 MHz; there is nothing to configure.
+
 ## Useful macros
 
 | Macro | Gives |

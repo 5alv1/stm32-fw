@@ -18,9 +18,33 @@ static void on_wake(void)
     fired++;
 }
 
+#define IRQ_BIT    (1u << ((uint32_t)CHIP_RTC_IRQN % 32u))
+#define IRQ_WORD   ((uint32_t)CHIP_RTC_IRQN / 32u)
+#ifdef RTC_CR_WUTE
+#define ARMED      (RTC_CR_WUTE | RTC_CR_WUTIE)
+#else
+#define ARMED      (RTC_CR_ALRAE | RTC_CR_ALRAIE)
+#endif
+
+/* The interrupt arriving inside a call that has the registers open. */
+static uint32_t interrupt_now, wpr_after_isr, rearm;
+
+static void rearm_on_wake(void)
+{
+    fired++;
+    if (rearm) {
+        CHECK(rtc_wake_after(7u, 2u, rearm_on_wake) == FW_OK);
+    }
+}
+
 /* What the hardware reports once asked: oscillator running, registers open. */
 static void ready(void)
 {
+    if (interrupt_now) {
+        interrupt_now = 0;
+        CHIP_RTC_ISR();
+        wpr_after_isr = RTC->WPR;
+    }
     HW(CHIP_RTC_LSI_REG) |= CHIP_RTC_LSIRDY;
 #if FW_RTC_VERSION == 1
     HW(RTC->ISR) |= RTC_ISR_INITF | RTC_ISR_ALRAWF | RTC_ISR_WUTWF_OR_0;
@@ -28,6 +52,18 @@ static void ready(void)
     HW(RTC->ICSR) |= RTC_ICSR_INITF | RTC_ICSR_WUTWF;
 #endif
 }
+
+#ifndef RTC_CR_WUTE
+static void tick_soon(void)
+{
+    static uint32_t calls;
+    ready();
+    if (++calls == 5u) {
+        HW(RTC->TR) = 0x000011u;
+        HW(RTC->SSR) = 300u;
+    }
+}
+#endif
 
 int main(void)
 {
@@ -78,6 +114,71 @@ int main(void)
     CHECK((NVIC->ISER[(uint32_t)CHIP_RTC_IRQN / 32u] >> ((uint32_t)CHIP_RTC_IRQN % 32u)) & 1u);
     CHIP_RTC_ISR(); /* fires once, and disarms */
     CHECK(fired == 1u);
-    CHECK(!(RTC->CR & (RTC_CR_ALRAE | RTC_CR_ALRAIE)));
+    CHECK(!(RTC->CR & ARMED));
+
+    /* The handler runs in the middle of rtc_set(), and even arms again: the
+     * registers must stay open until rtc_set() is done with them. */
+    t = (struct rtc_time){2026u, 1u, 2u, 3u, 4u, 5u};
+    for (rearm = 0; rearm <= 1u; rearm++) {
+        CHECK(rtc_wake_after(5u, 2u, rearm_on_wake) == FW_OK);
+        interrupt_now = 1;
+        wpr_after_isr = 0xFFu;
+        CHECK(rtc_set(&t) == FW_OK);
+        CHECK(wpr_after_isr != 0xFFu);
+        CHECK(RTC->WPR == 0xFFu);
+    }
+    CHECK(fired == 3u);
+
+    /* rtc_init() after a reset: a wake-up that expired unheard is dropped, one
+     * that is still to come is kept. */
+#ifdef RTC_CR_WUTE
+#if FW_RTC_VERSION == 1
+#define EXPIRE(on) (HW(RTC->ISR) = (on) ? RTC_ISR_WUTF : 0u)
+#else
+#define EXPIRE(on) (HW(RTC->SR) = (on) ? RTC_SR_WUTF : 0u)
+#endif
+#else
+#define EXPIRE(on) (HW(RTC->ISR) = (on) ? RTC_ISR_ALRAF : 0u)
+#endif
+    NVIC->ISER[IRQ_WORD] = 0u; /* memory does not forget the enable by itself */
+    RTC->CR |= ARMED;
+    EXPIRE(0);
+    CHECK(rtc_init() == FW_OK);
+    CHECK((RTC->CR & ARMED) == ARMED);
+    EXPIRE(1);
+    CHECK(rtc_init() == FW_OK);
+    CHECK(!(RTC->CR & ARMED));
+    /* With the line enabled the interrupt is on its way: hands off. */
+    NVIC->ISER[IRQ_WORD] = IRQ_BIT;
+    RTC->CR |= ARMED;
+    EXPIRE(1);
+    CHECK(rtc_init() == FW_OK);
+    CHECK((RTC->CR & ARMED) == ARMED);
+
+#ifdef RTC_CR_WUTE
+    /* WUTR holds 16 bits: longer waits use the clock code that adds 65536. */
+    static const struct {
+        uint32_t seconds, wutr, wucksel;
+    } wake[] = {{65536u, 65535u, 4u}, {65537u, 0u, 6u}, {70000u, 4463u, 6u},
+                {RTC_WAKE_MAX, 20862u, 6u}, {10u, 9u, 4u}};
+    for (uint32_t i = 0; i < FW_ARRAY_LEN(wake); i++) {
+        CHECK(rtc_wake_after(wake[i].seconds, 2u) == FW_OK);
+        CHECK(RTC->WUTR == wake[i].wutr);
+        CHECK((RTC->CR & RTC_CR_WUCKSEL) == wake[i].wucksel);
+    }
+#else
+    /* One second, with the tick about to come: it waits for it, and counts from
+     * the new second. */
+    HW(RTC->TR) = 0x000010u;
+    HW(RTC->SSR) = 0u;
+    sim_hw = tick_soon;
+    CHECK(rtc_wake_after(1u, 2u) == FW_OK);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000012u));
+    /* A clock that does not move. */
+    sim_hw = ready;
+    HW(RTC->SSR) = 0u;
+    CHECK(rtc_wake_after(1u, 2u) == FW_ERR_TIMEOUT);
+    CHECK(RTC->WPR == 0xFFu);
+#endif
     return 0;
 }

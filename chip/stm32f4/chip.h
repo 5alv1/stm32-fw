@@ -114,6 +114,8 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
         RCC->APB1ENR |= RCC_APB1ENR_PWREN;     \
         (void)RCC->APB1ENR;                    \
     } while (0)
+/* The wake-up clock needs no more flash wait states than the PLL's. */
+#define CHIP_PWR_BEFORE_STOP()    ((void)0)
 /* Stop with the regulator in low-power mode; PDDS picks Standby instead. */
 #define CHIP_PWR_SET_STOP()       (PWR->CR = (PWR->CR & ~PWR_CR_PDDS) | PWR_CR_LPDS)
 #define CHIP_PWR_SET_STANDBY()    (PWR->CR |= PWR_CR_PDDS)
@@ -312,6 +314,8 @@ static inline void chip_usb_enable(void)
         RCC->APB1ENR |= RCC_APB1ENR_PWREN; \
         (void)RCC->APB1ENR;                \
         PWR->CR |= PWR_CR_DBP;             \
+        while (!(PWR->CR & PWR_CR_DBP)) {  \
+        }                                  \
     } while (0)
 #define CHIP_RTC_EXTI_ENABLE() (EXTI->RTSR |= 1u << 22, EXTI->IMR |= 1u << 22)
 #define CHIP_RTC_EXTI_CLEAR()  (EXTI->PR = 1u << 22)

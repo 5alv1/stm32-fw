@@ -5,7 +5,7 @@
 
 | Chip | Controller driver | Connector on the Nucleo | Needs |
 |---|---|---|---|
-| L552 | `drivers/usb_fs.c` | CN1, the user USB-C port | APB1 at 10 MHz or more |
+| L552 | `drivers/usb_fs.c` | CN1, the user USB-C port | HCLK above 26 MHz (no USB in voltage range 2), APB1 at 10 MHz or more |
 | G564 | `drivers/usb_fs.c` | the user USB port | APB2 at 10 MHz or more |
 | F401 | `drivers/usb_otg.c` | none: wire D- to PA11, D+ to PA12 | `CFG_CLK_SRC=CLK_SRC_HSE`, 48 MHz on the PLL's Q |
 | F030, G071 | none | | the chip has no USB |
@@ -47,6 +47,11 @@ reading for `CFG_IO_TIMEOUT_MS`. It does not need `usb_serial_connected()`:
 some programs open the port without raising DTR. Data queued when the cable is
 pulled is dropped.
 
+If the host halts an endpoint, nothing is sent or received on it until the halt
+ends (or the host selects the interface again): what `write` queued waits in the
+buffer, and `write` and `flush` time out if that takes too long. A packet that
+was already on its way when the halt came is lost.
+
 Read from one place only, and do not write from an interrupt that the USB
 interrupt cannot preempt. The baud rate the host picks means nothing here.
 
@@ -72,7 +77,11 @@ Three layers, and only the lowest knows the chip:
 A controller driver implements the `usb_dcd_*` functions, reports the
 `usb_event_*` events from its interrupt and is added to the chip's
 `DRIVER_SRCS`. `chip.h` then sets `FW_USB_VERSION`, `CHIP_USB_IRQN`,
-`CHIP_USB_ISR`, `CHIP_USB_CLOCK_OK` and `chip_usb_enable()`.
+`CHIP_USB_ISR`, `CHIP_USB_CLOCK_OK` and `chip_usb_enable()`. The layers above
+never send or receive on a stalled endpoint, so a driver need not guard that.
+
+The G5's peripheral reports a received packet before it has finished writing it,
+so `usb_fs.c` waits at least 1 us there for each one.
 `tests/host/test_usb.c` is a fake controller and host, and shows the calls in
 order.
 

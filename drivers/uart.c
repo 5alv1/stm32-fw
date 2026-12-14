@@ -136,8 +136,18 @@ enum fw_status uart_flush(USART_TypeDef *u)
 
 enum fw_status uart_dma_tx(USART_TypeDef *u, uint32_t route, const void *data, size_t len)
 {
+    uint32_t cr3 = u->CR3;
+    u->CR3 = cr3 & ~USART_CR3_DMAT; /* no request before TC is clear */
+    enum fw_status st = dma_start(route, usart_ll_tx_reg(u), data, len,
+                                  DMA_TO_PERIPH | DMA_MEM_INC);
+    if (st != FW_OK) {
+        u->CR3 = cr3;
+        return st;
+    }
+    /* A TC left over from earlier would let uart_flush() return at once. */
+    usart_ll_tx_done_clear(u);
     u->CR3 |= USART_CR3_DMAT;
-    return dma_start(route, usart_ll_tx_reg(u), data, len, DMA_TO_PERIPH | DMA_MEM_INC);
+    return FW_OK;
 }
 
 enum fw_status uart_dma_rx(USART_TypeDef *u, uint32_t route, void *buf, size_t len, uint32_t flags)

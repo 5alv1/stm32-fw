@@ -31,6 +31,7 @@
 #define DESC_DEVICE        1u
 #define DESC_CONFIGURATION 2u
 #define DESC_STRING        3u
+#define DESC_INTERFACE     4u
 #define DESC_ENDPOINT      5u
 
 enum stage { IDLE, DATA_IN, DATA_OUT, STATUS_IN, STATUS_OUT };
@@ -55,6 +56,11 @@ static uint32_t halt_bit(uint8_t ep)
 bool usb_core_configured(void)
 {
     return dev.configuration != 0u && !dev.suspended;
+}
+
+bool usb_core_halted(uint8_t ep)
+{
+    return (dev.halted & halt_bit(ep)) != 0u;
 }
 
 static bool has_endpoint(uint16_t ep)
@@ -136,6 +142,29 @@ static bool get_descriptor(const struct usb_setup *s, const uint8_t **data, uint
     }
 }
 
+/* Back to the default state: not halted, data toggle DATA0, nothing queued. */
+static void endpoint_reset(uint8_t ep)
+{
+    dev.halted &= ~halt_bit(ep);
+    usb_dcd_ep_stall(ep, false);
+    usb_class_halt_cleared(ep);
+}
+
+/* SET_INTERFACE resets the endpoints of that interface (USB 2.0 9.1.1.5). */
+static void interface_reset(uint16_t interface)
+{
+    const uint8_t *d = usb_class_configuration;
+    uint32_t total = d[2] | (uint32_t)d[3] << 8;
+    bool ours = false;
+    for (uint32_t i = 0; i < total; i += d[i]) {
+        if (d[i + 1u] == DESC_INTERFACE) {
+            ours = d[i + 2u] == interface;
+        } else if (ours && d[i + 1u] == DESC_ENDPOINT) {
+            endpoint_reset(d[i + 2u]);
+        }
+    }
+}
+
 /* Halting an endpoint and ending it (ENDPOINT_HALT is the only feature here;
  * there is no remote wake-up). */
 static bool endpoint_feature(const struct usb_setup *s, bool set)
@@ -154,9 +183,7 @@ static bool endpoint_feature(const struct usb_setup *s, bool set)
         dev.halted |= halt_bit(ep);
         usb_dcd_ep_stall(ep, true);
     } else {
-        dev.halted &= ~halt_bit(ep);
-        usb_dcd_ep_stall(ep, false);
-        usb_class_halt_cleared(ep);
+        endpoint_reset(ep);
     }
     return true;
 }
@@ -223,8 +250,12 @@ static bool standard_request(const struct usb_setup *s, const uint8_t **data, ui
         *len = 1u;
         return in && recipient == TO_INTERFACE && interface_ok;
     case SET_INTERFACE:
-        return !in && recipient == TO_INTERFACE && s->length == 0u && s->value == 0u &&
-               interface_ok;
+        if (in || recipient != TO_INTERFACE || s->length != 0u || s->value != 0u ||
+            !interface_ok) {
+            return false;
+        }
+        interface_reset(s->index);
+        return true;
     default:
         return false;
     }

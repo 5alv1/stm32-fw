@@ -94,8 +94,8 @@ adc_start_dma(ADC_ADC1, 4u, samples, 64u);
 | `dma_wait(route)` | Until done; error or no progress for `CFG_IO_TIMEOUT_MS` stops it |
 | `dma_events(route)` | `DMA_EV_HALF`, `DMA_EV_DONE`, `DMA_EV_ERROR` since the start |
 | `dma_remaining(route)` | Items still to move |
-| `dma_stop(route)` | Stops the channel |
-| `dma_on_event(route, priority, handler)` | Calls `handler(events)` from the interrupt |
+| `dma_stop(route)` | Stops the channel; on F4 returns once the stream is off |
+| `dma_on_event(route, priority, handler)` | Calls `handler(events)` from the interrupt; `NULL` goes back to polling, even mid-transfer |
 | `dma_start(route, periph, mem, count, flags)` | A transfer of your own |
 
 `route` is `<stem>_TX_DMA`, `<stem>_RX_DMA` or `ADC_ADC1_DMA`.
@@ -144,35 +144,10 @@ entries than channels. A name the chip does not have shows up as an undeclared
 `FW_DMA_ID_...`.
 
 - Without the list, the default routes above apply and nothing is checked.
+- An SPI transfer needs both its `_TX` and `_RX` entries.
 - A route you define yourself is kept, and checked against the others if listed.
 - Channels you pass to `dma_start` yourself are not checked. On G0, L5 and G5
   take them from the last one down.
-
-## Channels chosen at build time
-
-List every transfer the program makes, in `app/config.h` or `board.h`:
-
-```c
-#define CFG_DMA_USES(X) \
-    X(UART_USART1_TX) X(UART_USART1_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) X(ADC_ADC1)
-```
-
-An entry is a route's name without `_DMA`. Nothing else changes in your code.
-
-| Chip | With the list |
-|---|---|
-| G071, L552, G564RE | Each entry gets its own channel, so they cannot clash |
-| F030, F401 | The wiring is kept; a clash stops the build and names both entries |
-
-The build also stops if you use a route that is not listed, or list more
-transfers than the chip has channels. Without the list, the defaults above
-apply and nothing is checked.
-
-- An SPI transfer needs both its `_TX` and `_RX` entries.
-- A route you define yourself keeps your channel and is still checked for
-  clashes.
-- For your own `dma_start` transfers, pick a channel from the top: listed
-  entries take them from the bottom on G071, L552 and G564RE.
 
 ## Rules
 

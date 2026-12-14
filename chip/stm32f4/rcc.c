@@ -5,8 +5,31 @@
     while (!(cond)) { \
     }
 
+#if CLK_USE_PLL
+/* clock_init() also runs after a Stop that was never entered (an interrupt was
+ * already pending), with the PLL still driving the system. A PLL in use cannot
+ * be switched off or reprogrammed, so move to HSI first. */
+static void leave_pll(void)
+{
+    if ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {
+        return;
+    }
+    RCC->CR |= RCC_CR_HSION;
+    WAIT(RCC->CR & RCC_CR_HSIRDY);
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_HSI;
+    WAIT((RCC->CFGR & RCC_CFGR_SWS) == RCC_CFGR_SWS_HSI);
+    /* Off here: the voltage scale below can only change without it. */
+    RCC->CR &= ~RCC_CR_PLLON;
+    WAIT(!(RCC->CR & RCC_CR_PLLRDY));
+}
+#endif
+
 void clock_init(void)
 {
+#if CLK_USE_PLL
+    leave_pll();
+#endif
+
     /* Voltage scaling first: it decides the maximum frequency.
      * Scale 2 is enough up to 84 MHz; scale 1 above that (F411/F446...). */
     RCC->APB1ENR |= RCC_APB1ENR_PWREN;

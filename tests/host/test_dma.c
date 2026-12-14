@@ -132,6 +132,21 @@ static void hardware(void)
     }
 }
 
+#if FW_DMA_VERSION == 2
+static int busy; /* milliseconds a disabled stream still holds EN */
+static void finishing(void)
+{
+    if (busy > 0) {
+        DMA_Stream_TypeDef *s = ST(UART_USART1_TX_DMA);
+        if (--busy > 0) {
+            s->CR |= DMA_SxCR_EN;
+        } else {
+            s->CR &= ~DMA_SxCR_EN;
+        }
+    }
+}
+#endif
+
 static uint8_t data[64], back[64];
 static uint16_t samples[32];
 
@@ -246,7 +261,23 @@ int main(void)
     CHECK(spi_dma_wait(SPI_SPI1) == FW_OK);
     flags(SPI_SPI1_RX_DMA, 0);
 
+#if FW_DMA_VERSION == 2
+    /* Stopping waits until the stream is really off. */
+    CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+    sim_hw = finishing;
+    busy = 5;
+    dma_stop(UART_USART1_TX_DMA);
+    CHECK(busy == 0 && !look(UART_USART1_TX_DMA).on);
+    sim_hw = hardware;
+#endif
+
     /* ---- ADC: circular, 16 bit --------------------------------------- */
+#if FW_DMA_VERSION == 2
+    CHECK(adc_init(ADC_ADC1) == FW_OK);
+    CHECK(ADC1->CR2 & ADC_CR2_ADON);
+#else
+    HW(ADC1->ISR) = 0u;
+#endif
     CHECK(adc_start_dma(ADC_ADC1, 4u, samples, 32u) == FW_OK);
     x = look(ADC_ADC1_DMA);
     CHECK(x.on && !x.out && x.inc && x.circular);
@@ -254,10 +285,31 @@ int main(void)
     CHECK(x.request == DMA_ROUTE_REQ(ADC_ADC1_DMA));
 #if FW_DMA_VERSION != 2
     CHECK(ADC1->CR & ADC_CR_ADSTART);
+    /* A left-over overrun is cleared (written with 1), or it would block DMA. */
+    CHECK(ADC1->ISR & ADC_ISR_OVR);
+    /* Initialising again leaves a running ADC alone. */
+    HW(ADC1->CR) |= ADC_CR_ADEN;
+    uint32_t cr = ADC1->CR;
+    CHECK(adc_init(ADC_ADC1) == FW_OK);
+    CHECK(ADC1->CR == cr);
     HW(ADC1->CR) &= ~ADC_CR_ADSTART; /* so that stopping does not wait */
 #else
     CHECK((ADC1->CR2 & (ADC_CR2_DMA | ADC_CR2_CONT)) == (ADC_CR2_DMA | ADC_CR2_CONT));
+    /* Initialising again leaves a running ADC alone. */
+    CHECK(adc_init(ADC_ADC1) == FW_OK);
+    CHECK((ADC1->CR2 & (ADC_CR2_DMA | ADC_CR2_CONT)) == (ADC_CR2_DMA | ADC_CR2_CONT));
 #endif
     CHECK(adc_stop_dma(ADC_ADC1) == FW_OK);
+
+    /* ---- a handler removed while the transfer runs -------------------- */
+    dma_on_event(ADC_ADC1_DMA, 2u, on_tx);
+    CHECK(adc_start_dma(ADC_ADC1, 4u, samples, 32u) == FW_OK);
+    CHECK(look(ADC_ADC1_DMA).irq);
+    dma_on_event(ADC_ADC1_DMA, 2u, NULL);
+    x = look(ADC_ADC1_DMA);
+    CHECK(!x.irq && x.on && x.circular); /* quiet, and still running */
+    flags(ADC_ADC1_DMA, DMA_EV_HALF);
+    CHECK(dma_events(ADC_ADC1_DMA) == DMA_EV_HALF); /* polled again */
+    flags(ADC_ADC1_DMA, 0);
     return 0;
 }

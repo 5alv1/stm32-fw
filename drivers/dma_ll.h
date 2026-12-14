@@ -12,6 +12,8 @@ enum fw_status dma_ll_start(uint32_t route, volatile void *periph, const void *m
 uint32_t dma_ll_take_events(uint32_t route);
 size_t dma_ll_remaining(uint32_t route);
 void dma_ll_stop(uint32_t route);
+/* Disable the channel's interrupts; a running transfer goes on. */
+void dma_ll_irq_off(uint32_t route);
 IRQn_Type dma_ll_irqn(uint32_t route);
 
 #endif

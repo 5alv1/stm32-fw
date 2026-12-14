@@ -5,7 +5,9 @@ Header: `i2c.h`. Controller (master) only, 7-bit addresses, up to 400 kHz.
 ## `i2c_init(stem, bus_hz)`
 
 `bus_hz` is a constant, typically `100000u` or `400000u`. The real bus runs a
-little slower than asked.
+little slower than asked. On every family but F4, the timing allows for SCL and
+SDA edges as slow as the I2C bus permits (1000 ns rise at 100 kHz, 300 ns rise
+at 400 kHz, 300 ns fall).
 
 ## Transfers
 

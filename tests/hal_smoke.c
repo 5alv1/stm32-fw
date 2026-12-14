@@ -80,6 +80,9 @@ int main(void)
     gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 1u, on_button);
 
     uart_init(UART_USART1, 115200u);
+#ifdef SMOKE_BAUD /* selfcheck: a rate that must be refused */
+    uart_init(UART_USART1, SMOKE_BAUD);
+#endif
     events += uart_write(USART1, buf, sizeof buf);
     events += uart_read(USART1, buf, sizeof buf);
     events += (uint32_t)uart_getc(USART1);
@@ -163,7 +166,7 @@ int main(void)
     events += sha256(buf, sizeof buf, digest);
     events += hmac_sha256(digest, sizeof digest, buf, sizeof buf, digest);
 #endif
-#if FW_RNG_VERSION || defined(SMOKE_RNG)
+#if (FW_RNG_VERSION && CHIP_RNG_CLOCK_OK) || defined(SMOKE_RNG)
     rng_init();
     events += rng_read(buf, sizeof buf);
 #endif

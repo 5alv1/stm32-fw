@@ -15,8 +15,13 @@ int main(void);
  * without a handler, negative for core exceptions. */
 volatile int32_t fw_unhandled_irq;
 
-/* CMSIS code expects this symbol; clock_init() keeps it up to date. */
+/* CMSIS code expects this symbol; clock_init() keeps it up to date. A TrustZone
+ * non-secure image never calls that: the secure one has set the clocks up. */
+#if FW_WORLD == FW_WORLD_NS
+uint32_t SystemCoreClock = HCLK_HZ;
+#else
 uint32_t SystemCoreClock = CHIP_RESET_HZ;
+#endif
 
 __attribute__((weak)) void board_early_init(void) {}
 

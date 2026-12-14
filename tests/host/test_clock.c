@@ -1,14 +1,47 @@
-/* clock_init() of the L5 and G5, run against ready flags that a timer signal
- * raises the way the hardware would (its waiting loops call nothing). selfcheck
- * runs this again with other CFG_SYSCLK_HZ values. */
+/* clock_init() of every family, run against ready flags that a timer signal
+ * raises the way the hardware would (its waiting loops call nothing): from
+ * reset, again with the PLL still driving the system (a Stop that was never
+ * entered), and after a wake-up from Stop. selfcheck runs this again with other
+ * CFG_SYSCLK_HZ values. */
 #include <signal.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 #include "clock.h"
 #include "sim.h"
 
-#if defined(STM32L552xx) || defined(STM32G564xx)
 #include "rcc.c"
+
+/* The clock switch and main PLL bits, and the fewest flash wait states the
+ * clock that replaces the PLL can do with. */
+#if defined(STM32G564xx)
+#define T_CFGR      RCC->CFGR1
+#define T_SW        RCC_CFGR1_SYSSW
+#define T_SW_POS    RCC_CFGR1_SYSSW_Pos
+#define T_SWS       RCC_CFGR1_SYSSWS
+#define T_SWS_POS   RCC_CFGR1_SYSSWS_Pos
+#define T_PLLON     RCC_CR_PLL1ON
+#define T_PLLRDY    RCC_CR_PLL1RDY
+#define T_PLL       2u
+#define T_LEAVE_WS  2 /* HSI, 64 MHz */
+#else
+#define T_CFGR      RCC->CFGR
+#define T_SW        RCC_CFGR_SW
+#define T_SW_POS    RCC_CFGR_SW_Pos
+#define T_SWS       RCC_CFGR_SWS
+#define T_SWS_POS   RCC_CFGR_SWS_Pos
+#define T_PLLON     RCC_CR_PLLON
+#define T_PLLRDY    RCC_CR_PLLRDY
+#ifdef STM32L552xx
+#define T_PLL       3u
+#define T_LEAVE_WS  1 /* HSI16 in voltage range 2 */
+#else
+#define T_PLL       2u
+#define T_LEAVE_WS  0
+#endif
+#endif
+
+static volatile sig_atomic_t ticks, bad_leave;
 
 /* Sets or clears `ready` to follow `on`. */
 static void follow(volatile uint32_t *reg, uint32_t on, uint32_t ready)
@@ -19,33 +52,46 @@ static void follow(volatile uint32_t *reg, uint32_t on, uint32_t ready)
 static void hardware(int sig)
 {
     (void)sig;
-#ifdef STM32L552xx
+    if (++ticks > 10000) {
+        static const char msg[] = "test_clock: clock_init() does not return\n";
+        (void)!write(STDOUT_FILENO, msg, sizeof msg - 1u);
+        _exit(1);
+    }
+    uint32_t sw = (T_CFGR & T_SW) >> T_SW_POS, sws = (T_CFGR & T_SWS) >> T_SWS_POS;
+    if (sws == T_PLL && sw != T_PLL) {
+        if ((int)((FLASH->ACR & FLASH_ACR_LATENCY) >> FLASH_ACR_LATENCY_Pos) < (int)T_LEAVE_WS) {
+            bad_leave = 1;
+        }
+#if defined(STM32L552xx) && CLK_NEEDS_RANGE0
+        if ((RCC->CFGR & RCC_CFGR_HPRE) == 0u) {
+            bad_leave = 1; /* down from above 80 MHz without the /2 step */
+        }
+#endif
+    }
+    T_CFGR = (T_CFGR & ~T_SWS) | (sw << T_SWS_POS);
+    if (sw == T_PLL) {
+        RCC->CR |= T_PLLON; /* cannot be switched off while it is in use */
+    }
+    follow(&RCC->CR, T_PLLON, T_PLLRDY);
+    follow(&RCC->CR, RCC_CR_HSEON, RCC_CR_HSERDY);
     follow(&RCC->CR, RCC_CR_HSION, RCC_CR_HSIRDY);
-    follow(&RCC->CR, RCC_CR_HSEON, RCC_CR_HSERDY);
-    follow(&RCC->CR, RCC_CR_PLLON, RCC_CR_PLLRDY);
-    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SWS) |
-                (((RCC->CFGR & RCC_CFGR_SW) >> RCC_CFGR_SW_Pos) << RCC_CFGR_SWS_Pos);
-#else
-    follow(&RCC->CR, RCC_CR_HSEON, RCC_CR_HSERDY);
-    follow(&RCC->CR, RCC_CR_PLL1ON, RCC_CR_PLL1RDY);
+#ifdef STM32G564xx
     RCC->CR |= RCC_CR_HSIDIVF;
     HW(PWR->VOSSR) = PWR_VOSSR_VOSRDY | PWR_VOSSR_ACTVOSRDY;
-    RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SYSSWS) |
-                 (((RCC->CFGR1 & RCC_CFGR1_SYSSW) >> RCC_CFGR1_SYSSW_Pos) << RCC_CFGR1_SYSSWS_Pos);
 #endif
 }
 
 #define FIELD(reg, name) (((reg) & name##_Msk) >> name##_Pos)
 
-int main(void)
+static void run_clock_init(void)
 {
     struct itimerval every = {.it_interval = {0, 200}, .it_value = {0, 200}};
-    struct sigaction on_alarm = {.sa_handler = hardware};
-    sigaction(SIGALRM, &on_alarm, NULL);
+    SystemCoreClock = 0u;
+    ticks = 0;
     setitimer(ITIMER_REAL, &every, NULL);
-
     clock_init();
     setitimer(ITIMER_REAL, &(struct itimerval){0}, NULL);
+    CHECK(!bad_leave);
     CHECK(SystemCoreClock == CFG_SYSCLK_HZ);
 
 #ifdef STM32L552xx
@@ -70,7 +116,7 @@ int main(void)
               (2u * (FIELD(RCC->PLLCFGR, RCC_PLLCFGR_PLLR) + 1u)) ==
           CFG_SYSCLK_HZ);
 #endif
-#else
+#elif defined(STM32G564xx)
 #if CLK_USE_PLL
     CHECK(FIELD(RCC->CFGR1, RCC_CFGR1_SYSSWS) == 2u);
     CHECK(CLK_SRC_HZ / FIELD(RCC->PLL1CFGR, RCC_PLL1CFGR_PLL1M) *
@@ -91,12 +137,27 @@ int main(void)
     CHECK(FIELD(RCC->CCIPR5, RCC_CCIPR5_ADCDIV) == 2u);
 #endif
 #endif
-#endif
-    return 0;
-}
 #else
+    CHECK(FIELD(FLASH->ACR, FLASH_ACR_LATENCY) == CLK_FLASH_WS);
+#if CLK_USE_PLL
+    CHECK(FIELD(RCC->CFGR, RCC_CFGR_SWS) == T_PLL);
+#endif
+#endif
+}
+
 int main(void)
 {
+    struct sigaction on_alarm = {.sa_handler = hardware};
+    sigaction(SIGALRM, &on_alarm, NULL);
+
+    run_clock_init(); /* from reset */
+    run_clock_init(); /* the PLL, if used, still drives the system */
+    FLASH->ACR &= ~FLASH_ACR_LATENCY; /* as a slow PLL setting would have it */
+    run_clock_init();
+
+    /* Stop leaves the chip on an internal oscillator, with the PLL off. */
+    T_CFGR &= ~(T_SW | T_SWS);
+    RCC->CR &= ~(T_PLLON | T_PLLRDY);
+    run_clock_init();
     return 0;
 }
-#endif

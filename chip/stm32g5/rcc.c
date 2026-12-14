@@ -35,8 +35,28 @@ static void sysclk_select(uint32_t sw)
     WAIT(((RCC->CFGR1 & RCC_CFGR1_SYSSWS) >> RCC_CFGR1_SYSSWS_Pos) == sw);
 }
 
+#if CLK_USE_PLL
+/* clock_init() also runs after a Stop that was never entered (an interrupt was
+ * already pending), with PLL1 still driving the system. A PLL in use cannot be
+ * switched off or reprogrammed, so move to HSI first. */
+static void leave_pll(void)
+{
+    if (((RCC->CFGR1 & RCC_CFGR1_SYSSWS) >> RCC_CFGR1_SYSSWS_Pos) != SW_PLL1) {
+        return;
+    }
+    chip_flash_for_hsi(); /* HSI is faster than a slow PLL setting */
+    RCC->CR |= RCC_CR_HSION;
+    WAIT(RCC->CR & RCC_CR_HSIRDY);
+    sysclk_select(SW_HSI);
+}
+#endif
+
 void clock_init(void)
 {
+#if CLK_USE_PLL
+    leave_pll();
+#endif
+
     /* Undo any HSI divider a bootloader may have left, keep reset wait states. */
     RCC->CR &= ~RCC_CR_HSIDIV;
     WAIT(RCC->CR & RCC_CR_HSIDIVF);

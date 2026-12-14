@@ -3,6 +3,9 @@
 
 enum fw_status adc_setup(ADC_TypeDef *a)
 {
+    if (a->CR2 & ADC_CR2_ADON) {
+        return FW_OK; /* on already, perhaps streaming */
+    }
     /* ADCPRE = PCLK2 / 4 keeps the ADC under 36 MHz on every F4. */
     ADC1_COMMON->CCR = (ADC1_COMMON->CCR & ~ADC_CCR_ADCPRE) | ADC_CCR_ADCPRE_0;
     a->CR1 = 0; /* 12 bit */

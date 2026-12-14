@@ -20,19 +20,40 @@ FW_STATIC_ASSERT(CHIP_LSI_HZ % (PREDIV_A + 1u) == 0u, "no 1 Hz from this LSI");
 #endif
 #define PRER_VALUE (PREDIV_A << 16 | PREDIV_S)
 
-#define CR_WUCKSEL_1HZ (4u) /* CR.WUCKSEL: the calendar's 1 Hz clock */
+/* CR.WUCKSEL: the calendar's 1 Hz clock. The second code adds 65536 to the
+ * 16-bit counter in WUTR. */
+#define CR_WUCKSEL_1HZ      (4u)
+#define CR_WUCKSEL_1HZ_LONG (6u)
+
+/* chip.h clears this where rtc.c must not reset the backup domain. */
+#ifndef CHIP_RTC_CAN_RESET
+#define CHIP_RTC_CAN_RESET 1
+#endif
 
 static void (*wake_handler)(void);
+static volatile uint32_t unlocked; /* calls of unlock() without their lock() */
 
+/* These nest: the interrupt handler may run while the code it interrupted has
+ * the registers open, and must neither close them nor restart the key sequence. */
 static void unlock(void)
 {
-    RTC->WPR = 0xCAu;
-    RTC->WPR = 0x53u;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (unlocked++ == 0u) {
+        RTC->WPR = 0xCAu;
+        RTC->WPR = 0x53u;
+    }
+    __set_PRIMASK(primask);
 }
 
 static void lock(void)
 {
-    RTC->WPR = 0xFFu;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (--unlocked == 0u) {
+        RTC->WPR = 0xFFu;
+    }
+    __set_PRIMASK(primask);
 }
 
 /* Binary to BCD and back without a divide (Cortex-M0 has none). */
@@ -61,9 +82,9 @@ static void leave_init(void)
     RTC_LL_STATE &= ~RTC_ICSR_INIT_BIT;
 }
 
-enum fw_status rtc_init(void)
+/* Starts the selected oscillator, if it is not running, and waits for it. */
+static enum fw_status start_oscillator(void)
 {
-    CHIP_RTC_UNLOCK_BACKUP();
 #if CFG_RTC_CLOCK == RTC_CLK_LSE
     CHIP_RTC_BDCR |= CHIP_RTC_LSEON;
     /* A crystal takes up to two seconds to start. */
@@ -73,31 +94,79 @@ enum fw_status rtc_init(void)
             return FW_ERR_TIMEOUT;
         }
     }
+    return FW_OK;
 #else
     CHIP_RTC_LSI_REG |= CHIP_RTC_LSION;
-    if (fw_wait_set(&CHIP_RTC_LSI_REG, CHIP_RTC_LSIRDY) != FW_OK) {
-        return FW_ERR_TIMEOUT;
-    }
+    return fw_wait_set(&CHIP_RTC_LSI_REG, CHIP_RTC_LSIRDY);
 #endif
-    /* The clock selection can only be changed by resetting the backup domain. */
+}
+
+/* Makes CFG_RTC_CLOCK the RTC's source. Only a reset of the backup domain can
+ * replace another one. */
+static enum fw_status select_clock(void)
+{
+    uint32_t wanted = (uint32_t)CFG_RTC_CLOCK << CHIP_RTC_SEL_POS;
     uint32_t selected = CHIP_RTC_BDCR & CHIP_RTC_SEL_MASK;
-    if (selected != (uint32_t)CFG_RTC_CLOCK << CHIP_RTC_SEL_POS) {
-        if (selected != 0u) {
-            uint32_t keep = CHIP_RTC_BDCR & CHIP_RTC_KEEP;
-            CHIP_RTC_BDCR |= CHIP_RTC_BDRST;
-            CHIP_RTC_BDCR &= ~CHIP_RTC_BDRST;
-            CHIP_RTC_BDCR |= keep;
-        }
-        CHIP_RTC_BDCR |= (uint32_t)CFG_RTC_CLOCK << CHIP_RTC_SEL_POS;
+    if (selected != 0u && selected != wanted && !CHIP_RTC_CAN_RESET) {
+        return FW_ERR_RANGE;
+    }
+    /* Before any reset: a dead crystal must not cost the time. */
+    enum fw_status status = start_oscillator();
+    if (status != FW_OK || selected == wanted) {
+        return status;
+    }
+    if (selected != 0u) {
+        uint32_t keep = CHIP_RTC_BDCR & CHIP_RTC_KEEP;
+        CHIP_RTC_BDCR |= CHIP_RTC_BDRST;
+        CHIP_RTC_BDCR &= ~CHIP_RTC_BDRST;
+        CHIP_RTC_BDCR = keep;
+        status = start_oscillator(); /* the reset stopped it */
+    }
+    if (status == FW_OK) {
+        CHIP_RTC_BDCR |= wanted;
+    }
+    return status;
+}
+
+/* Disarms, with the registers already unlocked. */
+static void disarm(void)
+{
+#ifdef RTC_CR_WUTE
+    RTC->CR &= ~(RTC_CR_WUTE | RTC_CR_WUTIE);
+    RTC_LL_CLEAR_WAKEUP();
+#else
+    RTC->CR &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
+    RTC_LL_CLEAR_ALARM();
+#endif
+    CHIP_RTC_EXTI_CLEAR();
+    /* The flag outlives a reset (backup domain), so the interrupt may be
+     * pending in the NVIC even though nobody enabled it yet. */
+    NVIC_ClearPendingIRQ(CHIP_RTC_IRQN);
+}
+
+enum fw_status rtc_init(void)
+{
+    CHIP_RTC_UNLOCK_BACKUP();
+    enum fw_status status = select_clock();
+    if (status != FW_OK) {
+        return status;
     }
     CHIP_RTC_BDCR |= CHIP_RTC_RTCEN;
 
     unlock();
-    RTC->CR |= RTC_CR_BYPSHAD; /* reads need no resynchronisation after Stop */
-    enum fw_status status = FW_OK;
+    if (!(RTC->CR & RTC_CR_BYPSHAD)) {
+        RTC->CR |= RTC_CR_BYPSHAD; /* reads need no resynchronisation after Stop */
+    }
+    /* A wake-up that ran out with nobody to take it, such as the one that ended
+     * Standby: left set, it would end the next Standby at once. */
+    if (RTC_LL_WAKE_EXPIRED() && !NVIC_GetEnableIRQ(CHIP_RTC_IRQN)) {
+        disarm();
+    }
     if (RTC->PRER != PRER_VALUE) {
         status = enter_init();
         if (status == FW_OK) {
+            /* Two writes, the synchronous part first. */
+            RTC->PRER = PREDIV_S;
             RTC->PRER = PRER_VALUE;
         }
         leave_init();
@@ -159,22 +228,6 @@ void rtc_get(struct rtc_time *t)
     t->day = (uint8_t)from_bcd(dr & 0x3Fu);
 }
 
-/* Disarms, with the registers already unlocked. */
-static void disarm(void)
-{
-#ifdef RTC_CR_WUTE
-    RTC->CR &= ~(RTC_CR_WUTE | RTC_CR_WUTIE);
-    RTC_LL_CLEAR_WAKEUP();
-#else
-    RTC->CR &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
-    RTC_LL_CLEAR_ALARM();
-#endif
-    CHIP_RTC_EXTI_CLEAR();
-    /* The flag outlives a reset (backup domain), so the interrupt may be
-     * pending in the NVIC even though nobody enabled it yet. */
-    NVIC_ClearPendingIRQ(CHIP_RTC_IRQN);
-}
-
 void rtc_wake_cancel(void)
 {
     unlock();
@@ -192,15 +245,36 @@ enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handle
     wake_handler = handler;
     enum fw_status status;
 #ifdef RTC_CR_WUTE
-    status = fw_wait_set(&RTC_LL_STATE, RTC_LL_WUT_WRITABLE);
+    /* In initialisation mode (a handler that interrupted rtc_set()) WUTR may
+     * be written without the flag. */
+    status = RTC_LL_STATE & RTC_ICSR_INITF_BIT
+                 ? FW_OK
+                 : fw_wait_set(&RTC_LL_STATE, RTC_LL_WUT_WRITABLE);
     if (status == FW_OK) {
         disarm(); /* it may have expired once more while stopping */
-        RTC->WUTR = seconds - 1u;
-        RTC->CR = (RTC->CR & ~RTC_CR_WUCKSEL) | CR_WUCKSEL_1HZ;
+        uint32_t count = seconds - 1u, select = CR_WUCKSEL_1HZ;
+        if (count > 0xFFFFu) {
+            count -= 0x10000u;
+            select = CR_WUCKSEL_1HZ_LONG;
+        }
+        RTC->WUTR = count;
+        RTC->CR = (RTC->CR & ~RTC_CR_WUCKSEL) | select;
         RTC->CR |= RTC_CR_WUTE | RTC_CR_WUTIE;
     }
 #else
     status = fw_wait_set(&RTC_LL_STATE, RTC_ISR_ALRAWF);
+    if (status == FW_OK && seconds == 1u) {
+        /* The next second is the target: if it began before the alarm is armed,
+         * the match would come a day later. SSR counts down to the tick; with
+         * less than 1/32 s left, let the tick pass first. */
+        uint32_t begin = millis();
+        while (RTC->SSR < (PREDIV_S + 1u) / 32u) {
+            if (millis() - begin >= CFG_IO_TIMEOUT_MS) {
+                status = FW_ERR_TIMEOUT;
+                break;
+            }
+        }
+    }
     if (status == FW_OK) {
         /* The time of day `seconds` from now; the date is not compared. */
         struct rtc_time now;

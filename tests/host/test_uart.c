@@ -125,5 +125,44 @@ int main(void)
     uart_init(UART_USART1, 9600u);
     arrive('r', false);
     CHECK(uart_getc(USART1) == 'r');
+
+    /* The divider register holds 16 bits, 20 on an LPUART, which also refuses
+     * anything under 0x300. */
+    CHECK(UART_BRR_OK(UART_USART1, UART_USART1_CLK_HZ / 65535u + 1u));
+    CHECK(!UART_BRR_OK(UART_USART1, UART_USART1_CLK_HZ / 65536u));
+    CHECK(UART_BRR_OK(UART_USART1, UART_USART1_CLK_HZ / 16u));
+    CHECK(!UART_BRR_OK(UART_USART1, UART_USART1_CLK_HZ / 15u));
+#ifdef UART_LPUART1_REG
+    CHECK(UART_BRR_OK(UART_LPUART1, UART_LPUART1_CLK_HZ / 3u));
+    CHECK(!UART_BRR_OK(UART_LPUART1, UART_LPUART1_CLK_HZ / 3u + UART_LPUART1_CLK_HZ / 100u));
+    CHECK(UART_BRR_OK(UART_LPUART1, UART_LPUART1_CLK_HZ / 4095u + 1u)); /* rounded up */
+    CHECK(!UART_BRR_OK(UART_LPUART1, UART_LPUART1_CLK_HZ / 4200u));
+#endif
+
+    /* DMA transmit starts with TC clear, or uart_flush() would return while the
+     * last bytes are still going out. */
+#if FW_USART_VERSION == 1
+    HW(USART1->SR) = USART_SR_TC | USART_SR_RXNE;
+#else
+    HW(USART1->ICR) = 0;
+#endif
+    CHECK(uart_write_dma(UART_USART1, got, sizeof got) == FW_OK);
+    CHECK(USART1->CR3 & USART_CR3_DMAT);
+#if FW_USART_VERSION == 1
+    CHECK(!(USART1->SR & USART_SR_TC));
+    CHECK(USART1->SR & USART_SR_RXNE); /* only TC is written as 0 */
+    HW(USART1->SR) = USART_SR_TC;
+#else
+    CHECK(USART1->ICR == USART_ICR_TCCF);
+    HW(USART1->ICR) = 0;
+#endif
+    /* A refused transfer sends nothing, so TC must stay as it was. */
+    CHECK(uart_write_dma(UART_USART1, got, 0u) == FW_ERR_RANGE);
+    CHECK(USART1->CR3 & USART_CR3_DMAT);
+#if FW_USART_VERSION == 1
+    CHECK(USART1->SR == USART_SR_TC);
+#else
+    CHECK(USART1->ICR == 0u);
+#endif
     return 0;
 }

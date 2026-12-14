@@ -6,14 +6,35 @@
     }
 
 /* RCC_CFGR SW/SWS encoding on G0. */
+#define SW_HSI 0u
 #define SW_HSE 1u
 #define SW_PLL 2u
 /* RCC_PLLCFGR PLLSRC encoding on G0. */
 #define PLLSRC_HSI 2u
 #define PLLSRC_HSE 3u
 
+#if CLK_USE_PLL
+/* clock_init() also runs after a Stop that was never entered (an interrupt was
+ * already pending), with the PLL still driving the system. A PLL in use cannot
+ * be switched off or reprogrammed, so move to HSI first. */
+static void leave_pll(void)
+{
+    if (((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) != SW_PLL) {
+        return;
+    }
+    RCC->CR |= RCC_CR_HSION;
+    WAIT(RCC->CR & RCC_CR_HSIRDY);
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSI << RCC_CFGR_SW_Pos);
+    WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSI);
+}
+#endif
+
 void clock_init(void)
 {
+#if CLK_USE_PLL
+    leave_pll();
+#endif
+
 #if CFG_CLK_SRC == CLK_SRC_HSE
     RCC->CR |= RCC_CR_HSEON | (BOARD_HSE_BYPASS ? RCC_CR_HSEBYP : 0u);
     WAIT(RCC->CR & RCC_CR_HSERDY);

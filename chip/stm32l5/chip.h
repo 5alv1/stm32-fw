@@ -1,6 +1,6 @@
 /* chip/stm32l5/chip.h - STM32L5 family facts and clock-tree derivation.
  *
- * PLL: M (1..16), N (8..127), R (2,4,6,8). Reset clock is MSI at 4 MHz.
+ * PLL: M (1..16), N (8..86), R (2,4,6,8). Reset clock is MSI at 4 MHz.
  * Voltage range 1 covers 80 MHz; above that range 0, up to 110 MHz.
  */
 #ifndef FW_CHIP_H
@@ -71,7 +71,7 @@ FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32L5: SYSCLK above 110 MHz");
 #if CLK_USE_PLL
 FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 16u, "PLLM out of range 1..16");
 FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 4000000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 4-16 MHz");
-FW_STATIC_ASSERT(CFG_PLL_N >= 8u && CFG_PLL_N <= 127u, "PLLN out of range 8..127");
+FW_STATIC_ASSERT(CFG_PLL_N >= 8u && CFG_PLL_N <= 86u, "PLLN out of range 8..86");
 FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
 FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
 #endif
@@ -128,6 +128,8 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN; \
         (void)RCC->APB1ENR1;              \
     } while (0)
+/* The wake-up clock needs no more flash wait states than the PLL's. */
+#define CHIP_PWR_BEFORE_STOP()    ((void)0)
 /* RCC has no say here: PWR_CR1.LPMS picks the mode (Stop 2, or Standby). */
 #define CHIP_PWR_SET_STOP()       (PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | 2u)
 #define CHIP_PWR_SET_STANDBY()    (PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | 3u)
@@ -316,12 +318,15 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* ------------------------------------------------------------------- USB --
  * Device only, drivers/usb_fs.c. 48 MHz from HSI48, trimmed by the CRS to the
  * host's start-of-frame packets (CLK48MSEL = 0, the reset value). The packet
- * memory needs APB1 at 10 MHz or more. */
+ * memory needs APB1 at 10 MHz or more. There is no USB in voltage range 2
+ * (datasheet DS12737, "modes overview" table), which the chip starts in and
+ * clock_init() only leaves above 26 MHz. */
 #define FW_USB_VERSION    1
 #define CHIP_USB_IRQN     USB_FS_IRQn
 #define CHIP_USB_ISR      USB_FS_IRQHandler
-#define CHIP_USB_CLOCK_OK (APB1_HZ >= 10000000u)
-#define CHIP_USB_CLOCK_MSG "USB needs APB1 at 10 MHz or more"
+#define CHIP_USB_CLOCK_OK (CLK_NEEDS_RANGE1 && APB1_HZ >= 10000000u)
+#define CHIP_USB_CLOCK_MSG \
+    "USB needs HCLK above 26 MHz (voltage range 0 or 1) and APB1 at 10 MHz or more"
 
 static inline void chip_usb_enable(void)
 {
@@ -349,6 +354,19 @@ static inline void chip_usb_enable(void)
 
 /* --------------------------------------------------------------- RNG, DAC -- */
 #define FW_RNG_VERSION 1
+/* No RNG in voltage range 2, the reset value, which clock_init() only leaves
+ * above 26 MHz (datasheet DS12737, "modes overview": "All except USB_FS, RNG"). */
+#define CHIP_RNG_CLOCK_OK CLK_NEEDS_RANGE1
+#define CHIP_RNG_CLOCK_MSG "the RNG needs HCLK above 26 MHz (voltage range 0 or 1)"
+/* ST's NIST SP 800-90B values (AN4230), from HAL_RNG_Init in
+ * stm32l5xx_hal_rng.c: RNG_CRCFG, and RNG_HTCFG written to HTCR right after
+ * the magic number that opens it. */
+#define CHIP_RNG_CR 0x00F00D00u
+#define CHIP_RNG_WRITE_TESTS()        \
+    do {                              \
+        RNG->HTCR = 0x17590ABCu;      \
+        RNG->HTCR = 0x0000A2B3u;      \
+    } while (0)
 /* Kernel clock: HSI48 (CLK48MSEL = 0, shared with USB). */
 #define RNG_CLK_ENABLE()                              \
     do {                                              \
@@ -363,6 +381,8 @@ static inline void chip_usb_enable(void)
 #define FW_DAC_VERSION 1
 #define DAC_DAC1_REG      DAC1
 #define DAC_DAC1_CHANNELS 2u
+/* CR.HFSEL: needed above 80 MHz on the bus. */
+#define CHIP_DAC_CR_HFSEL (HCLK_HZ > 80000000u ? DAC_CR_HFSEL : 0u)
 #define DAC_DAC1_CLK_ENABLE()                   \
     do {                                        \
         RCC->APB1ENR1 |= RCC_APB1ENR1_DAC1EN;   \
@@ -391,7 +411,12 @@ static inline void chip_usb_enable(void)
         RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN | RCC_APB1ENR1_RTCAPBEN; \
         (void)RCC->APB1ENR1;               \
         PWR->CR1 |= PWR_CR1_DBP;           \
+        while (!(PWR->CR1 & PWR_CR1_DBP)) { \
+        }                                  \
     } while (0)
+/* With TrustZone a backup domain reset makes the RTC secure again, so only the
+ * secure image's tz_init(), which releases it afterwards, may do one. */
+#define CHIP_RTC_CAN_RESET (FW_WORLD == FW_WORLD_ANY)
 #define CHIP_RTC_EXTI_ENABLE() ((void)0)
 #define CHIP_RTC_EXTI_CLEAR()  ((void)0)
 

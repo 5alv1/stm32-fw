@@ -17,9 +17,16 @@
 #define FW_RNG_VERSION 0
 #endif
 
+/* chip.h sets these where not every clock setup can run the generator. */
+#ifndef CHIP_RNG_CLOCK_OK
+#define CHIP_RNG_CLOCK_OK  1
+#define CHIP_RNG_CLOCK_MSG ""
+#endif
+
 #define rng_init()                                                             \
     do {                                                                       \
         FW_STATIC_ASSERT(FW_RNG_VERSION != 0, "this chip has no random number generator"); \
+        FW_STATIC_ASSERT(CHIP_RNG_CLOCK_OK, CHIP_RNG_CLOCK_MSG);               \
         rng_setup();                                                           \
     } while (0)
 

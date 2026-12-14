@@ -54,6 +54,11 @@ if (uart_read(USART1, reply, sizeof reply) == FW_OK) {
 ```
 
 - Add TX and RX to `BOARD_PINS` as `AF` pins.
+- A baud rate the port cannot make stops the build. With `<stem>_CLK_HZ` as
+  the clock, a USART reaches about `clock / 65535` up to `clock / 16`, an LPUART
+  `clock / 4096` up to `clock / 3`. The same holds for `CFG_CONSOLE_BAUD`. At a
+  high clock, the slowest rates are out of reach: 1200 baud needs a port clock
+  under 78 MHz.
 - `uart_write` returns once the last byte is handed to the hardware, which may
   still be sending it.
 - Without `uart_rx_start`, reception is not buffered: bytes that arrive while you
@@ -110,6 +115,7 @@ complete program under [UART, start to finish](dma.md#uart-start-to-finish).
 | Macro | Gives |
 |---|---|
 | `UART_BRR(stem, baud)` | Value of the baud rate register |
+| `UART_BRR_OK(stem, baud)` | Whether that value fits the port's register |
 | `<stem>_CLK_HZ` | Clock feeding that port |
 | `BOARD_CONSOLE` | The stem of the console's port, from `board.h` |
 

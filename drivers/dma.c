@@ -72,6 +72,11 @@ void dma_stop(uint32_t route)
 
 void (dma_on_event)(uint32_t route, uint32_t priority, dma_fn handler)
 {
+    if (!handler) {
+        /* Without this a running transfer keeps interrupting, with nobody to
+         * clear its flags. The NVIC line may serve other channels: it stays. */
+        dma_ll_irq_off(route);
+    }
     handlers[SLOT(route)] = handler;
     if (handler) {
         NVIC_SetPriority(dma_ll_irqn(route), priority);

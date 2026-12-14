@@ -124,6 +124,18 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not r
 
 /* low-power modes (power.h) ---------------------------------------------- */
 #define CHIP_PWR_CLK_ENABLE()     ((void)0) /* PWR is always clocked */
+/* At least two flash wait states: what HSI (64 MHz) needs in any voltage
+ * range. A PLL setting of 34 MHz or less runs with none. */
+static inline void chip_flash_for_hsi(void)
+{
+    if ((FLASH->ACR & FLASH_ACR_LATENCY) < (2u << FLASH_ACR_LATENCY_Pos)) {
+        FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | (2u << FLASH_ACR_LATENCY_Pos);
+        while ((FLASH->ACR & FLASH_ACR_LATENCY) != (2u << FLASH_ACR_LATENCY_Pos)) {
+        }
+    }
+}
+/* Stop wakes on HSI and runs from flash before clock_init() can act. */
+#define CHIP_PWR_BEFORE_STOP()    chip_flash_for_hsi()
 #define CHIP_PWR_SET_STOP()       (PWR->LPMCR &= ~PWR_LPMCR_LPMS)
 #define CHIP_PWR_SET_STANDBY()    (PWR->LPMCR |= PWR_LPMCR_LPMS)
 #define CHIP_PWR_CLEAR_WAKEUP()           \
@@ -314,6 +326,15 @@ static inline void chip_usb_enable(void)
 
 /* --------------------------------------------------------------- RNG, DAC -- */
 #define FW_RNG_VERSION 1
+/* ST's candidate NIST SP 800-90B values (device header; HAL2's
+ * HAL_RNG_SetCandidateNISTConfig): the kernel clock divided by 32, all noise
+ * sources, the matching health test limit. */
+#define CHIP_RNG_CR RNG_CAND_NIST_CR_VALUE
+#define CHIP_RNG_WRITE_TESTS()                        \
+    do {                                              \
+        RNG->NSCR = RNG_CAND_NIST_NSCR_VALUE;         \
+        RNG->HTCR[0] = RNG_CAND_NIST_HTCR_VALUE;      \
+    } while (0)
 /* Kernel clock: HSI48. */
 #define RNG_CLK_ENABLE()                        \
     do {                                        \
@@ -358,6 +379,8 @@ static inline void chip_usb_enable(void)
         RCC->APB3ENR |= RCC_APB3ENR_RTCAPBEN; \
         (void)RCC->APB3ENR;                \
         PWR->RTCCR |= PWR_RTCCR_DRTCP;     \
+        while (!(PWR->RTCCR & PWR_RTCCR_DRTCP)) { \
+        }                                  \
     } while (0)
 #define CHIP_RTC_EXTI_ENABLE() ((void)0)
 #define CHIP_RTC_EXTI_CLEAR()  ((void)0)

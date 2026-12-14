@@ -5,7 +5,7 @@ after a number of seconds. All five boards' chips have it.
 
 | Function | Does |
 |---|---|
-| `enum fw_status rtc_init(void)` | Starts the oscillator and clock; keeps the time |
+| `enum fw_status rtc_init(void)` | Starts the oscillator and clock; keeps the time; drops an expired, unheard wake-up |
 | `bool rtc_is_set(void)` | False until the time has been set since power was lost |
 | `enum fw_status rtc_set(const struct rtc_time *t)` | Sets date and time; `FW_ERR_RANGE` if there is no such date |
 | `void rtc_get(struct rtc_time *t)` | Reads them |
@@ -23,18 +23,37 @@ rtc_wake_after(3600u, 2u);
 pwr_standby(0u);                 /* a reset in an hour */
 ```
 
+The first wake-up second is the next tick of the calendar, so the wait is up to
+one second shorter than asked. The wake-up that ends Standby never reaches its
+handler (the chip resets); the next `rtc_init` clears it. Call `rtc_init` after
+a reset before going to Standby again, or the flag left behind ends it at once.
+
 The LSI is the default clock source and is not accurate: expect a few percent,
 and up to tens of percent on the F030. A board with a 32.768 kHz crystal can
 set `CFG_RTC_CLOCK RTC_CLK_LSE`; changing the source resets the backup domain,
 which loses the time. The F030 has no wake-up timer, so `rtc_wake_after` uses
-alarm A there.
+alarm A there; `rtc_wake_after(1, ...)` may first wait up to 31 ms for a tick
+to pass.
 
-With TrustZone the L5's secure image hands the RTC to the non-secure one
-(`chip/stm32l5/tz.c`); the G5's is non-secure from reset as far as its headers
-say, which has not been tried. List the interrupt in `CFG_TZ_NS_IRQS`:
-`#define CFG_TZ_NS_IRQS(X) X(CHIP_RTC_IRQN)`.
+With TrustZone the L5's secure image selects the RTC's clock and hands the RTC
+to the non-secure one at boot (`chip/stm32l5/tz.c`); the G5's is non-secure from
+reset as far as its headers say, which has not been tried. List the interrupt in
+`CFG_TZ_NS_IRQS`: `#define CFG_TZ_NS_IRQS(X) X(CHIP_RTC_IRQN)`.
 
-Tried on the F030R8 and on the L552 with TrustZone; not on the other chips.
+So on the L5 with TrustZone:
+
+- Set `CFG_RTC_CLOCK` in `app/config.h`, which both images see. If another source
+  is selected at boot, the secure image replaces it by resetting the backup
+  domain, which loses the time and the backup registers, whether or not the
+  application calls `rtc_init`.
+- `#define CFG_TZ_NS_RTC 0` leaves the RTC secure and untouched, and `rtc.h`
+  does not work in the non-secure image.
+- The non-secure `rtc_init` never resets the backup domain; it returns
+  `FW_ERR_RANGE` if it can see that the two images disagree.
+
+Tried on the F030R8 and on the L552 with TrustZone; not on the other chips. Long
+waits (above 65536 s), the LSE and the clearing of an expired wake-up have only
+run in the host tests.
 
 ## Useful macros
 

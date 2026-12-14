@@ -18,8 +18,38 @@
 /* RCC_CFGR HPRE: AHB prescaler /2. */
 #define HPRE_DIV2  8u
 
+#if CLK_USE_PLL
+/* clock_init() also runs after a Stop that was never entered (an interrupt was
+ * already pending), with the PLL still driving the system. A PLL in use cannot
+ * be switched off or reprogrammed, so move to HSI first. */
+static void leave_pll(void)
+{
+    if (((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) != SW_PLL) {
+        return;
+    }
+    /* HSI16 needs one wait state in voltage range 2. */
+    if ((FLASH->ACR & FLASH_ACR_LATENCY) == 0u) {
+        FLASH->ACR |= 1u << FLASH_ACR_LATENCY_Pos;
+        WAIT((FLASH->ACR & FLASH_ACR_LATENCY) != 0u);
+    }
+    RCC->CR |= RCC_CR_HSION;
+    WAIT(RCC->CR & RCC_CR_HSIRDY);
+    /* Coming down from above 80 MHz also goes through HCLK = SYSCLK / 2;
+     * clock_init() sets the AHB prescaler again. */
+    if ((RCC->CFGR & RCC_CFGR_HPRE) == 0u) {
+        RCC->CFGR |= HPRE_DIV2 << RCC_CFGR_HPRE_Pos;
+    }
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSI << RCC_CFGR_SW_Pos);
+    WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSI);
+}
+#endif
+
 void clock_init(void)
 {
+#if CLK_USE_PLL
+    leave_pll();
+#endif
+
     RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
     (void)RCC->APB1ENR1;
 #if CLK_NEEDS_RANGE1

@@ -55,6 +55,12 @@ void dma_ll_stop(uint32_t route)
     CHANNEL(route)->CCR &= ~DMA_CCR_EN;
 }
 
+void dma_ll_irq_off(uint32_t route)
+{
+    CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
+    CHANNEL(route)->CCR &= ~(DMA_CCR_TCIE | DMA_CCR_HTIE | DMA_CCR_TEIE);
+}
+
 IRQn_Type dma_ll_irqn(uint32_t route)
 {
     return CHIP_DMA_IRQN(DMA_ROUTE_CTRL(route), DMA_ROUTE_CH(route));

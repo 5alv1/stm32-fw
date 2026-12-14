@@ -30,7 +30,7 @@
 
 #define CON_BRR UART_BRR(BOARD_CONSOLE, CFG_CONSOLE_BAUD)
 
-FW_STATIC_ASSERT(CON_BRR >= 16u && CON_BRR <= 0xFFFFFu,
+FW_STATIC_ASSERT(UART_BRR_OK(BOARD_CONSOLE, CFG_CONSOLE_BAUD),
                  "console baud rate not reachable from this peripheral clock");
 FW_STATIC_ASSERT((CFG_CONSOLE_RX_BUF & (CFG_CONSOLE_RX_BUF - 1u)) == 0, "RX buffer must be 2^n");
 

@@ -91,6 +91,18 @@ int main(void)
     CHECK(LL_USB->CNTR & LL_CNTR_SUSPEND);
     interrupt(USB_ISTR_WKUP, 0u, 0u);
     CHECK(!(LL_USB->CNTR & LL_CNTR_SUSPEND));
+
+    /* A bulk OUT packet, from the packet memory to the serial port. */
+    setup(0x00u, 9u, 1u, 0u);
+    usb_ll_write(256u, (const uint8_t *)"xyz", 3u); /* endpoint 1 receive buffer */
+#if FW_USB_VERSION == 1
+    usb_ll_pma(8u)[3] = (uint16_t)((usb_ll_pma(8u)[3] & 0xFC00u) | 3u);
+#else
+    usb_ll_pma(8u)[1] = (usb_ll_pma(8u)[1] & 0xFC00FFFFu) | 3u << 16;
+#endif
+    interrupt(USB_ISTR_CTR | 1u, 1u, LL_EP_CTR_RX);
+    CHECK(usb_serial_getc() == 'x' && usb_serial_getc() == 'y' && usb_serial_getc() == 'z');
+    CHECK(usb_serial_getc() == -1);
     return 0;
 }
 
@@ -121,6 +133,17 @@ int main(void)
     usb_dcd_ep_send(0x81u, "abcde", 5u);
     CHECK(EP_IN1->DIEPTSIZ == (1u << USB_OTG_DIEPTSIZ_PKTCNT_Pos | 5u));
     CHECK(FIFO1 == 'e'); /* the last word written */
+
+    /* Halting a busy endpoint disables it and flushes its FIFO. Memory never
+     * clears EPENA, so this also checks that the waits give up. */
+    HW(USB_OTG_FS->GRSTCTL) = USB_OTG_GRSTCTL_AHBIDL;
+    CHECK(EP_IN1->DIEPCTL & USB_OTG_DIEPCTL_EPENA);
+    usb_dcd_ep_stall(0x81u, true);
+    CHECK(EP_IN1->DIEPCTL & USB_OTG_DIEPCTL_EPDIS);
+    CHECK(EP_IN1->DIEPCTL & USB_OTG_DIEPCTL_SNAK);
+    CHECK(EP_IN1->DIEPCTL & USB_OTG_DIEPCTL_STALL);
+    CHECK(USB_OTG_FS->GRSTCTL ==
+          (USB_OTG_GRSTCTL_TXFFLSH | 1u << USB_OTG_GRSTCTL_TXFNUM_Pos));
     return 0;
 }
 

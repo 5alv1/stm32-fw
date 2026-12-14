@@ -41,8 +41,11 @@ void gpio_irq_disable(pin_t p)
 static void exti_dispatch(unsigned first, unsigned last)
 {
     for (unsigned line = first; line <= last; line++) {
-        if (EXTI->PR & (1u << line)) {
-            EXTI->PR = 1u << line;
+        /* A masked line can be pending too: a neighbour on the same vector
+         * must not run its handler. */
+        uint32_t bit = 1u << line;
+        if ((EXTI->IMR & bit) && (EXTI->PR & bit)) {
+            EXTI->PR = bit;
             gpio_irq_fn fn = handlers[line];
             if (fn) {
                 fn(line);

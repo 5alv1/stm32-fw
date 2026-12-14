@@ -161,6 +161,23 @@ host-test`): extend it with every driver change.
   under reset.
 - The L5 hash unit never finishes an HMAC with an empty key: `hash.c` sends one
   zero byte instead (the same key to HMAC).
+- A PLL in use cannot be switched off, and `pwr_stop`'s WFI returns without
+  stopping if an interrupt is pending: `clock_init` leaves the PLL first.
+  `pwr_standby` must leave nothing pending. The G5 wakes from Stop on 64 MHz
+  HSI, so flash wait states are raised before WFI.
+- L5 voltage range 2 (up to 26 MHz, and the reset range) has no USB and no RNG
+  (datasheet DS12737).
+- `USART_BRR` is 16 bits; only an LPUART's is 20, with a minimum of 0x300.
+- On `usart_v1`, DMA never clears TC. The G5's SPI needs `AFCNTR`, or its pins
+  float whenever SPE is off. A masked EXTI line can still be pending on a shared
+  vector.
+- The RTC's wake-up counter is 16 bits (WUCKSEL 6 adds 65536).
+- L5 with TZEN=1: in the boot where the RTC is released or the backup domain
+  reset, the non-secure world can neither see nor change the RTC bits of
+  `RCC_BDCR` (seen on the L552), so `tz_init` selects and enables the clock.
+- The G5 USB peripheral raises VTRX before the packet and its count are written:
+  wait before reading either.
+- The DAC's high-frequency mode is in `CR` on the L5 and `MCR` on the G5.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
@@ -211,7 +228,7 @@ LPUART `BRR_MUL`.
 1. **Clocks on hardware**: PLL1 on G5 is written from ST's drivers and tested
    only against simulated registers, so the board default stays at HSI 64 MHz.
    Try `CFG_CLK_SRC=CLK_SRC_HSE CFG_SYSCLK_HZ=160000000u` on the G564RE.
-2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written and link, but never ran. Check `G5_OPT_KEYS` in `fw` and the SECWM "no secure page" encoding (start 31 > end 0) against the G5 reference manual before `--yes`.
+2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written and link, but never ran. `G5_OPT_KEYS` matches ST's LL header, and ST also uses start > end for "no secure page". Still to check against the reference manual before `--yes`: whether the SECWM writes take effect through the non-secure registers while TZEN is off (ST writes them from secure code only).
 3. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST
    website, cmsis-svd project) and set `FW_SVD`.
