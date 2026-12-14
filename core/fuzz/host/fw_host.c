@@ -8,6 +8,7 @@
 #include "console.h"
 #include "crc.h"
 #include "dac.h"
+#include "hash.h"
 #include "rng.h"
 #include "rtc.h"
 #include "dma.h"
@@ -407,6 +408,65 @@ enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handle
 
 void rtc_wake_cancel(void)
 {
+}
+
+/* ---- HASH ---------------------------------------------------------------- */
+
+/* NOT SHA-256: a cheap mix, so that equal input still gives an equal digest and
+ * different input (almost always) a different one. */
+static uint32_t mix = 2166136261u;
+
+static void mix_in(const void *data, size_t len)
+{
+    const uint8_t *p = data;
+    for (size_t i = 0; i < len; i++) {
+        mix = (mix ^ p[i]) * 16777619u;
+    }
+}
+
+static enum fw_status mix_out(uint8_t *out)
+{
+    uint32_t x = mix;
+    for (uint32_t i = 0; i < SHA256_SIZE; i++) {
+        x = (x ^ i) * 16777619u;
+        out[i] = (uint8_t)(x >> 24);
+    }
+    return FW_OK;
+}
+
+void hash_setup(void)
+{
+}
+
+void sha256_start(void)
+{
+    mix = 2166136261u;
+}
+
+void sha256_update(const void *data, size_t len)
+{
+    mix_in(data, len);
+}
+
+enum fw_status sha256_finish(uint8_t digest[SHA256_SIZE])
+{
+    return mix_out(digest);
+}
+
+enum fw_status sha256(const void *data, size_t len, uint8_t digest[SHA256_SIZE])
+{
+    sha256_start();
+    mix_in(data, len);
+    return mix_out(digest);
+}
+
+enum fw_status hmac_sha256(const void *key, size_t key_len, const void *data, size_t len,
+                           uint8_t mac[SHA256_SIZE])
+{
+    sha256_start();
+    mix_in(key, key_len);
+    mix_in(data, len);
+    return mix_out(mac);
 }
 
 /* ---- RNG, DAC ------------------------------------------------------------ */

@@ -362,4 +362,14 @@ static inline void chip_usb_enable(void)
 #define CHIP_RTC_EXTI_ENABLE() ((void)0)
 #define CHIP_RTC_EXTI_CLEAR()  ((void)0)
 
+/* ------------------------------------------------------------------ HASH -- */
+#define FW_HASH_VERSION 1
+#define HASH_CLK_ENABLE()                     \
+    do {                                      \
+        RCC->AHB4ENR |= RCC_AHB4ENR_HASHEN;    \
+        (void)RCC->AHB4ENR;                    \
+    } while (0)
+/* Word i of the result. */
+#define CHIP_HASH_DIGEST(i) (HASH->HR[i])
+
 #endif

@@ -16,6 +16,7 @@
 #include "gpio_irq.h"
 #include "i2c.h"
 #include "power.h"
+#include "hash.h"
 #include "rng.h"
 #include "rtc.h"
 #include "spi.h"
@@ -62,6 +63,9 @@ static void on_tick(void)
 int main(void)
 {
     uint8_t buf[4] = {0};
+#if FW_HASH_VERSION || defined(SMOKE_HASH)
+    uint8_t digest[SHA256_SIZE];
+#endif
     uint16_t raw = 0;
 
     board_early_init();
@@ -151,6 +155,14 @@ int main(void)
     events += rtc_wake_after(10u, 2u);
     events += rtc_wake_after(10u, 2u, on_tick);
     rtc_wake_cancel();
+#if FW_HASH_VERSION || defined(SMOKE_HASH)
+    hash_init();
+    sha256_start();
+    sha256_update(buf, sizeof buf);
+    events += sha256_finish(digest);
+    events += sha256(buf, sizeof buf, digest);
+    events += hmac_sha256(digest, sizeof digest, buf, sizeof buf, digest);
+#endif
 #if FW_RNG_VERSION || defined(SMOKE_RNG)
     rng_init();
     events += rng_read(buf, sizeof buf);

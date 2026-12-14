@@ -198,6 +198,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 | `crc.h` | `crc32` | the CRC-32 of zlib and Ethernet |
 | `rng.h` | `rng_init`, `rng_read` | random numbers; L552 and G564 |
 | `dac.h` | `dac_init`, `dac_write` | analog output; L552, G564 and G071 |
+| `hash.h` | `hash_init`, `sha256`, `hmac_sha256` | on the hash unit; L552 and G564 |
 | `rtc.h` | `rtc_init`, `rtc_set/get`, `rtc_wake_after` | calendar, wake-up from Stop and Standby |
 | `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB on the L552, G564 and F401; not yet run on hardware |
 
@@ -590,7 +591,7 @@ What has been checked, so you know what to trust:
   refused, and `clangd --check` reports nothing on any `.c`/`.h` file.
 - **Run on hardware** (GCC and clang): the F030R8 and the L552 with TrustZone
   (80 and 110 MHz): clocks, UART (polled, interrupt, DMA), SPI and ADC with DMA,
-  timers, PWM, EXTI, flash storage, CRC, RNG, DAC, RTC with timed wake-up, watchdog, Standby, F030 Stop, `fw flash` and
+  timers, PWM, EXTI, flash storage, CRC, RNG, DAC, SHA-256 and HMAC (L552), RTC with timed wake-up, watchdog, Standby, F030 Stop, `fw flash` and
   `fw debug` (F030).
 - **Not run on hardware:** the G564RE, G071RB and F401RE; the L552 without
   TrustZone; SPI and I2C against a real device; USB on any chip. Board pin data comes from ST

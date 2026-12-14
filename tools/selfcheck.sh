@@ -89,7 +89,8 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_f030r8 -DSMOKE_USB|no USB device driver for this chip" \
             "nucleo_f401re -DSMOKE_USB|USB needs CFG_CLK_SRC=CLK_SRC_HSE" \
             "nucleo_f030r8 -DSMOKE_RNG|this chip has no random number generator" \
-            "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC"; do
+            "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC" \
+            "nucleo_f030r8 -DSMOKE_HASH|this chip has no hash unit"; do
     cfg=${case%|*} msg=${case#*|}
     b=${cfg%% *} flags=${cfg#* }
     app=
