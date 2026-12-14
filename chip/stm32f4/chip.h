@@ -264,4 +264,22 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define ADC_ADC1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_ADC1EN)
 #define ADC_ADC1_CLK_HZ       APB2_HZ
 
+/* ------------------------------------------------------------------- USB --
+ * Device only, drivers/usb_otg.c. The 48 MHz come from the PLL's Q output,
+ * and USB's tolerance needs a crystal behind it (the HSI is not enough). */
+#define FW_USB_VERSION    3
+#define CHIP_USB_IRQN     OTG_FS_IRQn
+#define CHIP_USB_ISR      OTG_FS_IRQHandler
+#define CHIP_USB_CLOCK_OK                                                  \
+    (CFG_CLK_SRC == CLK_SRC_HSE && CLK_USE_PLL && HCLK_HZ >= 32000000u &&  \
+     CLK_VCO_HZ % CFG_PLL_Q == 0u && CLK_VCO_HZ / CFG_PLL_Q == 48000000u)
+#define CHIP_USB_CLOCK_MSG \
+    "USB needs CFG_CLK_SRC=CLK_SRC_HSE, a PLL with exactly 48 MHz on Q and HCLK >= 32 MHz"
+
+static inline void chip_usb_enable(void)
+{
+    RCC->AHB2ENR |= RCC_AHB2ENR_OTGFSEN;
+    (void)RCC->AHB2ENR;
+}
+
 #endif

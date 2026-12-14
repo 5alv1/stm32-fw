@@ -280,4 +280,28 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not r
 #define ADC_STREAM_ON(a)  ((a)->CFGR1 |= ADC_CFG_STREAM)
 #define ADC_STREAM_OFF(a) ((a)->CFGR1 &= ~ADC_CFG_STREAM)
 
+/* ------------------------------------------------------------------- USB --
+ * Device only, drivers/usb_fs.c. 48 MHz from HSI48, trimmed by the CRS to the
+ * host's start-of-frame packets (USBSEL = 0, the reset value). The packet
+ * memory needs APB2 at 10 MHz or more. */
+#define FW_USB_VERSION    2
+#define CHIP_USB_IRQN     USB_DRD_FS_IRQn
+#define CHIP_USB_ISR      USB_DRD_FS_IRQHandler
+#define CHIP_USB_CLOCK_OK (APB2_HZ >= 10000000u)
+#define CHIP_USB_CLOCK_MSG "USB needs APB2 at 10 MHz or more"
+
+static inline void chip_usb_enable(void)
+{
+    PWR->USBSCR |= PWR_USBSCR_USB33SV; /* VDDUSB is there */
+    RCC->CR |= RCC_CR_HSI48ON;
+    while (!(RCC->CR & RCC_CR_HSI48RDY)) {
+    }
+    RCC->CCIPR4 &= ~RCC_CCIPR4_USBSEL;
+    RCC->APB1LENR |= RCC_APB1LENR_CRSEN;
+    (void)RCC->APB1LENR;
+    CRS->CR |= CRS_CR_AUTOTRIMEN | CRS_CR_CEN;
+    RCC->APB2ENR |= RCC_APB2ENR_USBEN;
+    (void)RCC->APB2ENR;
+}
+
 #endif

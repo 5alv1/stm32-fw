@@ -129,7 +129,7 @@ int main(void)
     events += adc_start_dma(ADC_ADC1, 4u, samples, FW_ARRAY_LEN(samples));
     events += adc_stop_dma(ADC_ADC1);
 
-#if FW_USB_VERSION || defined(SMOKE_USB)
+#if (FW_USB_VERSION && CHIP_USB_CLOCK_OK) || defined(SMOKE_USB)
     usb_serial_init(2u);
     events += usb_serial_connected();
     events += usb_serial_write(buf, sizeof buf);

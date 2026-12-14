@@ -3,8 +3,22 @@
 `usb_serial.h` makes the board a serial port over its own USB connector
 (CDC-ACM). The host needs no driver: on Linux it is `/dev/ttyACM*`.
 
-> No chip has a controller driver yet, so `usb_serial_init` stops the build.
-> Enumeration and the serial port are written and tested on the PC only.
+| Chip | Controller driver | Connector on the Nucleo | Needs |
+|---|---|---|---|
+| L552 | `drivers/usb_fs.c` | CN1, the user USB-C port | APB1 at 10 MHz or more |
+| G564 | `drivers/usb_fs.c` | the user USB port | APB2 at 10 MHz or more |
+| F401 | `drivers/usb_otg.c` | none: wire D- to PA11, D+ to PA12 | `CFG_CLK_SRC=CLK_SRC_HSE`, 48 MHz on the PLL's Q |
+| F030, G071 | none | | the chip has no USB |
+
+> None of the controller drivers has run on hardware yet.
+
+The pins are in `BOARD_PINS`. With TrustZone the L552 and G564 boards hand the
+USB interrupt to the non-secure image (`BOARD_TZ_NS_IRQS`), so the USB device
+belongs to the application there. `tests/usb_echo.c` is a test program:
+
+```sh
+make BOARD=nucleo_l552ze_q TZ=1 APP_SRCS=tests/usb_echo.c
+```
 
 | Function | Does |
 |---|---|
@@ -57,8 +71,8 @@ Three layers, and only the lowest knows the chip:
 
 A controller driver implements the `usb_dcd_*` functions, reports the
 `usb_event_*` events from its interrupt and is added to the chip's
-`DRIVER_SRCS`. `chip.h` then sets `FW_USB_VERSION`. With TrustZone its
-`usb_dcd_init` needs the interrupt check (`include/tz_irq.h`).
+`DRIVER_SRCS`. `chip.h` then sets `FW_USB_VERSION`, `CHIP_USB_IRQN`,
+`CHIP_USB_ISR`, `CHIP_USB_CLOCK_OK` and `chip_usb_enable()`.
 `tests/host/test_usb.c` is a fake controller and host, and shows the calls in
 order.
 
@@ -68,3 +82,5 @@ order.
 |---|---|
 | `USB_PACKET_SIZE` | Largest packet of a full-speed control or bulk endpoint |
 | `FW_USB_VERSION` | The chip's controller driver; 0 when there is none |
+| `CHIP_USB_CLOCK_OK` | Whether the chosen clocks allow USB |
+| `CHIP_USB_IRQN` | The USB interrupt, for `CFG_TZ_NS_IRQS` on a board of your own |

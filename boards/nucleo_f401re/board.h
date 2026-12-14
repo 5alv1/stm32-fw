@@ -16,6 +16,8 @@
     X(LED,    A, 5,  OUT, PP, NONE, LOW,  0, NS)            \
     X(BUTTON, C, 13, IN,  PP, NONE, LOW,  0, NS)            \
     X(CON_TX, A, 2,  AF,  PP, NONE, HIGH, 7, NS)            \
-    X(CON_RX, A, 3,  AF,  PP, UP,   HIGH, 7, NS)
+    X(CON_RX, A, 3,  AF,  PP, UP,   HIGH, 7, NS)           \
+    X(USB_DM, A, 11, AF,  PP, NONE, HIGH, 10, NS) /* no connector on the */ \
+    X(USB_DP, A, 12, AF,  PP, NONE, HIGH, 10, NS) /* board: wire your own */
 
 #endif

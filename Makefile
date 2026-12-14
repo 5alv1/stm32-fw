@@ -190,9 +190,11 @@ HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT
 host-test: vendor-check
 	@mkdir -p $(OUT)/host
 	$(Q)for t in $(HOST_TESTS); do \
+	    dcd="$(addprefix $(ROOT)/,$(filter drivers/usb_%,$(DRIVER_SRCS)))"; \
+	    case $$t in test_usb) dcd= ;; esac; \
 	    $(HOSTCC) $(HOST_FLAGS) -no-pie -Wl,-Ttext-segment=0x70000000 -fsanitize=undefined -fno-sanitize-recover \
 	        -ffunction-sections -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100 $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
-	        $(addprefix $(ROOT)/,$(DRIVER_SRCS) $(PORTABLE_SRCS)) -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
+	        $(addprefix $(ROOT)/,$(filter-out drivers/usb_%,$(DRIVER_SRCS)) $(PORTABLE_SRCS)) $$dcd -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
 	done
 
 host-flags:

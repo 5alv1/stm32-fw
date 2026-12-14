@@ -43,10 +43,22 @@
 #define FW_USB_VERSION 0
 #endif
 
+#if FW_USB_VERSION == 0
+#define CHIP_USB_IRQN      0
+#define CHIP_USB_CLOCK_OK  1
+#define CHIP_USB_CLOCK_MSG ""
+#elif !defined(CHIP_USB_CLOCK_OK) /* the PC model of fuzz harnesses */
+#define CHIP_USB_IRQN      0
+#define CHIP_USB_CLOCK_OK  1
+#define CHIP_USB_CLOCK_MSG ""
+#endif
+
 #define usb_serial_init(priority)                                     \
     do {                                                              \
         FW_STATIC_ASSERT(FW_USB_VERSION != 0,                         \
-                         "no USB device driver for this chip yet");   \
+                         "no USB device driver for this chip");       \
+        FW_STATIC_ASSERT(CHIP_USB_CLOCK_OK, CHIP_USB_CLOCK_MSG);      \
+        FW_CHECK_NS_IRQ(CHIP_USB_IRQN);                               \
         usb_serial_setup(priority);                                   \
     } while (0)
 
