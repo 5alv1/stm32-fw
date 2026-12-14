@@ -61,4 +61,10 @@ static inline void __NOP(void) {}
 static inline void __DSB(void) {}
 static inline void __ISB(void) {}
 
+typedef struct {
+    volatile uint32_t CR;
+} DAC_TypeDef;
+extern DAC_TypeDef fw_host_dac[1];
+#define DAC1 (&fw_host_dac[0])
+
 #endif

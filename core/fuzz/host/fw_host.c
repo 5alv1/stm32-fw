@@ -7,6 +7,8 @@
 #include "clock.h"
 #include "console.h"
 #include "crc.h"
+#include "dac.h"
+#include "rng.h"
 #include "dma.h"
 #include "flash.h"
 #include "fuzz.h"
@@ -25,6 +27,7 @@ USART_TypeDef fw_host_usart[4];
 SPI_TypeDef fw_host_spi[2];
 I2C_TypeDef fw_host_i2c[2];
 ADC_TypeDef fw_host_adc[1];
+DAC_TypeDef fw_host_dac[1];
 uint32_t SystemCoreClock = SYSCLK_HZ;
 
 static const uint8_t *stream;
@@ -365,6 +368,35 @@ uint32_t crc32(const void *data, size_t len)
         }
     }
     return ~crc;
+}
+
+/* ---- RNG, DAC ------------------------------------------------------------ */
+
+void rng_setup(void)
+{
+}
+
+/* "Random" bytes are fuzzer input, so a harness can steer them. */
+enum fw_status rng_read(void *buf, size_t len)
+{
+    enum fw_status status = take_all(buf, len);
+    if (status != FW_OK) {
+        memset(buf, 0, len);
+    }
+    return status;
+}
+
+void dac_setup(DAC_TypeDef *d, unsigned channel)
+{
+    (void)d;
+    (void)channel;
+}
+
+void dac_write(DAC_TypeDef *d, unsigned channel, uint16_t value)
+{
+    (void)d;
+    (void)channel;
+    (void)value;
 }
 
 /* ---- SPI, I2C, ADC, watchdog -------------------------------------------- */

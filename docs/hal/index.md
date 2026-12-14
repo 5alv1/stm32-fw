@@ -19,6 +19,8 @@ are in [Basics](basics.md#useful-macros).
 | [ADC](adc.md) | Analog input |
 | [Watchdog](watchdog.md) | Independent watchdog |
 | [CRC](crc.md) | CRC-32 in hardware |
+| [Random numbers](rng.md) | True random number generator |
+| [DAC](dac.md) | Analog output |
 | [USB serial port](usb.md) | Serial port over USB (L552, G564, F401) |
 | [Low power](power.md) | Sleep, Stop and Standby |
 | [Flash storage](flash.md) | Keep data across resets |

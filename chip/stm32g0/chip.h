@@ -256,4 +256,16 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         (void)RCC->AHBENR;        \
     } while (0)
 
+/* ------------------------------------------------------------------- DAC -- */
+#if defined(DAC1)
+#define FW_DAC_VERSION 1
+#define DAC_DAC1_REG      DAC1
+#define DAC_DAC1_CHANNELS 2u
+#define DAC_DAC1_CLK_ENABLE()                    \
+    do {                                         \
+        RCC->APBENR1 |= RCC_APBENR1_DAC1EN;      \
+        (void)RCC->APBENR1;                      \
+    } while (0)
+#endif
+
 #endif

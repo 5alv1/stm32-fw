@@ -11,10 +11,12 @@
 #include "clock.h"
 #include "console.h"
 #include "crc.h"
+#include "dac.h"
 #include "flash.h"
 #include "gpio_irq.h"
 #include "i2c.h"
 #include "power.h"
+#include "rng.h"
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
@@ -140,6 +142,14 @@ int main(void)
 #endif
 
     events += crc32(buf, sizeof buf);
+#if FW_RNG_VERSION || defined(SMOKE_RNG)
+    rng_init();
+    events += rng_read(buf, sizeof buf);
+#endif
+#if FW_DAC_VERSION || defined(SMOKE_DAC)
+    dac_init(DAC_DAC1, 1u);
+    dac_write(DAC1, 1u, 100u);
+#endif
 
     wdg_start(500u);
     for (;;) {

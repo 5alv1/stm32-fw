@@ -87,11 +87,13 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_f030r8 -DCFG_TICK_HZ=10000u|CFG_TICK_HZ must divide 1000" \
             "nucleo_f030r8 -DCFG_TICK_HZ=300u|CFG_TICK_HZ must divide 1000" \
             "nucleo_f030r8 -DSMOKE_USB|no USB device driver for this chip" \
-            "nucleo_f401re -DSMOKE_USB|USB needs CFG_CLK_SRC=CLK_SRC_HSE"; do
+            "nucleo_f401re -DSMOKE_USB|USB needs CFG_CLK_SRC=CLK_SRC_HSE" \
+            "nucleo_f030r8 -DSMOKE_RNG|this chip has no random number generator" \
+            "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC"; do
     cfg=${case%|*} msg=${case#*|}
     b=${cfg%% *} flags=${cfg#* }
     app=
-    case $flags in *SMOKE_USB*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
+    case $flags in *SMOKE_*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
     if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock $app EXTRA_CFLAGS="$flags" all 2>&1); then
         bad "$cfg was accepted"
     elif echo "$log" | grep -q "$msg"; then

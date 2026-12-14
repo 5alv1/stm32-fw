@@ -312,4 +312,28 @@ static inline void chip_usb_enable(void)
         (void)RCC->AHB1ENR;        \
     } while (0)
 
+/* --------------------------------------------------------------- RNG, DAC -- */
+#define FW_RNG_VERSION 1
+/* Kernel clock: HSI48. */
+#define RNG_CLK_ENABLE()                        \
+    do {                                        \
+        RCC->CR |= RCC_CR_HSI48ON;              \
+        while (!(RCC->CR & RCC_CR_HSI48RDY)) {  \
+        }                                       \
+        RCC->AHB4ENR |= RCC_AHB4ENR_RNGEN;      \
+        (void)RCC->AHB4ENR;                     \
+    } while (0)
+
+#define FW_DAC_VERSION 2
+#define DAC_DAC1_REG      DAC1
+#define DAC_DAC1_CHANNELS 1u
+#define DAC_DAC1_CLK_ENABLE()                   \
+    do {                                        \
+        RCC->AHB2ENR |= RCC_AHB2ENR_DAC1EN;     \
+        (void)RCC->AHB2ENR;                     \
+    } while (0)
+/* MCR.HFSEL: 1 from 80 MHz on the bus, 2 from 160 MHz. */
+#define CHIP_DAC_HFSEL \
+    ((HCLK_HZ > 160000000u ? 2u : HCLK_HZ > 80000000u ? 1u : 0u) << DAC_MCR_HFSEL_Pos)
+
 #endif
