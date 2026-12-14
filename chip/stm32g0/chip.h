@@ -248,4 +248,12 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define ADC_ADC1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_ADCEN)
 #define ADC_ADC1_CLK_HZ       APB2_HZ
 
+/* ------------------------------------------------------------------- CRC -- */
+#define FW_CRC_VERSION 2
+#define CRC_CLK_ENABLE()            \
+    do {                            \
+        RCC->AHBENR |= RCC_AHBENR_CRCEN; \
+        (void)RCC->AHBENR;        \
+    } while (0)
+
 #endif

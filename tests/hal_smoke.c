@@ -10,6 +10,7 @@
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "crc.h"
 #include "flash.h"
 #include "gpio_irq.h"
 #include "i2c.h"
@@ -137,6 +138,8 @@ int main(void)
     events += usb_serial_read(buf, sizeof buf);
     events += usb_serial_getc();
 #endif
+
+    events += crc32(buf, sizeof buf);
 
     wdg_start(500u);
     for (;;) {

@@ -6,6 +6,7 @@
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "crc.h"
 #include "dma.h"
 #include "flash.h"
 #include "fuzz.h"
@@ -349,6 +350,21 @@ enum fw_status usb_serial_read(void *data, size_t len)
 int usb_serial_getc(void)
 {
     return take_byte();
+}
+
+/* ---- CRC ----------------------------------------------------------------- */
+
+uint32_t crc32(const void *data, size_t len)
+{
+    const uint8_t *p = data;
+    uint32_t crc = 0xFFFFFFFFu;
+    while (len--) {
+        crc ^= *p++;
+        for (int bit = 0; bit < 8; bit++) {
+            crc = crc >> 1 ^ (crc & 1u ? 0xEDB88320u : 0u);
+        }
+    }
+    return ~crc;
 }
 
 /* ---- SPI, I2C, ADC, watchdog -------------------------------------------- */

@@ -282,4 +282,12 @@ static inline void chip_usb_enable(void)
     (void)RCC->AHB2ENR;
 }
 
+/* ------------------------------------------------------------------- CRC -- */
+#define FW_CRC_VERSION 1
+#define CRC_CLK_ENABLE()            \
+    do {                            \
+        RCC->AHB1ENR |= RCC_AHB1ENR_CRCEN; \
+        (void)RCC->AHB1ENR;        \
+    } while (0)
+
 #endif
