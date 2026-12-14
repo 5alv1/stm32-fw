@@ -588,7 +588,7 @@ What has been checked, so you know what to trust:
   refused, and `clangd --check` reports nothing on any `.c`/`.h` file.
 - **Run on hardware** (GCC and clang): the F030R8 and the L552 with TrustZone
   (80 and 110 MHz): clocks, UART (polled, interrupt, DMA), SPI and ADC with DMA,
-  timers, PWM, EXTI, flash storage, watchdog, Standby, F030 Stop, `fw flash` and
+  timers, PWM, EXTI, flash storage, CRC, RNG, DAC, watchdog, Standby, F030 Stop, `fw flash` and
   `fw debug` (F030).
 - **Not run on hardware:** the G564RE, G071RB and F401RE; the L552 without
   TrustZone; SPI and I2C against a real device; USB on any chip. Board pin data comes from ST

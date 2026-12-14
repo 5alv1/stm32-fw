@@ -184,7 +184,8 @@ temporary directory, so they are not installed there.
 **Run on hardware** (2026-12-13; gcc and clang): the F030R8 and the L552 with
 TrustZone (80 and 110 MHz): clocks (also F030 HSE bypass), UART polled /
 interrupt / DMA on every wired port, `CFG_DMA_USES`, SPI and ADC with DMA,
-timers, PWM, EXTI, flash storage, IWDG, Standby, F030 Stop, `fw flash`,
+timers, PWM, EXTI, flash storage, IWDG, CRC, RNG and DAC (2026-12-14; the
+last two on the L552 only), Standby, F030 Stop, `fw flash`,
 `fw debug` (F030).
 
 **Not verified:** USB on any chip; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
