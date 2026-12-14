@@ -84,10 +84,13 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u|above 280 MHz" \
             "nucleo_l552ze_q -DCFG_CLK_SRC=CLK_SRC_HSE|this board has no HSE" \
             "nucleo_f030r8 -DCFG_TICK_HZ=10000u|CFG_TICK_HZ must divide 1000" \
-            "nucleo_f030r8 -DCFG_TICK_HZ=300u|CFG_TICK_HZ must divide 1000"; do
+            "nucleo_f030r8 -DCFG_TICK_HZ=300u|CFG_TICK_HZ must divide 1000" \
+            "nucleo_f030r8 -DSMOKE_USB|no USB device driver for this chip"; do
     cfg=${case%|*} msg=${case#*|}
     b=${cfg%% *} flags=${cfg#* }
-    if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all 2>&1); then
+    app=
+    case $flags in *SMOKE_USB*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
+    if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock $app EXTRA_CFLAGS="$flags" all 2>&1); then
         bad "$cfg was accepted"
     elif echo "$log" | grep -q "$msg"; then
         echo "  ok   refused: $cfg"

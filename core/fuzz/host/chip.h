@@ -8,6 +8,7 @@
 
 #define FW_USART_VERSION 2
 #define FW_I2C_VERSION   2
+#define FW_USB_VERSION   1
 
 #define SYSCLK_HZ   BOARD_DEFAULT_SYSCLK_HZ
 #define HCLK_HZ     SYSCLK_HZ

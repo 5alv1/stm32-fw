@@ -18,6 +18,7 @@ are in [Basics](basics.md#useful-macros).
 | [Timers and PWM](timer.md) | Periodic interrupts and PWM outputs |
 | [ADC](adc.md) | Analog input |
 | [Watchdog](watchdog.md) | Independent watchdog |
+| [USB serial port](usb.md) | Serial port over USB (no controller driver yet) |
 | [Low power](power.md) | Sleep, Stop and Standby |
 | [Flash storage](flash.md) | Keep data across resets |
 | [DMA](dma.md) | Background transfers for UART, SPI and ADC |

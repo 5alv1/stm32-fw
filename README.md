@@ -195,6 +195,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 | `timer.h` | `timer_start`, `timer_stop`, `timer_ack`, `pwm_init`, `pwm_set` | optional handler argument, or define `TIM_TIMx_ISR` |
 | `adc.h` | `adc_init`, `adc_read` | single conversion, 12 bit |
 | `wdg.h` | `wdg_start`, `wdg_feed` | independent watchdog |
+| `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB; no chip has a controller driver yet, so it does not build for hardware |
 
 ```c
 spi_init(SPI_SPI1, 1000000u, 0);          /* at most 1 MHz, mode 0 */
@@ -226,7 +227,7 @@ in `CFG_TZ_NS_IRQS` (config.h); the build checks most calls (see
 To use another, add its `_REG` / `_CLK_ENABLE()` / `_CLK_HZ` lines.
 
 Not implemented: interrupt-driven SPI/I2C transfers, I2C DMA, SPI/I2C target
-mode, I2S, CAN, USB, RTC, timed wake-up from low-power modes, CRC, RNG, DAC.
+mode, I2S, CAN, USB controller drivers, USB host, RTC, timed wake-up from low-power modes, CRC, RNG, DAC.
 
 `tests/hal_smoke.c` checks that every call compiles and links on every board,
 and `tests/host/` checks driver logic on the PC. What has run on a chip is listed

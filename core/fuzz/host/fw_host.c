@@ -15,6 +15,7 @@
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
+#include "usb_serial.h"
 #include "wdg.h"
 
 GPIO_TypeDef fw_host_gpio[9];
@@ -315,6 +316,39 @@ enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)
         p[i] = (uint8_t)c;
     }
     return FW_OK;
+}
+
+/* ---- USB serial port: a host that is always there ------------------------ */
+
+void usb_serial_setup(uint32_t priority)
+{
+    (void)priority;
+}
+
+bool usb_serial_connected(void)
+{
+    return true;
+}
+
+enum fw_status usb_serial_write(const void *data, size_t len)
+{
+    touch(data, len);
+    return FW_OK;
+}
+
+enum fw_status usb_serial_flush(void)
+{
+    return FW_OK;
+}
+
+enum fw_status usb_serial_read(void *data, size_t len)
+{
+    return take_all(data, len);
+}
+
+int usb_serial_getc(void)
+{
+    return take_byte();
 }
 
 /* ---- SPI, I2C, ADC, watchdog -------------------------------------------- */

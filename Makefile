@@ -73,7 +73,9 @@ endif
 
 # -------------------------------------------------------------- sources ----
 CORE_SRCS  := core/startup.c core/support.c core/time.c
-CHIP_SRCS  := $(addprefix chip/$(CHIP_FAMILY)/,$(CHIP_C_SRCS)) $(DRIVER_SRCS)
+# Drivers without registers, the same for every chip.
+PORTABLE_SRCS := drivers/usb_core.c drivers/usb_serial.c
+CHIP_SRCS  := $(addprefix chip/$(CHIP_FAMILY)/,$(CHIP_C_SRCS)) $(DRIVER_SRCS) $(PORTABLE_SRCS)
 BOARD_SRCS := $(wildcard boards/$(BOARD)/*.c)
 # app/nonsecure is the application: the only image without TrustZone, the
 # non-secure one with TZ=1. app/secure is built with TZ=1 only. app/config.h is
@@ -190,7 +192,7 @@ host-test: vendor-check
 	$(Q)for t in $(HOST_TESTS); do \
 	    $(HOSTCC) $(HOST_FLAGS) -no-pie -Wl,-Ttext-segment=0x70000000 -fsanitize=undefined -fno-sanitize-recover \
 	        -ffunction-sections -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100 $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
-	        $(addprefix $(ROOT)/,$(DRIVER_SRCS)) -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
+	        $(addprefix $(ROOT)/,$(DRIVER_SRCS) $(PORTABLE_SRCS)) -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
 	done
 
 host-flags:

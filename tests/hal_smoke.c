@@ -17,6 +17,7 @@
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
+#include "usb_serial.h"
 #include "wdg.h"
 
 static volatile uint32_t events;
@@ -127,6 +128,15 @@ int main(void)
     events += spi_dma_wait(SPI_SPI1);
     events += adc_start_dma(ADC_ADC1, 4u, samples, FW_ARRAY_LEN(samples));
     events += adc_stop_dma(ADC_ADC1);
+
+#if FW_USB_VERSION || defined(SMOKE_USB)
+    usb_serial_init(2u);
+    events += usb_serial_connected();
+    events += usb_serial_write(buf, sizeof buf);
+    events += usb_serial_flush();
+    events += usb_serial_read(buf, sizeof buf);
+    events += usb_serial_getc();
+#endif
 
     wdg_start(500u);
     for (;;) {

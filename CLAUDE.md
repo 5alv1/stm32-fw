@@ -43,7 +43,7 @@ the chip.
 | app | `app/nonsecure/` (also the single image), `app/secure/` | application, `app/config.h` (`CFG_*`) | no register access |
 | board | `boards/<b>/` | `board.mk` (chip, memory, debug target), `board.h` (crystal, `BOARD_CONSOLE`, `BOARD_PINS`), optional `board.c` | facts about the PCB only |
 | chip | `chip/<family>/` | `chip.h` (clock math + limits + `UART_<INST>_*` + `GPIO_CLK_ENABLE`), `rcc.c`, `tz.c` | facts about the silicon family |
-| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`) | no family `#ifdef`s; family differences go through chip.h macros |
+| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`); `usb_core` and `usb_serial` have no registers and sit on `include/usb_dcd.h` | no family `#ifdef`s; family differences go through chip.h macros |
 | core | `core/`, `include/` | startup, linker template, SysTick, runtime helpers, public headers | generic Cortex-M only |
 | libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/<name>.h` (all exposed functions), `src/`, `example/`, `docs/`, `fw.libs`, `fw.boards` (boards it is limited to) | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
 | tools | `tools/`, `fw` | generators, fetch, checks, CLI | Python (external packages only from `.venv`), POSIX sh |
@@ -209,7 +209,11 @@ LPUART `BRR_MUL`.
 4. **More DMA**: I2C transfers.
 5. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
-6. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
-7. Confirm the `probe-rs download` flags against the installed version, and
+6. **USB controller driver** (`include/usb_dcd.h`), L552 first: 48 MHz clock,
+   USB supply, packet memory, `CHIP_USB_IRQN` with `FW_CHECK_NS_IRQ`. Then the
+   G564RE. `usb_core.c` and `usb_serial.c` have only run against
+   `tests/host/test_usb.c`.
+7. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
+8. Confirm the `probe-rs download` flags against the installed version, and
    check OpenOCD's `stm32l4x trustzone` / `option_write` offsets on real L5
    silicon.

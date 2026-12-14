@@ -19,7 +19,8 @@ enum fw_status {
     FW_ERR_NACK,    /* I2C: nobody acknowledged */
     FW_ERR_BUS,     /* I2C: bus error or lost arbitration */
     FW_ERR_RANGE,   /* flash: bad address, or the running program is there */
-    FW_ERR_FLASH    /* flash: the controller reported an error, or verify failed */
+    FW_ERR_FLASH,   /* flash: the controller reported an error, or verify failed */
+    FW_ERR_NO_HOST  /* USB: no host has set the device up */
 };
 
 /* Wait until any bit of `mask` is set in *reg. */
