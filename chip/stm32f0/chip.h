@@ -228,4 +228,38 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
 #define ADC_ADC1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_ADCEN)
 #define ADC_ADC1_CLK_HZ       APB2_HZ
 
+/* ------------------------------------------------------------------- CRC -- */
+#define FW_CRC_VERSION 2
+#define CRC_CLK_ENABLE()            \
+    do {                            \
+        RCC->AHBENR |= RCC_AHBENR_CRCEN; \
+        (void)RCC->AHBENR;        \
+    } while (0)
+
+/* ------------------------------------------------------------------- RTC --
+ * No wake-up timer on the F030: alarm A, on EXTI line 17. */
+#define FW_RTC_VERSION 1
+#define CHIP_RTC_IRQN     RTC_IRQn
+#define CHIP_RTC_ISR      RTC_IRQHandler
+#define CHIP_RTC_BDCR     RCC->BDCR
+#define CHIP_RTC_LSEON    RCC_BDCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_BDCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_BDCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_BDCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_BDCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_BDCR_BDRST
+#define CHIP_RTC_KEEP     (RCC_BDCR_LSEON | RCC_BDCR_LSEBYP) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->CSR
+#define CHIP_RTC_LSION    RCC_CSR_LSION
+#define CHIP_RTC_LSIRDY   RCC_CSR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APB1ENR |= RCC_APB1ENR_PWREN; \
+        (void)RCC->APB1ENR;                \
+        PWR->CR |= PWR_CR_DBP;             \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() (EXTI->RTSR |= 1u << 17, EXTI->IMR |= 1u << 17)
+#define CHIP_RTC_EXTI_CLEAR()  (EXTI->PR = 1u << 17)
+
 #endif

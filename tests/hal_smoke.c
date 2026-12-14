@@ -3,20 +3,25 @@
  * build test only: no pins are configured, don't flash it. */
 /* The interrupts the calls below enable, for the TrustZone non-secure build. */
 #define CFG_TZ_NS_IRQS_FROM_BUILD /* build test only: never flashed */
-#define CFG_TZ_NS_IRQS(X)                                                     \
+#define CFG_TZ_NS_IRQS(X) X(CHIP_RTC_IRQN)                                                     \
     X(TIM_TIM1_IRQN) X(TIM_TIM3_IRQN) X(UART_USART1_IRQN) X(EXTI13_IRQn)      \
     X(CHIP_DMA_IRQN(DMA_ROUTE_CTRL(ADC_ADC1_DMA), DMA_ROUTE_CH(ADC_ADC1_DMA)))
 
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "crc.h"
+#include "dac.h"
 #include "flash.h"
 #include "gpio_irq.h"
 #include "i2c.h"
 #include "power.h"
+#include "rng.h"
+#include "rtc.h"
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
+#include "usb_serial.h"
 #include "wdg.h"
 
 static volatile uint32_t events;
@@ -127,6 +132,33 @@ int main(void)
     events += spi_dma_wait(SPI_SPI1);
     events += adc_start_dma(ADC_ADC1, 4u, samples, FW_ARRAY_LEN(samples));
     events += adc_stop_dma(ADC_ADC1);
+
+#if (FW_USB_VERSION && CHIP_USB_CLOCK_OK) || defined(SMOKE_USB)
+    usb_serial_init(2u);
+    events += usb_serial_connected();
+    events += usb_serial_write(buf, sizeof buf);
+    events += usb_serial_flush();
+    events += usb_serial_read(buf, sizeof buf);
+    events += usb_serial_getc();
+#endif
+
+    events += crc32(buf, sizeof buf);
+    struct rtc_time when = {2026u, 1u, 1u, 0u, 0u, 0u};
+    events += rtc_init();
+    events += rtc_is_set();
+    events += rtc_set(&when);
+    rtc_get(&when);
+    events += rtc_wake_after(10u, 2u);
+    events += rtc_wake_after(10u, 2u, on_tick);
+    rtc_wake_cancel();
+#if FW_RNG_VERSION || defined(SMOKE_RNG)
+    rng_init();
+    events += rng_read(buf, sizeof buf);
+#endif
+#if FW_DAC_VERSION || defined(SMOKE_DAC)
+    dac_init(DAC_DAC1, 1u);
+    dac_write(DAC1, 1u, 100u);
+#endif
 
     wdg_start(500u);
     for (;;) {

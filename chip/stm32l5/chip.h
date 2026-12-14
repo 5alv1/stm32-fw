@@ -313,4 +313,86 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define ADC_STREAM_ON(a)  ((a)->CFGR |= ADC_CFG_STREAM)
 #define ADC_STREAM_OFF(a) ((a)->CFGR &= ~ADC_CFG_STREAM)
 
+/* ------------------------------------------------------------------- USB --
+ * Device only, drivers/usb_fs.c. 48 MHz from HSI48, trimmed by the CRS to the
+ * host's start-of-frame packets (CLK48MSEL = 0, the reset value). The packet
+ * memory needs APB1 at 10 MHz or more. */
+#define FW_USB_VERSION    1
+#define CHIP_USB_IRQN     USB_FS_IRQn
+#define CHIP_USB_ISR      USB_FS_IRQHandler
+#define CHIP_USB_CLOCK_OK (APB1_HZ >= 10000000u)
+#define CHIP_USB_CLOCK_MSG "USB needs APB1 at 10 MHz or more"
+
+static inline void chip_usb_enable(void)
+{
+    RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+    (void)RCC->APB1ENR1;
+    PWR->CR2 |= PWR_CR2_USV; /* VDDUSB is there */
+    RCC->CRRCR |= RCC_CRRCR_HSI48ON;
+    while (!(RCC->CRRCR & RCC_CRRCR_HSI48RDY)) {
+    }
+    RCC->CCIPR1 &= ~RCC_CCIPR1_CLK48MSEL;
+    RCC->APB1ENR1 |= RCC_APB1ENR1_CRSEN;
+    (void)RCC->APB1ENR1;
+    CRS->CR |= CRS_CR_AUTOTRIMEN | CRS_CR_CEN;
+    RCC->APB1ENR2 |= RCC_APB1ENR2_USBFSEN;
+    (void)RCC->APB1ENR2;
+}
+
+/* ------------------------------------------------------------------- CRC -- */
+#define FW_CRC_VERSION 2
+#define CRC_CLK_ENABLE()            \
+    do {                            \
+        RCC->AHB1ENR |= RCC_AHB1ENR_CRCEN; \
+        (void)RCC->AHB1ENR;        \
+    } while (0)
+
+/* --------------------------------------------------------------- RNG, DAC -- */
+#define FW_RNG_VERSION 1
+/* Kernel clock: HSI48 (CLK48MSEL = 0, shared with USB). */
+#define RNG_CLK_ENABLE()                              \
+    do {                                              \
+        RCC->CRRCR |= RCC_CRRCR_HSI48ON;              \
+        while (!(RCC->CRRCR & RCC_CRRCR_HSI48RDY)) {  \
+        }                                             \
+        RCC->CCIPR1 &= ~RCC_CCIPR1_CLK48MSEL;         \
+        RCC->AHB2ENR |= RCC_AHB2ENR_RNGEN;            \
+        (void)RCC->AHB2ENR;                           \
+    } while (0)
+
+#define FW_DAC_VERSION 1
+#define DAC_DAC1_REG      DAC1
+#define DAC_DAC1_CHANNELS 2u
+#define DAC_DAC1_CLK_ENABLE()                   \
+    do {                                        \
+        RCC->APB1ENR1 |= RCC_APB1ENR1_DAC1EN;   \
+        (void)RCC->APB1ENR1;                    \
+    } while (0)
+
+/* ------------------------------------------------------------------- RTC --
+ * Its EXTI line (17) is direct and unmasked from reset. */
+#define FW_RTC_VERSION 2
+#define CHIP_RTC_IRQN     RTC_IRQn
+#define CHIP_RTC_ISR      RTC_IRQHandler
+#define CHIP_RTC_BDCR     RCC->BDCR
+#define CHIP_RTC_LSEON    RCC_BDCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_BDCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_BDCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_BDCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_BDCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_BDCR_BDRST
+#define CHIP_RTC_KEEP     (RCC_BDCR_LSEON | RCC_BDCR_LSEBYP) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->CSR
+#define CHIP_RTC_LSION    RCC_CSR_LSION
+#define CHIP_RTC_LSIRDY   RCC_CSR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN | RCC_APB1ENR1_RTCAPBEN; \
+        (void)RCC->APB1ENR1;               \
+        PWR->CR1 |= PWR_CR1_DBP;           \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() ((void)0)
+#define CHIP_RTC_EXTI_CLEAR()  ((void)0)
+
 #endif

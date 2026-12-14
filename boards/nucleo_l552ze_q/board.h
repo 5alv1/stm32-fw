@@ -23,12 +23,14 @@
     X(LED_SECURE, A, 9,  OUT, PP, NONE, LOW,  0, S)  /* LD3 red */   \
     X(BUTTON,     C, 13, IN,  PP, NONE, LOW,  0, NS)                 \
     X(CON_TX,     G, 7,  AF,  PP, NONE, HIGH, 8, NS)                 \
-    X(CON_RX,     G, 8,  AF,  PP, UP,   HIGH, 8, NS)
+    X(CON_RX,     G, 8,  AF,  PP, UP,   HIGH, 8, NS)                 \
+    X(USB_DM,     A, 11, AF,  PP, NONE, HIGH, 10, NS) /* CN1, the user */ \
+    X(USB_DP,     A, 12, AF,  PP, NONE, HIGH, 10, NS) /* USB-C port */
 
 /* The pin only the secure world may drive; s_led_toggle() blinks it. */
 #define BOARD_SECURE_LED PIN_LED_SECURE
 
 /* Interrupts the non-secure image handles (NVIC ITNS bits). */
-#define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn)
+#define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn) X(USB_FS_IRQn)
 
 #endif

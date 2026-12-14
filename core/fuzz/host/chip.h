@@ -8,6 +8,12 @@
 
 #define FW_USART_VERSION 2
 #define FW_I2C_VERSION   2
+#define FW_USB_VERSION   1
+#define FW_RNG_VERSION   1
+#define FW_DAC_VERSION   1
+#define DAC_DAC1_REG          DAC1
+#define DAC_DAC1_CHANNELS     2u
+#define DAC_DAC1_CLK_ENABLE() ((void)0)
 
 #define SYSCLK_HZ   BOARD_DEFAULT_SYSCLK_HZ
 #define HCLK_HZ     SYSCLK_HZ

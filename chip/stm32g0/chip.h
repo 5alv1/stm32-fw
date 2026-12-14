@@ -248,4 +248,50 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define ADC_ADC1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_ADCEN)
 #define ADC_ADC1_CLK_HZ       APB2_HZ
 
+/* ------------------------------------------------------------------- CRC -- */
+#define FW_CRC_VERSION 2
+#define CRC_CLK_ENABLE()            \
+    do {                            \
+        RCC->AHBENR |= RCC_AHBENR_CRCEN; \
+        (void)RCC->AHBENR;        \
+    } while (0)
+
+/* ------------------------------------------------------------------- DAC -- */
+#if defined(DAC1)
+#define FW_DAC_VERSION 1
+#define DAC_DAC1_REG      DAC1
+#define DAC_DAC1_CHANNELS 2u
+#define DAC_DAC1_CLK_ENABLE()                    \
+    do {                                         \
+        RCC->APBENR1 |= RCC_APBENR1_DAC1EN;      \
+        (void)RCC->APBENR1;                      \
+    } while (0)
+#endif
+
+/* ------------------------------------------------------------------- RTC --
+ * Its EXTI line (19) is direct and unmasked from reset. */
+#define FW_RTC_VERSION 2
+#define CHIP_RTC_IRQN     RTC_TAMP_IRQn
+#define CHIP_RTC_ISR      RTC_TAMP_IRQHandler
+#define CHIP_RTC_BDCR     RCC->BDCR
+#define CHIP_RTC_LSEON    RCC_BDCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_BDCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_BDCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_BDCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_BDCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_BDCR_BDRST
+#define CHIP_RTC_KEEP     (RCC_BDCR_LSEON | RCC_BDCR_LSEBYP) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->CSR
+#define CHIP_RTC_LSION    RCC_CSR_LSION
+#define CHIP_RTC_LSIRDY   RCC_CSR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APBENR1 |= RCC_APBENR1_PWREN | RCC_APBENR1_RTCAPBEN; \
+        (void)RCC->APBENR1;                \
+        PWR->CR1 |= PWR_CR1_DBP;           \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() ((void)0)
+#define CHIP_RTC_EXTI_CLEAR()  ((void)0)
+
 #endif

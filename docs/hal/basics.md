@@ -44,6 +44,8 @@ Declared in `status.h`.
 | `FW_ERR_BUS` | I2C only: bus error or lost arbitration |
 | `FW_ERR_RANGE` | Flash only: bad address or alignment, or the program is there |
 | `FW_ERR_FLASH` | Flash only: controller error, or the data did not read back |
+| `FW_ERR_NO_HOST` | USB only: no host has set the device up |
+| `FW_ERR_ENTROPY` | RNG only: the generator reported a fault |
 
 ```c
 if (i2c_write(I2C1, 0x50, buf, sizeof buf) != FW_OK) {

@@ -54,7 +54,8 @@ pin `WKUPn`, rising edge; combine several with `|`. Which pad that is, and
 whether your board wires anything to it, is in the datasheet. A pin number the
 chip does not have fails the build.
 
-There is no timed wake-up: that needs the RTC or LPTIM, which have no driver.
+For a timed wake-up see [RTC](rtc.md): `rtc_wake_after` before `pwr_stop` or
+`pwr_standby`.
 
 ## Useful macros
 

@@ -72,7 +72,8 @@ for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=16000000u" \
            "nucleo_l552ze_q -DCFG_SYSCLK_HZ=24000000u" \
            "nucleo_l552ze_q -DCFG_SYSCLK_HZ=110000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=160000000u" \
-           "nucleo_g564re $hse -DCFG_SYSCLK_HZ=280000000u"; do
+           "nucleo_g564re $hse -DCFG_SYSCLK_HZ=280000000u" \
+           "nucleo_f401re $hse"; do
     b=${cfg%% *} flags=${cfg#* }
     log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
           make -s BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" host-test 2>&1) ||
@@ -84,10 +85,16 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u|above 280 MHz" \
             "nucleo_l552ze_q -DCFG_CLK_SRC=CLK_SRC_HSE|this board has no HSE" \
             "nucleo_f030r8 -DCFG_TICK_HZ=10000u|CFG_TICK_HZ must divide 1000" \
-            "nucleo_f030r8 -DCFG_TICK_HZ=300u|CFG_TICK_HZ must divide 1000"; do
+            "nucleo_f030r8 -DCFG_TICK_HZ=300u|CFG_TICK_HZ must divide 1000" \
+            "nucleo_f030r8 -DSMOKE_USB|no USB device driver for this chip" \
+            "nucleo_f401re -DSMOKE_USB|USB needs CFG_CLK_SRC=CLK_SRC_HSE" \
+            "nucleo_f030r8 -DSMOKE_RNG|this chip has no random number generator" \
+            "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC"; do
     cfg=${case%|*} msg=${case#*|}
     b=${cfg%% *} flags=${cfg#* }
-    if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" all 2>&1); then
+    app=
+    case $flags in *SMOKE_*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
+    if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock $app EXTRA_CFLAGS="$flags" all 2>&1); then
         bad "$cfg was accepted"
     elif echo "$log" | grep -q "$msg"; then
         echo "  ok   refused: $cfg"
@@ -124,6 +131,16 @@ for tc_i in $TOOLCHAINS; do
         if cmp -s build/selfcheck-tzirq/plain.hex build/selfcheck-tzirq/listedplain.hex; then bad "$tc_i $b: secure image ignores CFG_TZ_NS_IRQS"
         else echo "  ok   $tc_i $b: secure image hands the listed interrupts over"; fi
         rm -f build/selfcheck-tzirq/*.hex
+    done
+done
+
+# The USB echo program, on every board that has the controller.
+echo "== USB echo program"
+for tc_u in $TOOLCHAINS; do
+    for u in "nucleo_l552ze_q 1" "nucleo_l552ze_q 0" "nucleo_g564re 1" "nucleo_g564re 0" "nucleo_f401re 0 -DCFG_CLK_SRC=CLK_SRC_HSE"; do
+        set -- $u
+        log=$(make -s -B BOARD="$1" TOOLCHAIN="$tc_u" TZ="$2" APP_SRCS=tests/usb_echo.c EXTRA_CFLAGS="${3:-}" BUILD_DIR=build/selfcheck-usb 2>&1) || { bad "$tc_u $1 TZ=$2 usb_echo"; echo "$log" | grep -m5 -i error || true; continue; }
+        if echo "$log" | grep -q "warning:"; then bad "$tc_u $1 TZ=$2 usb_echo has warnings"; else echo "  ok   $tc_u $1 TZ=$2"; fi
     done
 done
 

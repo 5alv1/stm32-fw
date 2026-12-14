@@ -264,4 +264,56 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define ADC_ADC1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_ADC1EN)
 #define ADC_ADC1_CLK_HZ       APB2_HZ
 
+/* ------------------------------------------------------------------- USB --
+ * Device only, drivers/usb_otg.c. The 48 MHz come from the PLL's Q output,
+ * and USB's tolerance needs a crystal behind it (the HSI is not enough). */
+#define FW_USB_VERSION    3
+#define CHIP_USB_IRQN     OTG_FS_IRQn
+#define CHIP_USB_ISR      OTG_FS_IRQHandler
+#define CHIP_USB_CLOCK_OK                                                  \
+    (CFG_CLK_SRC == CLK_SRC_HSE && CLK_USE_PLL && HCLK_HZ >= 32000000u &&  \
+     CLK_VCO_HZ % CFG_PLL_Q == 0u && CLK_VCO_HZ / CFG_PLL_Q == 48000000u)
+#define CHIP_USB_CLOCK_MSG \
+    "USB needs CFG_CLK_SRC=CLK_SRC_HSE, a PLL with exactly 48 MHz on Q and HCLK >= 32 MHz"
+
+static inline void chip_usb_enable(void)
+{
+    RCC->AHB2ENR |= RCC_AHB2ENR_OTGFSEN;
+    (void)RCC->AHB2ENR;
+}
+
+/* ------------------------------------------------------------------- CRC -- */
+#define FW_CRC_VERSION 1
+#define CRC_CLK_ENABLE()            \
+    do {                            \
+        RCC->AHB1ENR |= RCC_AHB1ENR_CRCEN; \
+        (void)RCC->AHB1ENR;        \
+    } while (0)
+
+/* ------------------------------------------------------------------- RTC --
+ * Wake-up timer on EXTI line 22. */
+#define FW_RTC_VERSION 1
+#define CHIP_RTC_IRQN     RTC_WKUP_IRQn
+#define CHIP_RTC_ISR      RTC_WKUP_IRQHandler
+#define CHIP_RTC_BDCR     RCC->BDCR
+#define CHIP_RTC_LSEON    RCC_BDCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_BDCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_BDCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_BDCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_BDCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_BDCR_BDRST
+#define CHIP_RTC_KEEP     (RCC_BDCR_LSEON | RCC_BDCR_LSEBYP) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->CSR
+#define CHIP_RTC_LSION    RCC_CSR_LSION
+#define CHIP_RTC_LSIRDY   RCC_CSR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APB1ENR |= RCC_APB1ENR_PWREN; \
+        (void)RCC->APB1ENR;                \
+        PWR->CR |= PWR_CR_DBP;             \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() (EXTI->RTSR |= 1u << 22, EXTI->IMR |= 1u << 22)
+#define CHIP_RTC_EXTI_CLEAR()  (EXTI->PR = 1u << 22)
+
 #endif

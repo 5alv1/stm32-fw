@@ -1221,6 +1221,15 @@ def _compile_entries(make_args):
     return entries, ""
 
 
+def _has_usb_fs(board_mk):
+    with open(board_mk, encoding="utf-8") as f:
+        family = re.search(r"^CHIP_FAMILY\s*:?=\s*(\S+)", f.read(), re.M)
+    if not family:
+        return False
+    with open(os.path.join(ROOT, "chip", family.group(1), "chip.mk"), encoding="utf-8") as f:
+        return "drivers/usb_fs.c" in f.read()
+
+
 def cmd_compdb(a, quiet=False):
     """compile_commands.json for clangd / VS Code IntelliSense.
 
@@ -1245,7 +1254,10 @@ def cmd_compdb(a, quiet=False):
             continue
         # The last variant builds the driver smoke test, so clangd knows its flags.
         for extra in (["TZ=0"], ["TZ=1"], ["TZ=0", "APP_SRCS=tests/hal_smoke.c"],
-                      ["TZ=0", "APP_SRCS=tests/dma_uses.c"], ["TZ=1", "APP_SRCS=tests/tz_irq.c"]):
+                      ["TZ=0", "APP_SRCS=tests/dma_uses.c"], ["TZ=1", "APP_SRCS=tests/tz_irq.c"], ["TZ=0", "APP_SRCS=tests/usb_echo.c"]):
+            # The USB program needs a chip whose default clocks can run USB.
+            if "usb_echo" in extra[-1] and not _has_usb_fs(mk):
+                continue
             more, _ = _compile_entries(base + extra)
             if more is None:
                 continue  # TZ=1 on a board without TrustZone

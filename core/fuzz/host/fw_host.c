@@ -6,6 +6,10 @@
 #include "adc.h"
 #include "clock.h"
 #include "console.h"
+#include "crc.h"
+#include "dac.h"
+#include "rng.h"
+#include "rtc.h"
 #include "dma.h"
 #include "flash.h"
 #include "fuzz.h"
@@ -15,6 +19,7 @@
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
+#include "usb_serial.h"
 #include "wdg.h"
 
 GPIO_TypeDef fw_host_gpio[9];
@@ -23,6 +28,7 @@ USART_TypeDef fw_host_usart[4];
 SPI_TypeDef fw_host_spi[2];
 I2C_TypeDef fw_host_i2c[2];
 ADC_TypeDef fw_host_adc[1];
+DAC_TypeDef fw_host_dac[1];
 uint32_t SystemCoreClock = SYSCLK_HZ;
 
 static const uint8_t *stream;
@@ -315,6 +321,121 @@ enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)
         p[i] = (uint8_t)c;
     }
     return FW_OK;
+}
+
+/* ---- USB serial port: a host that is always there ------------------------ */
+
+void usb_serial_setup(uint32_t priority)
+{
+    (void)priority;
+}
+
+bool usb_serial_connected(void)
+{
+    return true;
+}
+
+enum fw_status usb_serial_write(const void *data, size_t len)
+{
+    touch(data, len);
+    return FW_OK;
+}
+
+enum fw_status usb_serial_flush(void)
+{
+    return FW_OK;
+}
+
+enum fw_status usb_serial_read(void *data, size_t len)
+{
+    return take_all(data, len);
+}
+
+int usb_serial_getc(void)
+{
+    return take_byte();
+}
+
+/* ---- CRC ----------------------------------------------------------------- */
+
+uint32_t crc32(const void *data, size_t len)
+{
+    const uint8_t *p = data;
+    uint32_t crc = 0xFFFFFFFFu;
+    while (len--) {
+        crc ^= *p++;
+        for (int bit = 0; bit < 8; bit++) {
+            crc = crc >> 1 ^ (crc & 1u ? 0xEDB88320u : 0u);
+        }
+    }
+    return ~crc;
+}
+
+/* ---- RTC: the time comes from the input; the wake-up never fires ---------- */
+
+enum fw_status rtc_init(void)
+{
+    return FW_OK;
+}
+
+bool rtc_is_set(void)
+{
+    return take_byte() > 0;
+}
+
+enum fw_status rtc_set(const struct rtc_time *t)
+{
+    touch(t, sizeof *t);
+    return FW_OK;
+}
+
+void rtc_get(struct rtc_time *t)
+{
+    uint8_t raw[5] = {0};
+    (void)fuzz_take(raw, sizeof raw);
+    *t = (struct rtc_time){(uint16_t)(2001u + raw[0] % 99u), 1u, 1u, (uint8_t)(raw[1] % 24u),
+                           (uint8_t)(raw[2] % 60u), (uint8_t)(raw[3] % 60u)};
+    t->month = (uint8_t)(1u + raw[4] % 12u);
+}
+
+enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handler)(void))
+{
+    (void)priority;
+    (void)handler;
+    return seconds == 0u || seconds > RTC_WAKE_MAX ? FW_ERR_RANGE : FW_OK;
+}
+
+void rtc_wake_cancel(void)
+{
+}
+
+/* ---- RNG, DAC ------------------------------------------------------------ */
+
+void rng_setup(void)
+{
+}
+
+/* "Random" bytes are fuzzer input, so a harness can steer them. */
+enum fw_status rng_read(void *buf, size_t len)
+{
+    enum fw_status status = take_all(buf, len);
+    if (status != FW_OK) {
+        memset(buf, 0, len);
+    }
+    return status;
+}
+
+void dac_setup(DAC_TypeDef *d, unsigned channel)
+{
+    (void)d;
+    (void)channel;
+}
+
+void dac_write(DAC_TypeDef *d, unsigned channel, uint16_t value)
+{
+    (void)d;
+    (void)channel;
+    (void)value;
 }
 
 /* ---- SPI, I2C, ADC, watchdog -------------------------------------------- */

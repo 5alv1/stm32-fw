@@ -43,7 +43,7 @@ the chip.
 | app | `app/nonsecure/` (also the single image), `app/secure/` | application, `app/config.h` (`CFG_*`) | no register access |
 | board | `boards/<b>/` | `board.mk` (chip, memory, debug target), `board.h` (crystal, `BOARD_CONSOLE`, `BOARD_PINS`), optional `board.c` | facts about the PCB only |
 | chip | `chip/<family>/` | `chip.h` (clock math + limits + `UART_<INST>_*` + `GPIO_CLK_ENABLE`), `rcc.c`, `tz.c` | facts about the silicon family |
-| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`) | no family `#ifdef`s; family differences go through chip.h macros |
+| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`); `usb_core` and `usb_serial` have no registers and sit on `include/usb_dcd.h`, which `usb_fs` (L5, G5) and `usb_otg` (F4) implement | no family `#ifdef`s; family differences go through chip.h macros |
 | core | `core/`, `include/` | startup, linker template, SysTick, runtime helpers, public headers | generic Cortex-M only |
 | libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/<name>.h` (all exposed functions), `src/`, `example/`, `docs/`, `fw.libs`, `fw.boards` (boards it is limited to) | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
 | tools | `tools/`, `fw` | generators, fetch, checks, CLI | Python (external packages only from `.venv`), POSIX sh |
@@ -154,6 +154,11 @@ host-test`): extend it with every driver change.
 - G5 console = LPUART1 on PA2/PA3, **AF3** (from ST's DFP pin descriptor), on
   APB3. GPIO enables start at `RCC_AHB4ENR` bit 9. HSI is 64 MHz, and the
   reset value of `RCC_CR` (0x23) means HSIDIV=/1.
+- USB packet memory takes 16-bit accesses on the L5 (`usb_fs_v1.h`) and 32-bit
+  ones on the G5 (`usb_fs_v2.h`); a byte or a wider access is not the same thing.
+- The L5 RTC is secure after reset with TZEN=1 (`RTC_SMCR.DECPROT` = 0); the
+  secure image releases it. A debugger cannot halt a chip in Standby: connect
+  under reset.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
@@ -182,10 +187,11 @@ temporary directory, so they are not installed there.
 **Run on hardware** (2026-12-13; gcc and clang): the F030R8 and the L552 with
 TrustZone (80 and 110 MHz): clocks (also F030 HSE bypass), UART polled /
 interrupt / DMA on every wired port, `CFG_DMA_USES`, SPI and ADC with DMA,
-timers, PWM, EXTI, flash storage, IWDG, Standby, F030 Stop, `fw flash`,
+timers, PWM, EXTI, flash storage, IWDG, CRC, RNG and DAC (2026-12-14; the
+last two on the L552 only), RTC with wake-up from Stop and Standby, Standby, F030 Stop, `fw flash`,
 `fw debug` (F030).
 
-**Not verified:** the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
+**Not verified:** USB on any chip; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
 real device (only NACK and MISO levels were seen). Check first on the G5:
 `adc_v3` calibration sequence and `spi_v3`, both written from headers only, and
 that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
@@ -209,7 +215,14 @@ LPUART `BRR_MUL`.
 4. **More DMA**: I2C transfers.
 5. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
-6. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
-7. Confirm the `probe-rs download` flags against the installed version, and
+- **TODO, needs a second device or wiring**: CAN/FDCAN (its internal loopback
+  would allow a first test without a transceiver), SPI and I2C target mode,
+  I2S.
+6. **USB on hardware**: none of the controller drivers has run. L552 first:
+   `tests/usb_echo.c`, a cable from CN1 to the host. Check enumeration,
+   echo of large blocks, unplug and replug. Then the G564RE; the F401RE needs
+   a connector wired to PA11/PA12.
+7. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
+8. Confirm the `probe-rs download` flags against the installed version, and
    check OpenOCD's `stm32l4x trustzone` / `option_write` offsets on real L5
    silicon.

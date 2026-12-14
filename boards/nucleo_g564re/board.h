@@ -19,11 +19,13 @@
     X(LED,    G, 3,  OUT, PP, NONE, LOW,  0, NS) /* LD1 */ \
     X(BUTTON, C, 13, IN,  PP, NONE, LOW,  0, NS)           \
     X(CON_TX, A, 2,  AF,  PP, NONE, HIGH, 3, NS)           \
-    X(CON_RX, A, 3,  AF,  PP, UP,   HIGH, 3, NS)
+    X(CON_RX, A, 3,  AF,  PP, UP,   HIGH, 3, NS)           \
+    X(USB_DM, A, 11, ANALOG, PP, NONE, LOW, 0, NS) /* a fixed pin function: */ \
+    X(USB_DP, A, 12, ANALOG, PP, NONE, LOW, 0, NS) /* listed to be non-secure */
 
 /* TrustZone (TZ=1): the board has a single user LED, so no pin is left for
  * the secure world to own; secure calls are only counted (see app/secure/nsc.c).
  * Interrupts the non-secure image handles (NVIC ITNS bits). */
-#define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn)
+#define BOARD_TZ_NS_IRQS(X) X(LPUART1_IRQn) X(USB_DRD_FS_IRQn)
 
 #endif
