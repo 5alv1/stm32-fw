@@ -9,6 +9,7 @@
 #include "crc.h"
 #include "dac.h"
 #include "rng.h"
+#include "rtc.h"
 #include "dma.h"
 #include "flash.h"
 #include "fuzz.h"
@@ -368,6 +369,44 @@ uint32_t crc32(const void *data, size_t len)
         }
     }
     return ~crc;
+}
+
+/* ---- RTC: the time comes from the input; the wake-up never fires ---------- */
+
+enum fw_status rtc_init(void)
+{
+    return FW_OK;
+}
+
+bool rtc_is_set(void)
+{
+    return take_byte() > 0;
+}
+
+enum fw_status rtc_set(const struct rtc_time *t)
+{
+    touch(t, sizeof *t);
+    return FW_OK;
+}
+
+void rtc_get(struct rtc_time *t)
+{
+    uint8_t raw[5] = {0};
+    (void)fuzz_take(raw, sizeof raw);
+    *t = (struct rtc_time){(uint16_t)(2001u + raw[0] % 99u), 1u, 1u, (uint8_t)(raw[1] % 24u),
+                           (uint8_t)(raw[2] % 60u), (uint8_t)(raw[3] % 60u)};
+    t->month = (uint8_t)(1u + raw[4] % 12u);
+}
+
+enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handler)(void))
+{
+    (void)priority;
+    (void)handler;
+    return seconds == 0u || seconds > RTC_WAKE_MAX ? FW_ERR_RANGE : FW_OK;
+}
+
+void rtc_wake_cancel(void)
+{
 }
 
 /* ---- RNG, DAC ------------------------------------------------------------ */

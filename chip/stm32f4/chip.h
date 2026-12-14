@@ -290,4 +290,30 @@ static inline void chip_usb_enable(void)
         (void)RCC->AHB1ENR;        \
     } while (0)
 
+/* ------------------------------------------------------------------- RTC --
+ * Wake-up timer on EXTI line 22. */
+#define FW_RTC_VERSION 1
+#define CHIP_RTC_IRQN     RTC_WKUP_IRQn
+#define CHIP_RTC_ISR      RTC_WKUP_IRQHandler
+#define CHIP_RTC_BDCR     RCC->BDCR
+#define CHIP_RTC_LSEON    RCC_BDCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_BDCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_BDCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_BDCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_BDCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_BDCR_BDRST
+#define CHIP_RTC_KEEP     (RCC_BDCR_LSEON | RCC_BDCR_LSEBYP) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->CSR
+#define CHIP_RTC_LSION    RCC_CSR_LSION
+#define CHIP_RTC_LSIRDY   RCC_CSR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APB1ENR |= RCC_APB1ENR_PWREN; \
+        (void)RCC->APB1ENR;                \
+        PWR->CR |= PWR_CR_DBP;             \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() (EXTI->RTSR |= 1u << 22, EXTI->IMR |= 1u << 22)
+#define CHIP_RTC_EXTI_CLEAR()  (EXTI->PR = 1u << 22)
+
 #endif

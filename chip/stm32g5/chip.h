@@ -336,4 +336,30 @@ static inline void chip_usb_enable(void)
 #define CHIP_DAC_HFSEL \
     ((HCLK_HZ > 160000000u ? 2u : HCLK_HZ > 80000000u ? 1u : 0u) << DAC_MCR_HFSEL_Pos)
 
+/* ------------------------------------------------------------------- RTC --
+ * Oscillators and selection are all in RCC_RTCCR. Direct EXTI line. */
+#define FW_RTC_VERSION 2
+#define CHIP_RTC_IRQN     RTC_IRQn
+#define CHIP_RTC_ISR      RTC_IRQHandler
+#define CHIP_RTC_BDCR     RCC->RTCCR
+#define CHIP_RTC_LSEON    RCC_RTCCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_RTCCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_RTCCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_RTCCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_RTCCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_RTCCR_RTCDRST
+#define CHIP_RTC_KEEP     (RCC_RTCCR_LSEON | RCC_RTCCR_LSEBYP | RCC_RTCCR_LSION) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->RTCCR
+#define CHIP_RTC_LSION    RCC_RTCCR_LSION
+#define CHIP_RTC_LSIRDY   RCC_RTCCR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APB3ENR |= RCC_APB3ENR_RTCAPBEN; \
+        (void)RCC->APB3ENR;                \
+        PWR->RTCCR |= PWR_RTCCR_DRTCP;     \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() ((void)0)
+#define CHIP_RTC_EXTI_CLEAR()  ((void)0)
+
 #endif

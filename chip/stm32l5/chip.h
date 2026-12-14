@@ -369,4 +369,30 @@ static inline void chip_usb_enable(void)
         (void)RCC->APB1ENR1;                    \
     } while (0)
 
+/* ------------------------------------------------------------------- RTC --
+ * Its EXTI line (17) is direct and unmasked from reset. */
+#define FW_RTC_VERSION 2
+#define CHIP_RTC_IRQN     RTC_IRQn
+#define CHIP_RTC_ISR      RTC_IRQHandler
+#define CHIP_RTC_BDCR     RCC->BDCR
+#define CHIP_RTC_LSEON    RCC_BDCR_LSEON
+#define CHIP_RTC_LSERDY   RCC_BDCR_LSERDY
+#define CHIP_RTC_SEL_POS  RCC_BDCR_RTCSEL_Pos
+#define CHIP_RTC_SEL_MASK RCC_BDCR_RTCSEL
+#define CHIP_RTC_RTCEN    RCC_BDCR_RTCEN
+#define CHIP_RTC_BDRST    RCC_BDCR_BDRST
+#define CHIP_RTC_KEEP     (RCC_BDCR_LSEON | RCC_BDCR_LSEBYP) /* survives that reset */
+#define CHIP_RTC_LSI_REG  RCC->CSR
+#define CHIP_RTC_LSION    RCC_CSR_LSION
+#define CHIP_RTC_LSIRDY   RCC_CSR_LSIRDY
+/* Lets the backup domain (where the RTC lives) be written. */
+#define CHIP_RTC_UNLOCK_BACKUP() \
+    do {                               \
+        RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN | RCC_APB1ENR1_RTCAPBEN; \
+        (void)RCC->APB1ENR1;               \
+        PWR->CR1 |= PWR_CR1_DBP;           \
+    } while (0)
+#define CHIP_RTC_EXTI_ENABLE() ((void)0)
+#define CHIP_RTC_EXTI_CLEAR()  ((void)0)
+
 #endif

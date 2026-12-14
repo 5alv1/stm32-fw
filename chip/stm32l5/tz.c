@@ -44,6 +44,12 @@ void tz_init(void)
     /* 2b/2c. NS pins and interrupts. Peripherals reset to non-secure (TZSC). */
     tz_release_board();
 
+    /* 2d. The RTC is the exception: secure after reset (SMCR.DECPROT = 0).
+     * Hand all of it over, so rtc.h works in the non-secure image. */
+    CHIP_RTC_UNLOCK_BACKUP();
+    RTC->SMCR = RTC_SMCR_DECPROT | RTC_SMCR_INITDPROT | RTC_SMCR_CALDPROT | RTC_SMCR_TSDPROT |
+                RTC_SMCR_WUTDPROT | RTC_SMCR_ALRADPROT | RTC_SMCR_ALRBDPROT;
+
     __DSB();
     __ISB();
 }

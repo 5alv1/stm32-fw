@@ -21,6 +21,7 @@ are in [Basics](basics.md#useful-macros).
 | [CRC](crc.md) | CRC-32 in hardware |
 | [Random numbers](rng.md) | True random number generator |
 | [DAC](dac.md) | Analog output |
+| [RTC](rtc.md) | Date and time, timed wake-up |
 | [USB serial port](usb.md) | Serial port over USB (L552, G564, F401) |
 | [Low power](power.md) | Sleep, Stop and Standby |
 | [Flash storage](flash.md) | Keep data across resets |

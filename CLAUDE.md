@@ -156,6 +156,9 @@ host-test`): extend it with every driver change.
   reset value of `RCC_CR` (0x23) means HSIDIV=/1.
 - USB packet memory takes 16-bit accesses on the L5 (`usb_fs_v1.h`) and 32-bit
   ones on the G5 (`usb_fs_v2.h`); a byte or a wider access is not the same thing.
+- The L5 RTC is secure after reset with TZEN=1 (`RTC_SMCR.DECPROT` = 0); the
+  secure image releases it. A debugger cannot halt a chip in Standby: connect
+  under reset.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
@@ -185,7 +188,7 @@ temporary directory, so they are not installed there.
 TrustZone (80 and 110 MHz): clocks (also F030 HSE bypass), UART polled /
 interrupt / DMA on every wired port, `CFG_DMA_USES`, SPI and ADC with DMA,
 timers, PWM, EXTI, flash storage, IWDG, CRC, RNG and DAC (2026-12-14; the
-last two on the L552 only), Standby, F030 Stop, `fw flash`,
+last two on the L552 only), RTC with wake-up from Stop and Standby, Standby, F030 Stop, `fw flash`,
 `fw debug` (F030).
 
 **Not verified:** USB on any chip; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
@@ -212,6 +215,9 @@ LPUART `BRR_MUL`.
 4. **More DMA**: I2C transfers.
 5. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
+- **TODO, needs a second device or wiring**: CAN/FDCAN (its internal loopback
+  would allow a first test without a transceiver), SPI and I2C target mode,
+  I2S.
 6. **USB on hardware**: none of the controller drivers has run. L552 first:
    `tests/usb_echo.c`, a cable from CN1 to the host. Check enumeration,
    echo of large blocks, unplug and replug. Then the G564RE; the F401RE needs
