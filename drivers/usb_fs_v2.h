@@ -21,6 +21,9 @@
 #define LL_CNTR_RESET   USB_CNTR_USBRST
 #define LL_CNTR_RESETM  USB_CNTR_RST_DCONM
 #define LL_CNTR_SUSPEND USB_CNTR_SUSPEN
+/* RM0514 58.5.7 (suspend procedure, step 3), and ST's HAL2: set with SUSPEN, so the
+ * transceiver gives up its static current while still seeing a resume. */
+#define LL_CNTR_SUSPEND_RDY USB_CNTR_SUSPRDY
 #define LL_ISTR_EP      USB_ISTR_IDN
 #define LL_PULL_UP      USB_BCDR_DPPU_DPD
 

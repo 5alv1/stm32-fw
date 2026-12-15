@@ -2,8 +2,6 @@
  * up with ST's values for NIST SP 800-90B (chip.h). */
 #include "rng.h"
 
-#define FAULTS (RNG_SR_SEIS | RNG_SR_CEIS | RNG_SR_SECS | RNG_SR_CECS)
-
 /* Writes the configuration and enables the generator. The fields only take a
  * write that has CONDRST set, and the health test registers only while it stays
  * set; clearing it restarts the conditioning with fresh noise, which is also
@@ -26,12 +24,29 @@ void rng_setup(void)
     configure();
 }
 
-/* After a fault. */
+/* After a fault, RM0438 28.3.7: reset the conditioning, wait for CONDRST to
+ * clear, clear SEIS, and if SECS is still set a new seed error came: start
+ * again. A few rounds only: a generator that stays faulty is reported by the
+ * next rng_read() (SECS still set) instead of being waited on here. */
+#define RESTART_ROUNDS 4u
+
 static void restart(void)
 {
-    configure();
-    RNG->SR &= ~(RNG_SR_SEIS | RNG_SR_CEIS);
+    for (uint32_t round = 0; round < RESTART_ROUNDS; round++) {
+        configure();
+        RNG->SR &= ~(RNG_SR_SEIS | RNG_SR_CEIS);
+        if (!(RNG->SR & RNG_SR_SECS)) {
+            break;
+        }
+    }
 }
+
+/* SECS and CECS are the current state: while one is set the output must not be
+ * used. SEIS and CEIS only say that a fault happened; with the current state
+ * clear the generator has recovered by itself (RM0438 SECS/CECS), ST's HAL
+ * clears the flag and goes on. */
+#define FAULT_NOW (RNG_SR_SECS | RNG_SR_CECS)
+#define FAULT_SEEN (RNG_SR_SEIS | RNG_SR_CEIS)
 
 enum fw_status rng_read(void *buf, size_t len)
 {
@@ -41,22 +56,28 @@ enum fw_status rng_read(void *buf, size_t len)
     uint32_t start = millis();
     while (done < len) {
         uint32_t sr = RNG->SR;
-        if (sr & FAULTS) {
+        bool good = false;
+        if (sr & FAULT_NOW) {
             status = FW_ERR_ENTROPY;
             break;
         }
-        if (sr & RNG_SR_DRDY) {
+        if (sr & FAULT_SEEN) {
+            /* Recovered: drop the flags, and the word that may predate it. */
+            RNG->SR &= ~FAULT_SEEN;
+        } else if (sr & RNG_SR_DRDY) {
             uint32_t word = RNG->DR;
-            /* A fault between the two reads makes the word worthless. */
-            if (RNG->SR & FAULTS) {
-                status = FW_ERR_ENTROPY;
-                break;
+            /* A fault between the two reads makes the word worthless; so does
+             * zero, which is what DR gives for a seed error in that gap
+             * (RM0438 28.3.5). */
+            if (!(RNG->SR & (FAULT_NOW | FAULT_SEEN)) && word != 0u) {
+                for (int b = 0; b < 4 && done < len; b++, word >>= 8) {
+                    out[done++] = (uint8_t)word;
+                }
+                start = millis();
+                good = true;
             }
-            for (int b = 0; b < 4 && done < len; b++, word >>= 8) {
-                out[done++] = (uint8_t)word;
-            }
-            start = millis();
-        } else if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+        }
+        if (!good && millis() - start >= CFG_IO_TIMEOUT_MS) {
             status = FW_ERR_TIMEOUT;
             break;
         }

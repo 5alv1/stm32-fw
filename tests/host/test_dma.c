@@ -268,6 +268,9 @@ int main(void)
           (SPI_CR2_TXDMAEN | SPI_CR2_RXDMAEN));
 #endif
     flags(SPI_SPI1_RX_DMA, DMA_EV_DONE);
+#if FW_SPI_VERSION == 3
+    HW(SPI1->SR) = SPI_SR_TXC; /* the last frame is out: finish may switch SPE off */
+#endif
     CHECK(spi_dma_wait(SPI_SPI1) == FW_OK);
     flags(SPI_SPI1_RX_DMA, 0);
 #if FW_SPI_VERSION == 3
@@ -283,6 +286,9 @@ int main(void)
     CHECK(!x.inc && *(const uint8_t *)(uintptr_t)x.mem == 0xFFu);
     CHECK(!look(SPI_SPI1_RX_DMA).inc);
     flags(SPI_SPI1_RX_DMA, DMA_EV_DONE);
+#if FW_SPI_VERSION == 3
+    HW(SPI1->SR) = SPI_SR_TXC;
+#endif
     CHECK(spi_dma_wait(SPI_SPI1) == FW_OK);
     flags(SPI_SPI1_RX_DMA, 0);
 
@@ -362,7 +368,16 @@ int main(void)
     CHECK(adc_init(ADC_ADC1) == FW_OK);
     CHECK((ADC1->CR2 & (ADC_CR2_DMA | ADC_CR2_CONT)) == (ADC_CR2_DMA | ADC_CR2_CONT));
 #endif
+#if FW_DMA_VERSION == 2
+    HW(ADC1->SR) = ADC_SR_EOC | ADC_SR_OVR; /* the conversion that was running */
+#endif
     CHECK(adc_stop_dma(ADC_ADC1) == FW_OK);
+#if FW_DMA_VERSION == 2
+    /* Still on for adc_read(), streaming off, and no stale flag to answer it. */
+    CHECK(ADC1->CR2 & ADC_CR2_ADON);
+    CHECK(!(ADC1->CR2 & (ADC_CR2_DMA | ADC_CR2_CONT)));
+    CHECK(ADC1->SR == 0u);
+#endif
 
     /* ---- a handler removed while the transfer runs -------------------- */
     dma_on_event(ADC_ADC1_DMA, 2u, on_tx);

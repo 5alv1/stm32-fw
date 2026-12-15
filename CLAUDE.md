@@ -186,6 +186,18 @@ host-test`): extend it with every driver change.
 - OpenOCD's `stm32f0x.cfg` (and `stm32l5x.cfg`: `DBGMCU_CR` read back 6) sets `DBG_STOP`/`DBG_STANDBY` in `examine-end`, which
   keeps clocks on: for low-power tests override the hook
   (`stm32f0x.cpu configure -event examine-end {}`) and clear `DBGMCU_CR`.
+- L5 flash erase/program only works in voltage range 0 or 1 (RM0438 6.3.5), but
+  reset is range 2 and `clock_init` stays there up to 26 MHz: `CHIP_FLASH_PREPARE()`
+  (chip.h, run by `flash_ll_unlock`) moves to range 1 and leaves it. VOS is
+  writable from the non-secure side unless RCC `CKSYSSEC` is set.
+- The owner's L552 is revision Z (REV_ID 0x2001): ES0448 2.2.2 (Stop 2 PA15
+  pull-up, `UCPD_DBDIS`) and 2.18.4 (USB in range 1) are revision A only.
+- `pwr_stop` clears CSBF too, so `pwr_woke_from_standby()` is only valid before it.
+- HSE start-up (`HSERDY`) is an unbounded wait on purpose: no safe fallback.
+- F4 flash write read-back is safe: a write updates a cached line (RM0368
+  3.5.4) and the erase flushes both caches at lock.
+- `tests/hash_kat.c` covers SHA-256 padding boundaries (55..128 bytes) and HMAC
+  keys/messages of 63, 64, 65 bytes; answers from Python hashlib/hmac.
 - Every peripheral clock enable reads its RCC register back (`CHIP_RCC_ENABLE`
   in chip.h: an expression, since `adc_init` uses it in a comma expression).
 - `HSEBYP` can only be written while HSE is off: its own write before `HSEON`.

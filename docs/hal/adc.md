@@ -36,6 +36,9 @@ Instance: `ADC_ADC1`.
 
 - `adc_init` on an ADC that is already on changes nothing, so it does not
   interrupt a stream.
+- F4: `adc_stop_dma` switches the ADC off and on again, which ends the
+  conversion in progress (RM0368 11.3.1), so that its end-of-conversion flag
+  cannot answer the next `adc_read`. It costs the 3 us start-up time.
 - If the buffer stops filling (a DMA error or an overrun), `adc_stop_dma` then
   `adc_start_dma` recovers: starting clears the overrun flag.
 - Nothing reports an overrun: the ADC stops issuing DMA requests until the flag

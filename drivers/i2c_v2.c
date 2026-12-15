@@ -88,7 +88,18 @@ static enum fw_status transfer(I2C_TypeDef *i2c, uint8_t addr, const uint8_t *tx
         i2c_reset(i2c);
         return FW_ERR_TIMEOUT;
     }
-    if (tx_len || !rx_len) { /* a zero-length write probes the address */
+    if (!tx_len && !rx_len) {
+        /* Address probe, as ST's HAL_I2C_IsDeviceReady does it: NBYTES = 0 with
+         * AUTOEND, so the block sends the STOP itself, after the ACK as after
+         * a NACK. STOPF then ends the wait; no TC is raised for NBYTES = 0. */
+        i2c->CR2 = ((uint32_t)addr << 1) | I2C_CR2_AUTOEND | I2C_CR2_START;
+        r = wait_isr(i2c, I2C_ISR_STOPF);
+        if (r == FW_OK) { /* after a NACK wait_isr has cleared both */
+            i2c->ICR = I2C_ICR_STOPCF;
+        }
+        return r;
+    }
+    if (tx_len) {
         r = phase(i2c, addr, (uint8_t *)(uintptr_t)tx, tx_len, false);
     }
     if (r == FW_OK && rx_len) {

@@ -16,8 +16,10 @@
 malfunction (timing violations) in voltage range 1, and the workaround is to
 use range 0 (above 80 MHz here) whenever USB is used. It is listed for chip
 revision A only (DBGMCU_IDCODE REV_ID 0x1000; B is 0x2000). `CHIP_USB_CLOCK_OK`
-still accepts range 1 (any HCLK from 26 to 80 MHz). On the first board test
-read the revision (`DBGMCU->IDCODE >> 16`) and try both ranges.
+still accepts range 1 (any HCLK from 26 to 80 MHz). The L552 on the owner's desk
+reads DBGMCU_IDCODE 0x20016472, REV_ID 0x2001: not revision A, so the erratum
+does not apply to it. On any other board read the revision
+(`DBGMCU->IDCODE >> 16`) and try both ranges if it is A.
 
 The pins are in `BOARD_PINS`. With TrustZone the L552 and G564 boards hand the
 USB interrupt to the non-secure image (`BOARD_TZ_NS_IRQS`), so the USB device

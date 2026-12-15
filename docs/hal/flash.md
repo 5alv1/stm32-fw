@@ -51,6 +51,16 @@ with `make FLASH_STORAGE=0x2000`. Use whole erase units.
 - Flash wears out: the datasheet gives the erase cycles (typically 10 000). Do
   not write in a fast loop.
 - F4 programs 32 bits at a time, which needs a supply of at least 2.7 V.
+- L5: erase and program need voltage range 0 or 1 (RM0438 6.3.5), and the chip
+  starts in range 2, which `clock_init` keeps at 26 MHz and below. Unlocking
+  the flash therefore moves range 2 to range 1 (waiting for `VOSF`) and leaves
+  it there, so a program at 26 MHz or less draws a little more current after
+  its first flash call. In the non-secure image this works unless the secure
+  side has made the system clock selection secure (`RCC_SECCFGR.CKSYSSEC`).
+- F4: the flash write is checked by reading the bytes back. RM0368 3.5.4: a
+  write that concerns data in the data cache "modifies the data in the flash
+  memory and the data in the cache", and an erase is followed by a cache flush
+  when the flash is locked, so the read-back cannot see a stale line.
 - L5 and G5 with swapped banks (`SWAP_BANK`) are not handled.
 - TrustZone: available in the non-secure image (and without TrustZone), not in
   the secure one.

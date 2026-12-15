@@ -34,6 +34,13 @@ make BOARD=nucleo_g564re EXTRA_CFLAGS="-DCFG_CLK_SRC=CLK_SRC_HSE -DCFG_SYSCLK_HZ
 match. `CFG_PLL_M` and, on G5, `CFG_PLL_P` override the PLL dividers. Neither
 speed has been tried on a board yet.
 
+`CFG_PLL_R` (L5) and `CFG_PLL_P` (F4) must be 2, 4, 6 or 8, or the build stops.
+
+With `CFG_CLK_SRC=CLK_SRC_HSE`, `clock_init` waits for `HSERDY` without a time
+limit: a missing crystal, or on a Nucleo a missing ST-LINK MCO connection
+(solder bridges), hangs the board silently before the first byte is printed.
+There is no fallback, because every constant assumes the requested clock.
+
 ### Board hook
 
 ```c

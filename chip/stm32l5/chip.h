@@ -73,6 +73,8 @@ FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 16u, "PLLM out of range 1..16")
 FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 4000000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 4-16 MHz");
 FW_STATIC_ASSERT(CFG_PLL_N >= 8u && CFG_PLL_N <= 86u, "PLLN out of range 8..86");
 FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
+FW_STATIC_ASSERT(CFG_PLL_R == 2u || CFG_PLL_R == 4u || CFG_PLL_R == 6u || CFG_PLL_R == 8u,
+                 "CFG_PLL_R must be 2, 4, 6 or 8 (RCC_PLLCFGR.PLLR)");
 FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
 #endif
 
@@ -171,6 +173,23 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* FLASH_ACR has no instruction-cache bits here (the L5's ICACHE is a separate
  * peripheral that this firmware does not enable). */
 #define CHIP_FLASH_CACHE_FLUSH() ((void)0)
+/* Erase and programming need voltage range 0 or 1 (RM0438 6.3.5, 8.2.x), and the
+ * chip starts in range 2, which clock_init() leaves only above 26 MHz. Called
+ * when the flash is unlocked: moves range 2 to range 1 and stays there (a
+ * later switch back would only cost a second wait). Runs in the non-secure
+ * image too: VOS is writable there unless RCC_SECCFGR.CKSYSSEC is set (then
+ * the write is ignored and VOS reads 0, so nothing is attempted). */
+#define CHIP_FLASH_PREPARE() chip_flash_prepare()
+static inline void chip_flash_prepare(void)
+{
+    RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+    (void)RCC->APB1ENR1;
+    if ((PWR->CR1 & PWR_CR1_VOS) == (2u << PWR_CR1_VOS_Pos)) { /* 2 = range 2 */
+        PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | (1u << PWR_CR1_VOS_Pos);
+        while (PWR->SR2 & PWR_SR2_VOSF) {
+        }
+    }
+}
 #define CHIP_FLASH_KEYR  FLASH->NSKEYR
 #define CHIP_FLASH_SR    FLASH->NSSR
 #define CHIP_FLASH_CR    FLASH->NSCR

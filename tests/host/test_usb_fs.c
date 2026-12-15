@@ -105,6 +105,14 @@ int main(void)
     CHECK(LL_USB->CNTR & LL_CNTR_SUSPEND);
     interrupt(USB_ISTR_WKUP, 0u, 0u);
     CHECK(!(LL_USB->CNTR & LL_CNTR_SUSPEND));
+    /* G5: SUSPRDY goes with SUSPEN and leaves with it (ST's PCD does both). */
+    interrupt(USB_ISTR_SUSP, 0u, 0u);
+    CHECK((LL_USB->CNTR & (LL_CNTR_SUSPEND | LL_CNTR_SUSPEND_RDY)) ==
+          (LL_CNTR_SUSPEND | LL_CNTR_SUSPEND_RDY));
+    /* WKUP with a stale SUSP pending: the bus is active, and stays so. */
+    interrupt(USB_ISTR_WKUP | USB_ISTR_SUSP, 0u, 0u);
+    CHECK(!(LL_USB->CNTR & (LL_CNTR_SUSPEND | LL_CNTR_SUSPEND_RDY)));
+    CHECK(!(LL_USB->ISTR & USB_ISTR_SUSP));
 
     /* A bulk OUT packet, from the packet memory to the serial port. */
     setup(0x00u, 9u, 1u, 0u);
@@ -121,6 +129,8 @@ int main(void)
 }
 
 #elif FW_USB_VERSION == 3
+
+void CHIP_USB_ISR(void);
 
 #define DEV    ((USB_OTG_DeviceTypeDef *)((uintptr_t)USB_OTG_FS_PERIPH_BASE + USB_OTG_DEVICE_BASE))
 #define EP_IN1 ((USB_OTG_INEndpointTypeDef *)((uintptr_t)USB_OTG_FS_PERIPH_BASE + USB_OTG_IN_ENDPOINT_BASE + USB_OTG_EP_REG_SIZE))
@@ -180,6 +190,29 @@ int main(void)
     usb_dcd_ep_close_all(); /* never gets effective in memory: gives up */
     CHECK((DEV->DCTL & (USB_OTG_DCTL_SGONAK | USB_OTG_DCTL_CGONAK)) ==
           (USB_OTG_DCTL_SGONAK | USB_OTG_DCTL_CGONAK));
+
+    /* Suspend only counts if DSTS says so; the flag goes either way. */
+    {
+        extern bool usb_core_configured(void);
+        const uint8_t conf[8] = {0x00u, 9u, 1u, 0u, 0u, 0u, 0u, 0u};
+        usb_event_setup(conf);
+        CHECK(usb_core_configured());
+        HW(DEV->DSTS) = 0u;
+        HW(USB_OTG_FS->GINTSTS) = USB_OTG_GINTSTS_USBSUSP;
+        CHIP_USB_ISR();
+        CHECK(usb_core_configured());
+        HW(DEV->DSTS) = USB_OTG_DSTS_SUSPSTS;
+        HW(USB_OTG_FS->GINTSTS) = USB_OTG_GINTSTS_USBSUSP;
+        CHIP_USB_ISR();
+        CHECK(!usb_core_configured());
+        /* Resume and suspend together: resumed, and suspended again only if
+         * the bus is idle at that point. */
+        HW(DEV->DSTS) = 0u;
+        HW(USB_OTG_FS->GINTSTS) = USB_OTG_GINTSTS_WKUINT | USB_OTG_GINTSTS_USBSUSP;
+        CHIP_USB_ISR();
+        CHECK(usb_core_configured());
+        HW(DEV->DSTS) = 0u;
+    }
     return 0;
 }
 

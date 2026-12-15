@@ -125,5 +125,11 @@ void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille)
         return;
     }
     pwm_mode(t, channel, OCM_PWM1);
-    *ccr_of(t, channel) = (arr + 1u) * permille / 1000u;
+    /* floor((arr + 1) * permille / 1000) without a 64-bit product or division
+     * (the Cortex-M0 has neither), and without arr + 1 wrapping at 0xFFFFFFFF:
+     * split arr + 1 = whole * 1000 + rest. whole * permille cannot overflow,
+     * as whole <= 4294967 and permille <= 999. */
+    uint32_t whole = arr / 1000u;
+    uint32_t rest = arr % 1000u + 1u; /* 1 .. 1000 */
+    *ccr_of(t, channel) = whole * permille + rest * permille / 1000u;
 }

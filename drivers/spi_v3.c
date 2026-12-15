@@ -16,8 +16,19 @@ void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
     s->CR1 |= SPI_CR1_CSTART;
 }
 
+/* Read out what is left in the receive FIFO (RM0514 55.4.13 step 2): a byte
+ * left by a timed-out call would otherwise answer the next transfer. The FIFO
+ * holds at most 16 bytes, so the loop is bounded even if SR reads stuck. */
+static void drain_rx(SPI_TypeDef *s)
+{
+    for (uint32_t n = 0; n < 16u && (s->SR & (SPI_SR_RXP | SPI_SR_RXWNE | SPI_SR_RXPLVL)); n++) {
+        (void)*(volatile uint8_t *)&s->RXDR;
+    }
+}
+
 enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len)
 {
+    drain_rx(s);
     const uint8_t *out = tx;
     uint8_t *in = rx;
     volatile uint8_t *txdr = (volatile uint8_t *)&s->TXDR;
@@ -40,11 +51,18 @@ enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len
     return FW_OK;
 }
 
-/* CFG1 can only change while the peripheral is off. */
-static void restart(SPI_TypeDef *s, uint32_t dma_bits)
+/* CFG1 can only change while the peripheral is off. Switching off follows
+ * RM0514 55.4.13: wait for TXC (TSIZE = 0, so EOT is not the flag), empty the
+ * receive FIFO, then SPE = 0. With AFCNTR, MOSI changes as soon as SPE drops,
+ * so dropping it with the last frame still on the bus would corrupt it. If TXC
+ * never comes the peripheral is switched off anyway and the status says so. */
+static enum fw_status restart(SPI_TypeDef *s, uint32_t dma_bits)
 {
+    enum fw_status st = fw_wait_set(&s->SR, SPI_SR_TXC);
+    drain_rx(s);
     s->CR1 &= ~SPI_CR1_SPE;
     s->CFG1 = (s->CFG1 & ~(SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN)) | dma_bits;
+    return st;
 }
 
 static void go(SPI_TypeDef *s)
@@ -56,7 +74,7 @@ static void go(SPI_TypeDef *s)
 enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
                              void *rx, size_t len)
 {
-    restart(s, SPI_CFG1_RXDMAEN);
+    (void)restart(s, SPI_CFG1_RXDMAEN); /* a stuck earlier call is not this one's error */
     enum fw_status st = spi_dma_channels(&s->TXDR, (volatile void *)(uintptr_t)&s->RXDR, tx_route, rx_route, tx, rx, len);
     if (st == FW_OK) {
         s->CFG1 |= SPI_CFG1_TXDMAEN;
@@ -70,7 +88,7 @@ enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_rout
 enum fw_status spi_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
 {
     enum fw_status st = spi_dma_complete(tx_route, rx_route);
-    restart(s, 0u);
+    enum fw_status off = restart(s, 0u);
     go(s);
-    return st;
+    return st != FW_OK ? st : off;
 }

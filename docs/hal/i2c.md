@@ -43,7 +43,9 @@ if (i2c_write_read(I2C1, 0x68, &reg, 1, buf, sizeof buf) != FW_OK) {
 }
 ```
 
-Scanning the bus, using a write of length 0:
+Scanning the bus, using a write of length 0. On the ISR/TIMINGR block (F0, G0,
+G5, L5) this is ST's address probe (as `HAL_I2C_IsDeviceReady`): NBYTES = 0 with
+AUTOEND, ended by the STOP the block sends itself after the ACK or the NACK:
 
 ```c
 for (uint8_t a = 0x08; a < 0x78; a++) {

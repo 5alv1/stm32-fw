@@ -37,7 +37,10 @@ a reset before going to Standby again, or the flag left behind ends it at once.
 The LSI is the default clock source and is not accurate: expect a few percent,
 and up to tens of percent on the F030. A board with a 32.768 kHz crystal can
 set `CFG_RTC_CLOCK RTC_CLK_LSE`; changing the source resets the backup domain,
-which loses the time. The F030 has no wake-up timer, so `rtc_wake_after` uses
+which loses the time and the other backup registers. On the L5 that reset also
+erases SRAM2 (RM0438 RCC_BDCR.BDRST: "Reset the entire Backup domain and
+SRAM2"), so do not keep anything there that has to survive a change of
+`CFG_RTC_CLOCK`. The F030 has no wake-up timer, so `rtc_wake_after` uses
 alarm A there; `rtc_wake_after(1, ...)` may first wait up to 31 ms for a tick
 to pass.
 

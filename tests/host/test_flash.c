@@ -61,6 +61,18 @@ int main(void)
     CHECK(CR & LOCK);           /* ... and locked again */
     flash_read(at, back, sizeof back);
     CHECK(memcmp(back, text, sizeof text) == 0);
+#ifdef STM32L552xx
+    /* Erase and program need voltage range 0 or 1; after reset (and a clock at
+     * 26 MHz or less) the chip is in range 2, so unlocking moves it to range 1.
+     * Range 0 is left alone. */
+    PWR->CR1 = (PWR->CR1 & ~PWR_CR1_VOS) | (2u << PWR_CR1_VOS_Pos);
+    CHECK(flash_write(at, text, sizeof text) == FW_OK);
+    CHECK(((PWR->CR1 & PWR_CR1_VOS) >> PWR_CR1_VOS_Pos) == 1u);
+    PWR->CR1 &= ~PWR_CR1_VOS;
+    CHECK(flash_erase(at, 1u) == FW_OK);
+    CHECK(((PWR->CR1 & PWR_CR1_VOS) >> PWR_CR1_VOS_Pos) == 0u);
+    erases = 0;
+#endif
     /* The last unit is padded with erased bytes, and nothing beyond changes. */
     for (size_t i = sizeof text; i < sizeof text + 32u; i++) {
         CHECK(PTR(at)[i] == 0xFFu);

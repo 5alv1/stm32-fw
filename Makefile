@@ -96,6 +96,16 @@ ifeq ($(TZ),1)
   TZ_S_FLASH ?= 0x10000
   TZ_NSC     ?= 0x1000
   TZ_S_RAM   ?= 0x10000
+  # A split that does not fit would wrap in the hex() arithmetic below and build.
+  ifeq ($(shell [ $$(($(TZ_S_FLASH) + $(FLASH_STORAGE))) -lt $$(($(FLASH_SIZE))) ] && echo ok),)
+    $(error TZ_S_FLASH ($(TZ_S_FLASH)) plus FLASH_STORAGE ($(FLASH_STORAGE)) leaves no flash for the non-secure image)
+  endif
+  ifeq ($(shell [ $$(($(TZ_NSC))) -le $$(($(TZ_S_FLASH))) ] && echo ok),)
+    $(error TZ_NSC ($(TZ_NSC)) is larger than TZ_S_FLASH ($(TZ_S_FLASH)))
+  endif
+  ifeq ($(shell [ $$(($(TZ_S_RAM))) -lt $$(($(RAM_SIZE))) ] && echo ok),)
+    $(error TZ_S_RAM ($(TZ_S_RAM)) leaves no RAM for the non-secure image (RAM_SIZE $(RAM_SIZE)))
+  endif
   S_FLASH_ORG  := $(FLASH_BASE_S)
   S_FLASH_LEN  := $(call hex,$(TZ_S_FLASH) - $(TZ_NSC))
   NSC_ORG      := $(call hex,$(FLASH_BASE_S) + $(TZ_S_FLASH) - $(TZ_NSC))

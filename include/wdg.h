@@ -11,13 +11,15 @@
 
 #include "status.h"
 
-/* LSI ticks in `ms`, and the smallest prescaler (4 << pr) that fits 12 bits. */
-#define WDG_LSI_TICKS(ms) ((uint32_t)((uint64_t)(ms) * CHIP_LSI_HZ / 1000u))
+/* LSI ticks in `ms`, and the smallest prescaler (4 << pr) that fits 12 bits.
+ * 64 bits wide on purpose: narrowed to 32 bits a period of more than about 37
+ * hours (32 kHz LSI) would wrap and pass the range check as a short one. */
+#define WDG_LSI_TICKS(ms) ((uint64_t)(ms) * CHIP_LSI_HZ / 1000u)
 #define WDG_PR(ms)                                                                  \
     (WDG_LSI_TICKS(ms) / 4u <= 4096u ? 0u : WDG_LSI_TICKS(ms) / 8u <= 4096u ? 1u    \
      : WDG_LSI_TICKS(ms) / 16u <= 4096u ? 2u : WDG_LSI_TICKS(ms) / 32u <= 4096u ? 3u \
      : WDG_LSI_TICKS(ms) / 64u <= 4096u ? 4u : WDG_LSI_TICKS(ms) / 128u <= 4096u ? 5u : 6u)
-#define WDG_RELOAD(ms) (WDG_LSI_TICKS(ms) / (4u << WDG_PR(ms)) - 1u)
+#define WDG_RELOAD(ms) ((uint32_t)(WDG_LSI_TICKS(ms) / (4u << WDG_PR(ms)) - 1u))
 
 #define wdg_start(ms)                                                             \
     do {                                                                          \

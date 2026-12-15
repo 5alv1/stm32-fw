@@ -28,6 +28,16 @@ static void check(uint32_t clk, uint32_t hz, uint32_t t)
 
 #define CHECK_AT(clk, hz) check(clk, hz, I2C_TIMING(clk, hz))
 
+static uint32_t probe_isr;
+
+/* The block answers a START with these flags. */
+static void probe_hw(void)
+{
+    if (I2C1->CR2 & I2C_CR2_START) {
+        HW(I2C1->ISR) = probe_isr;
+    }
+}
+
 int main(void)
 {
 #define BOTH(clk)              \
@@ -48,6 +58,25 @@ int main(void)
     i2c_init(I2C_I2C1, 400000u);
     CHECK(I2C1->TIMINGR == I2C_TIMING(I2C_I2C1_CLK_HZ, 400000u));
     CHECK(I2C1->CR1 & I2C_CR1_PE);
+
+    /* Address probe (zero length): AUTOEND, and STOPF ends it. */
+    probe_isr = I2C_ISR_STOPF;
+    sim_hw = probe_hw;
+    CHECK(i2c_write(I2C1, 0x48, NULL, 0) == FW_OK);
+    CHECK(I2C1->CR2 == ((0x48u << 1) | I2C_CR2_AUTOEND | I2C_CR2_START));
+    CHECK(I2C1->ICR == I2C_ICR_STOPCF);
+    /* A NACK comes with the STOP, and both are cleared. */
+    probe_isr = I2C_ISR_NACKF | I2C_ISR_STOPF;
+    CHECK(i2c_write(I2C1, 0x49, NULL, 0) == FW_ERR_NACK);
+    CHECK(I2C1->ICR == (I2C_ICR_NACKCF | I2C_ICR_STOPCF));
+    probe_isr = I2C_ISR_BERR;
+    CHECK(i2c_write(I2C1, 0x49, NULL, 0) == FW_ERR_BUS);
+    /* A real write is not an AUTOEND transfer: the STOP is requested after TC. */
+    probe_isr = I2C_ISR_TXIS | I2C_ISR_TC | I2C_ISR_STOPF;
+    CHECK(i2c_write(I2C1, 0x48, "x", 1u) == FW_OK);
+    CHECK(I2C1->CR2 & I2C_CR2_STOP);
+    CHECK(!(I2C1->CR2 & I2C_CR2_AUTOEND));
+    sim_hw = NULL;
     return 0;
 }
 

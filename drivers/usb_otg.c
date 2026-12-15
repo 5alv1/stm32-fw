@@ -266,9 +266,15 @@ static void interrupt(void)
     if (pending & USB_OTG_GINTSTS_WKUINT) {
         OTG->GINTSTS = USB_OTG_GINTSTS_WKUINT;
         usb_event_suspend(false);
-    } else if (pending & USB_OTG_GINTSTS_USBSUSP) {
+    }
+    if (pending & USB_OTG_GINTSTS_USBSUSP) {
         OTG->GINTSTS = USB_OTG_GINTSTS_USBSUSP;
-        usb_event_suspend(true);
+        /* The flag also rises on a bus that is active again by the time the
+         * handler runs; DSTS says whether it is suspended now (ST's PCD does
+         * the same, after the resume as here). */
+        if (DEV->DSTS & USB_OTG_DSTS_SUSPSTS) {
+            usb_event_suspend(true);
+        }
     }
 }
 

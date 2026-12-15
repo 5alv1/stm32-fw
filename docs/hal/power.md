@@ -47,6 +47,16 @@ A debugger can keep the clocks running in Stop and Standby (OpenOCD's F0
 and L5 scripts set `DBGMCU_CR` to do so, until power is removed): test low-power code
 with that cleared, or it passes when it would not on its own.
 
+`pwr_stop` clears the wake-up and standby flags (on F0, G0, L5 and F4
+`CWUF` and `CSBF`), so `pwr_woke_from_standby()` called after a `pwr_stop` returns
+false even if the chip woke from Standby before. Read it once, at the start of
+`main`.
+
+L5, Stop 2: ES0448 2.2.2 (PA15 pull-up on with UCPD dead battery, extra current;
+workaround `PWR_CR3.UCPD_DBDIS`) applies to silicon revision A (0x1000) only.
+The owner's chip is revision Z (`DBGMCU_IDCODE` 0x20016472, REV_ID 0x2001),
+which the table marks as not affected, so the code does not set the bit.
+
 The G5 wakes on the 64 MHz HSI, so `pwr_stop` raises the flash wait states to at
 least two before stopping; `clock_init` sets the final value.
 

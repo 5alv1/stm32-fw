@@ -31,7 +31,8 @@ struct rtc_time {
 #define RTC_WAKE_MAX 86399u /* seconds: just under a day */
 
 /* Starts the oscillator and the clock if they are not running; the time is kept
- * unless the clock source changes. It also drops a wake-up that expired without
+ * unless the clock source changes: that resets the backup domain (the time and
+ * the backup registers; on the L5 also SRAM2). It also drops a wake-up that expired without
  * its interrupt (the one that ended Standby), so call it before pwr_standby().
  * FW_ERR_RANGE: another source is selected and this image may not reset the
  * backup domain (L5 with TrustZone, where the secure image does that). */

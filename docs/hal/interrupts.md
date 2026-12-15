@@ -33,6 +33,9 @@ nothing unless you define it.
   them can be a source at a time. The last enable wins.
 - `line` is that number, 0 to 15. One handler can serve several pins.
 - The driver clears the pending flag before calling you.
+- Attaching a line that is already enabled masks it while the pin mux and the
+  edges change, clears the pending flag and unmasks it, so the edge the change
+  itself can cause does not call the new handler.
 - `gpio_irq_disable` masks the line. Its handler is not called from then on,
   even when another line on the same interrupt fires, and enabling it again
   forgets any edge seen in between.

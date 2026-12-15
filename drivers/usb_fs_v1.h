@@ -19,6 +19,7 @@
 #define LL_CNTR_RESET   USB_CNTR_FRES
 #define LL_CNTR_RESETM  USB_CNTR_RESETM
 #define LL_CNTR_SUSPEND USB_CNTR_FSUSP
+#define LL_CNTR_SUSPEND_RDY 0u /* no such bit */
 #define LL_ISTR_EP      USB_ISTR_EP_ID
 #define LL_PULL_UP      USB_BCDR_DPPU
 

@@ -139,12 +139,17 @@ static void interrupt(void)
         return;
     }
     if (istr & USB_ISTR_WKUP) {
-        LL_USB->CNTR &= ~LL_CNTR_SUSPEND;
-        LL_USB->ISTR = ~USB_ISTR_WKUP;
+        /* A SUSP that was already pending belongs to the bus that has just
+         * woken up: handling it next would suspend an active bus. The suspend
+         * check starts again with the resume (RM0438 ISTR.SUSP), so a bus that
+         * goes idle again raises it afresh. */
+        LL_USB->CNTR &= ~(LL_CNTR_SUSPEND | LL_CNTR_SUSPEND_RDY);
+        LL_USB->ISTR = ~(USB_ISTR_WKUP | USB_ISTR_SUSP);
         usb_event_suspend(false);
     } else if (istr & USB_ISTR_SUSP) { /* also what pulling the cable looks like */
         LL_USB->CNTR |= LL_CNTR_SUSPEND;
-        LL_USB->ISTR = ~USB_ISTR_SUSP;
+        LL_USB->ISTR = ~USB_ISTR_SUSP; /* after SUSPEN, as ST's PCD does */
+        LL_USB->CNTR |= LL_CNTR_SUSPEND_RDY;
         usb_event_suspend(true);
     }
     if (istr & USB_ISTR_CTR) {

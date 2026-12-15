@@ -159,6 +159,10 @@ entries than channels. A name the chip does not have shows up as an undeclared
 - G5: a channel is reset only when it is suspended (or already finished), as
   RM0514 16.4.4 requires; `dma_start` returns `FW_ERR_TIMEOUT` instead of
   resetting a channel that does not suspend.
+- `dma_start` on a channel that is still running aborts the first transfer
+  without any error. That holds for `uart_write_dma`, `uart_read_dma*` and
+  `spi_transfer_dma` too, which start on the channel(s) of their port: `dma_wait`
+  (or `spi_dma_wait`) first.
 - A running transfer on the same channel is cut off by a new start. Stop the ADC
   before starting it again, and do not call `adc_read` while it streams.
 - `uart_read_dma*` turns off `uart_rx_start` reception on that port.

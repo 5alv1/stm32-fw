@@ -59,7 +59,14 @@ enum fw_status adc_dma_start(ADC_TypeDef *a, uint32_t route, unsigned channel, u
 
 enum fw_status adc_dma_stop(ADC_TypeDef *a, uint32_t route)
 {
-    a->CR2 &= ~CFG_STREAM; /* the conversion in progress is the last */
+    /* Clearing CONT alone lets the conversion in progress finish, and its EOC
+     * would answer the next adc_read(). SR.STRT cannot tell (software clears
+     * it, RM0368 11.12.1), but ADON = 0 stops the conversion (RM0368 11.3.1),
+     * so switch off, stop the DMA, switch on again and drop the stale flags. */
+    a->CR2 &= ~(CFG_STREAM | ADC_CR2_ADON);
     dma_stop(route);
+    a->CR2 |= ADC_CR2_ADON;
+    fw_delay_us(3u); /* as in adc_setup: the ADC needs tSTAB after ADON */
+    a->SR = 0;
     return FW_OK;
 }

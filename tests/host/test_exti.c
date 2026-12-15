@@ -9,6 +9,14 @@ static void on_line(unsigned line)
     calls[line]++;
 }
 
+static unsigned calls2;
+
+static void on_line2(unsigned line)
+{
+    (void)line;
+    calls2++;
+}
+
 #define DECLARE(name, first, last) void name(void);
 EXTI_VECTORS(DECLARE)
 
@@ -61,5 +69,21 @@ int main(void)
     edges(1u << 5);
     interrupt(5u);
     CHECK(calls[5] == 2u);
+
+    /* Re-attached while live: unmasked again, with the new handler and mux. */
+    gpio_irq_enable(PIN(B, 5), GPIO_EDGE_RISING, 1u, on_line2);
+    edges(0u); /* (memory does not clear a flag written with 1) */
+    interrupt(5u);
+    CHECK(calls[5] == 2u && calls2 == 0u);
+#ifdef EXTI_RTSR1_RT0
+    CHECK(EXTI->IMR1 & (1u << 5));
+    CHECK(((EXTI->EXTICR[1] >> 8) & 0xFFu) == 1u); /* port B */
+#else
+    CHECK(EXTI->IMR & (1u << 5));
+    CHECK(((SYSCFG->EXTICR[1] >> 4) & 0xFu) == 1u);
+#endif
+    edges(1u << 5);
+    interrupt(5u);
+    CHECK(calls[5] == 2u && calls2 == 1u);
     return 0;
 }

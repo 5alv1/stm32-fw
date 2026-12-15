@@ -11,8 +11,18 @@ void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
     s->CR1 |= SPI_CR1_SPE;
 }
 
+/* A byte left by a timed-out call would answer the next transfer. The receive
+ * FIFO holds four bytes at most, so the loop is bounded. */
+static void drain_rx(SPI_TypeDef *s)
+{
+    for (uint32_t n = 0; n < 4u && (s->SR & SPI_SR_RXNE); n++) {
+        (void)*(volatile uint8_t *)&s->DR;
+    }
+}
+
 enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len)
 {
+    drain_rx(s);
     const uint8_t *out = tx;
     uint8_t *in = rx;
     /* An 8-bit access moves one byte; a 16-bit one would pack two. */
@@ -37,7 +47,7 @@ enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len
 enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
                              void *rx, size_t len)
 {
-    (void)s->DR; /* nothing stale in the receive register */
+    drain_rx(s); /* nothing stale in the receive FIFO */
     s->CR2 |= SPI_CR2_RXDMAEN;
     enum fw_status st = spi_dma_channels(&s->DR, &s->DR, tx_route, rx_route, tx, rx, len);
     if (st == FW_OK) {

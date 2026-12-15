@@ -8,6 +8,7 @@
 
 void flash_ll_unlock(void)
 {
+    CHIP_FLASH_PREPARE();
     if (CHIP_FLASH_CR & CHIP_FLASH_LOCK) {
         CHIP_FLASH_KEYR = FLASH_LL_KEY1;
         CHIP_FLASH_KEYR = FLASH_LL_KEY2;

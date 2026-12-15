@@ -10,6 +10,12 @@
 #define FLASH_LL_KEY1 0x45670123u
 #define FLASH_LL_KEY2 0xCDEF89ABu
 
+/* Chips whose flash needs something before an erase or a program (the L5's
+ * voltage range) define CHIP_FLASH_PREPARE() in chip.h; it runs at unlock. */
+#ifndef CHIP_FLASH_PREPARE
+#define CHIP_FLASH_PREPARE() ((void)0)
+#endif
+
 void flash_ll_unlock(void);
 void flash_ll_lock(void);
 /* Start of the erase unit that holds `addr`; its size goes to *size. */

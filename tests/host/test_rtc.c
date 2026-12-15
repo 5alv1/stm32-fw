@@ -179,6 +179,20 @@ int main(void)
     HW(RTC->SSR) = 0u;
     CHECK(rtc_wake_after(1u, 2u) == FW_ERR_TIMEOUT);
     CHECK(RTC->WPR == 0xFFu);
+    /* Plenty of the second left: armed at once, and the caller's interrupt
+     * mask comes back as it was, set or clear. */
+    sim_hw = ready;
+    HW(RTC->TR) = 0x000030u;
+    HW(RTC->SSR) = 300u;
+    sim_primask = 1u;
+    CHECK(rtc_wake_after(1u, 2u) == FW_OK);
+    CHECK(sim_primask == 1u);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000031u));
+    sim_primask = 0u;
+    CHECK(rtc_wake_after(2u, 2u) == FW_OK);
+    CHECK(sim_primask == 0u);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000032u));
+    CHECK(RTC->CR & RTC_CR_ALRAE);
 #endif
     return 0;
 }

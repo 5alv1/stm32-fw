@@ -31,7 +31,7 @@ for (;;) {
 | Macro | Gives |
 |---|---|
 | `CHIP_LSI_HZ` | Nominal frequency of the watchdog's oscillator |
-| `WDG_LSI_TICKS(ms)` | Oscillator ticks in `ms` |
+| `WDG_LSI_TICKS(ms)` | Oscillator ticks in `ms` (64 bits wide, so a very long period fails the range check instead of wrapping) |
 | `WDG_PR(ms)`, `WDG_RELOAD(ms)` | Prescaler code and reload value used by `wdg_start` |
 
 The period you actually get, at the nominal frequency:

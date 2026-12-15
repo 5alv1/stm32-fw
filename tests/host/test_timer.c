@@ -49,5 +49,18 @@ int main(void)
     CHECK(OC1M_OF(TIM3->CCMR1) == 6u);
     CHECK(TIM3->CCR1 == 16384u);
     CHECK(TIM3->CCMR1 & TIM_CCMR1_OC1PE);
+
+    /* A 32-bit timer: (ARR + 1) * permille does not fit 32 bits, and ARR + 1
+     * wraps at 0xFFFFFFFF. Compare with the 64-bit product. */
+    static const uint32_t arrs[] = {0u, 999u, 1000u, 4294966u, 4294967u, 4294999u, 0x7FFFFFFFu,
+                                    0xFFFFFFFEu, 0xFFFFFFFFu};
+    for (unsigned i = 0; i < sizeof arrs / sizeof arrs[0]; i++) {
+        for (uint32_t pm = 0; pm < 1000u; pm += (pm < 3u || pm > 996u) ? 1u : 71u) {
+            HW(TIM3->ARR) = arrs[i];
+            pwm_set(TIM3, 1u, pm);
+            CHECK(OC1M_OF(TIM3->CCMR1) == 6u);
+            CHECK(TIM3->CCR1 == (uint32_t)(((uint64_t)arrs[i] + 1u) * pm / 1000u));
+        }
+    }
     return 0;
 }

@@ -263,36 +263,45 @@ enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handle
     }
 #else
     status = fw_wait_set(&RTC_LL_STATE, RTC_ISR_ALRAWF);
-    if (status == FW_OK && seconds == 1u) {
-        /* The next second is the target: if it began before the alarm is armed,
-         * the match would come a day later. SSR counts down to the tick; with
-         * less than 1/32 s left, let the tick pass first. */
-        uint32_t begin = millis();
-        while (RTC->SSR < (PREDIV_S + 1u) / 32u) {
-            if (millis() - begin >= CFG_IO_TIMEOUT_MS) {
-                status = FW_ERR_TIMEOUT;
-                break;
+    /* The alarm compares the time of day only, so one that is armed after its
+     * second has passed matches a day later. Two things can make it late: the
+     * tick coming between the time read and ALRAE (SSR counts down to it: with
+     * less than 1/32 s left on a one-second wait, let it pass first), and an
+     * interrupt taking long between the check, the read and ALRAE. Interrupts
+     * are masked from the check to ALRAE. They stay enabled while waiting for
+     * the tick, since masked SysTick would stop the timeout. If the caller has
+     * them masked, the wait ends with the tick (under a second). */
+    uint32_t begin = millis();
+    while (status == FW_OK) {
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        bool fits = seconds != 1u || RTC->SSR >= (PREDIV_S + 1u) / 32u;
+        if (fits) {
+            /* The time of day `seconds` from now; the date is not compared. */
+            struct rtc_time now;
+            rtc_get(&now);
+            uint32_t at = now.hour * 3600u + now.minute * 60u + now.second + seconds;
+            if (at >= 86400u) {
+                at -= 86400u;
             }
+            uint32_t hour = 0, minute = 0;
+            for (; at >= 3600u; at -= 3600u) {
+                hour++;
+            }
+            for (; at >= 60u; at -= 60u) {
+                minute++;
+            }
+            RTC->ALRMAR = RTC_ALRMAR_MSK4 | time_register(hour, minute, at);
+            RTC->ALRMASSR = 0u; /* whole seconds */
+            RTC->CR |= RTC_CR_ALRAE | RTC_CR_ALRAIE;
         }
-    }
-    if (status == FW_OK) {
-        /* The time of day `seconds` from now; the date is not compared. */
-        struct rtc_time now;
-        rtc_get(&now);
-        uint32_t at = now.hour * 3600u + now.minute * 60u + now.second + seconds;
-        if (at >= 86400u) {
-            at -= 86400u;
+        __set_PRIMASK(primask);
+        if (fits) {
+            break;
         }
-        uint32_t hour = 0, minute = 0;
-        for (; at >= 3600u; at -= 3600u) {
-            hour++;
+        if (millis() - begin >= CFG_IO_TIMEOUT_MS) {
+            status = FW_ERR_TIMEOUT;
         }
-        for (; at >= 60u; at -= 60u) {
-            minute++;
-        }
-        RTC->ALRMAR = RTC_ALRMAR_MSK4 | time_register(hour, minute, at);
-        RTC->ALRMASSR = 0u; /* whole seconds */
-        RTC->CR |= RTC_CR_ALRAE | RTC_CR_ALRAIE;
     }
 #endif
     lock();

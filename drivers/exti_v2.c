@@ -21,6 +21,10 @@ void (gpio_irq_attach)(pin_t p, enum gpio_edge edge, uint32_t priority, gpio_irq
     unsigned shift = (line & 3u) * 8u;
     uint32_t bit = 1u << line;
 
+    /* Re-attaching a line that is live: mask it while the mux and the edges
+     * change, so the edge the change itself can make never reaches the new
+     * handler (the pending flag is cleared below, before it is unmasked). */
+    EXTI->IMR1 &= ~bit;
     handlers[line] = handler; /* before the line is unmasked */
     EXTI->EXTICR[line >> 2] =
         (EXTI->EXTICR[line >> 2] & ~(0xFFu << shift)) | ((uint32_t)(p >> 4) << shift);

@@ -51,6 +51,11 @@ Instances: `SPI_SPI1`, `SPI_SPI2`.
 
 `spi_transfer_dma` with `spi_dma_wait`, see [DMA](dma.md).
 
+A call that timed out can leave a received byte behind; the next `spi_transfer`
+or DMA start empties the receive FIFO first. On the G5 `spi_dma_wait` also waits
+for TXC (the last frame is on the bus) before it switches SPE off, as RM0514
+55.4.13 requires, and returns `FW_ERR_TIMEOUT` if it never comes.
+
 ## Useful macros
 
 | Macro | Gives |
