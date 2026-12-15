@@ -117,8 +117,17 @@ int main(void)
 
     uart_rx_stop(USART1);
     CHECK(!(USART1->CR1 & CR1_RXNE_IRQ));
+    /* An interrupt that was already pending reaches the dispatcher after the
+     * stop: it must return (not Default_Handler) and keep the byte. */
     arrive('q', false);
+    UART_USART1_ISR();
     CHECK(uart_getc(USART1) == 'q');
+    uart_rx_start(UART_USART1, rx, 2u);
+    uart_rx_stop(USART1);
+    quiet();
+    arrive('s', false);
+    UART_USART1_ISR();
+    CHECK(uart_getc(USART1) == 's');
 
     /* uart_init() goes back to polled reception too. */
     uart_rx_start(UART_USART1, rx, 1u);

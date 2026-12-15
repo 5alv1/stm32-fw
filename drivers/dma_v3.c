@@ -74,16 +74,39 @@ size_t dma_ll_remaining(uint32_t route)
     return (ch->CBR1 & DMA_CBR1_BNDT) >> log2;
 }
 
-void dma_ll_stop(uint32_t route)
+/* RM0514 16.4.4: RESET only acts on a channel in a steady state: suspended
+ * (SUSPF = IDLEF = EN = 1, DRAININGF = 0) or disabled (IDLEF = 1, EN = 0). A
+ * channel that finishes while it is being suspended clears EN on its own. */
+enum fw_status dma_ll_stop(uint32_t route)
 {
     CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
     DMA_Channel_TypeDef *ch = CHANNEL(route);
-    if (ch->CCR & DMA_CCR_EN) {
-        /* Suspend first: resetting a busy channel loses the bus transfer. */
-        ch->CCR |= DMA_CCR_SUSP;
-        (void)fw_wait_set(&ch->CSR, DMA_CSR_SUSPF);
-        ch->CCR = DMA_CCR_RESET;
+    if (!(ch->CCR & DMA_CCR_EN)) {
+        return FW_OK; /* finished (or never started): nothing to wait for */
     }
+    /* Suspend first: resetting a busy channel loses the bus transfer. */
+    ch->CCR |= DMA_CCR_SUSP;
+    uint32_t start = millis();
+    for (;;) {
+        uint32_t csr = ch->CSR;
+        bool on = ch->CCR & DMA_CCR_EN;
+        if (on ? (csr & (DMA_CSR_SUSPF | DMA_CSR_IDLEF | DMA_CSR_DRAININGF)) ==
+                     (DMA_CSR_SUSPF | DMA_CSR_IDLEF)
+               : (csr & DMA_CSR_IDLEF) != 0u) {
+            break;
+        }
+        if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+            return FW_ERR_TIMEOUT; /* not in a steady state: RESET would do nothing safe */
+        }
+    }
+    ch->CCR = DMA_CCR_RESET;
+    return FW_OK;
+}
+
+void dma_ll_clear(uint32_t route)
+{
+    CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
+    CHANNEL(route)->CFCR = ALL_FLAGS;
 }
 
 void dma_ll_irq_off(uint32_t route)

@@ -19,18 +19,13 @@ enum fw_status dma_ll_start(uint32_t route, volatile void *periph, const void *m
                             uint32_t flags, bool irq)
 {
     DMA_Stream_TypeDef *s = STREAM(route);
-    unsigned n = DMA_ROUTE_CH(route);
     uint32_t size = (flags & DMA_32BIT) ? 2u : (flags & DMA_16BIT) ? 1u : 0u;
 
     /* dma_ll_stop() came first; a stream stays enabled until its burst ends. */
     if (fw_wait_clear(&s->CR, DMA_SxCR_EN) != FW_OK) {
         return FW_ERR_TIMEOUT;
     }
-    if (n < 4u) {
-        CTRL(route)->LIFCR = 0x3Du << flag_shift(n);
-    } else {
-        CTRL(route)->HIFCR = 0x3Du << flag_shift(n);
-    }
+    dma_ll_clear(route);
     s->NDTR = (uint32_t)count;
     s->PAR = (uint32_t)(uintptr_t)periph;
     s->M0AR = (uint32_t)(uintptr_t)mem;
@@ -68,12 +63,24 @@ size_t dma_ll_remaining(uint32_t route)
     return STREAM(route)->NDTR;
 }
 
-void dma_ll_stop(uint32_t route)
+enum fw_status dma_ll_stop(uint32_t route)
 {
     CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
     STREAM(route)->CR &= ~DMA_SxCR_EN;
     /* The item in flight is still moved; EN reads 1 until it has been. */
-    (void)fw_wait_clear(&STREAM(route)->CR, DMA_SxCR_EN);
+    return fw_wait_clear(&STREAM(route)->CR, DMA_SxCR_EN);
+}
+
+void dma_ll_clear(uint32_t route)
+{
+    unsigned n = DMA_ROUTE_CH(route);
+    CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
+    /* TCIF, HTIF, TEIF, DMEIF, FEIF: 0x3D, of stream 0 and shifted. */
+    if (n < 4u) {
+        CTRL(route)->LIFCR = 0x3Du << flag_shift(n);
+    } else {
+        CTRL(route)->HIFCR = 0x3Du << flag_shift(n);
+    }
 }
 
 void dma_ll_irq_off(uint32_t route)

@@ -15,7 +15,8 @@ FLASH_BANK     := 0x40000
 # TrustZone split, used only with TZ=1 (requires TZEN=1, see './fw provision-tz').
 # Secure flash = first TZ_S_FLASH bytes of bank 1 (8 KB pages), its last
 # TZ_NSC bytes hold the secure-gateway veneers. Secure RAM = first TZ_S_RAM
-# bytes of SRAM1..3 (here all of SRAM1, so SRAM2/3 are non-secure).
+# bytes of SRAM1..3 (here all of SRAM1, so SRAM2/3 are non-secure); a multiple
+# of 512, the MPCBB block size.
 TZ_S_FLASH ?= 0x10000
 TZ_NSC     ?= 0x1000
 TZ_S_RAM   ?= 0x8000

@@ -25,8 +25,16 @@ uint32_t SystemCoreClock = CHIP_RESET_HZ;
 
 __attribute__((weak)) void board_early_init(void) {}
 
+/* A chip's errata may ask for something before the first RAM write. */
+#ifndef CHIP_RESET_SRAM_TOUCH
+#define CHIP_RESET_SRAM_TOUCH() ((void)0)
+#endif
+
 void Reset_Handler(void)
 {
+    /* First of all: before any write to RAM (L5, ES0448 2.2.19). The prologue
+     * may already have pushed registers, which are never popped. */
+    CHIP_RESET_SRAM_TOUCH();
 #if defined(__ARM_FP)
     /* Hard-float code may use FPU registers from the first C statement on.
      * In a TrustZone non-secure image this works only because the secure

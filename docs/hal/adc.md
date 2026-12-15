@@ -19,6 +19,13 @@ if (adc_init(ADC_ADC1) == FW_OK && adc_read(ADC1, 4u, &raw) == FW_OK) {
   number, which is not checked.
 - `CFG_ADC_SMP` (0 to 7) sets the sampling time. The default, 7, is the longest
   and suits high-impedance sources; lower it for faster conversions.
+- After the calibration the ADC can silently drop its enable bit for 4 ADC
+  clocks; `adc_init` sets it again until the ADC reports ready, within
+  `CFG_IO_TIMEOUT_MS` (`FW_ERR_TIMEOUT` if not).
+- G0: a new channel is written to `CHSELR` and the call waits (bounded by
+  `CFG_IO_TIMEOUT_MS`, `FW_ERR_TIMEOUT` on failure) for `CCRDY`, since the
+  start bit is ignored before it. The same channel again writes nothing and
+  waits for nothing.
 - The result is relative to the analog supply: `raw * VREF / 4095`.
 
 Instance: `ADC_ADC1`.

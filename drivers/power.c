@@ -66,9 +66,18 @@ void pwr_standby_enter(uint32_t pins)
     }
     SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
     CHIP_PWR_CLK_ENABLE();
-    CHIP_PWR_WAKEUP_ENABLE(pins);
-    /* After enabling: that alone can set a wake-up flag. */
+#ifdef CHIP_PWR_CLEAR_BEFORE_ENABLE
+    /* F0, F4 (errata): sources off, flags cleared, sources on. A source that
+     * is high while the flag is cleared would mask later edges. */
+    CHIP_PWR_WAKEUP_DISABLE(CHIP_WAKEUP_PINS);
     CHIP_PWR_CLEAR_WAKEUP();
+    CHIP_PWR_WAKEUP_ENABLE(pins);
+#else
+    /* L5, G0, G5 (ES0418 2.2.2): enabling a pin can itself set its flag, so the
+     * flags are cleared after it. */
+    CHIP_PWR_WAKEUP_ENABLE(pins);
+    CHIP_PWR_CLEAR_WAKEUP();
+#endif
     CHIP_PWR_SET_STANDBY();
     SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
     for (;;) {

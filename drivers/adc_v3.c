@@ -23,8 +23,20 @@ enum fw_status adc_setup(ADC_TypeDef *a)
     }
     fw_delay_us(1u); /* a few ADC clocks must pass before ADEN */
     a->ISR = ADC_ISR_ADRDY;
+    /* ADEN set within 4 ADC clocks of ADCAL clearing is silently dropped (ST's
+     * HAL, "ADC_Enable"): set it again until ADRDY. Not while it is set, the
+     * hardware does not accept a second write. */
+    uint32_t start = millis();
     a->CR |= ADC_CR_ADEN;
-    return fw_wait_set(&a->ISR, ADC_ISR_ADRDY);
+    while (!(a->ISR & ADC_ISR_ADRDY)) {
+        if (!(a->CR & ADC_CR_ADEN)) {
+            a->CR |= ADC_CR_ADEN;
+        }
+        if (millis() - start >= CFG_IO_TIMEOUT_MS) {
+            return FW_ERR_TIMEOUT;
+        }
+    }
+    return FW_OK;
 }
 
 /* Sampling time and a sequence of one, shared by both ways of converting. */

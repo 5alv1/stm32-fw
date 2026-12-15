@@ -1118,19 +1118,34 @@ def cmd_monitor(a):
         print()
 
 
+L5_OPTR = 0x40022040                   # FLASH_OPTR (non-secure; readable before TZEN)
+L5_OPTR_DBANK = 22                     # FLASH_OPTR.DBANK: 1 = dual bank (2 KB pages), 0 = single (4 KB)
+
+
 def _provision_l5(info):
-    """STM32L5: OpenOCD's stm32l4x driver knows the TrustZone option bytes."""
-    page = int(info["FLASH_PAGE"], 0)
+    """STM32L5: OpenOCD's stm32l4x driver knows the TrustZone option bytes.
+
+    The watermark is counted in pages, and RM0438 (FLASH_SECWM1R1) makes a page
+    2 KB with DBANK = 1 (the default) and 4 KB with DBANK = 0, so the chip's
+    FLASH_OPTR is read first and PEND computed from it, in the script itself.
+    The board's FLASH_PAGE (2 KB) is only used here for the dry run's summary."""
     s_flash = int(info["TZ_S_FLASH"], 0)
-    pend = s_flash // page - 1
-    secwm1 = (pend << 16) | 0x00          # bank 1: pages 0..pend secure
-    secwm2 = 0x0000007F                   # bank 2: start > end = no secure page
+    secwm2 = 0x0000007F                   # bank 2 / second area: start > end = no secure page
     tcl = ("init; reset halt; "
+           f"set optr [lindex [read_memory {L5_OPTR:#x} 32 1] 0]; "
+           f"set page [expr {{(($optr >> {L5_OPTR_DBANK}) & 1) ? 0x800 : 0x1000}}]; "
+           f"if {{{s_flash} % $page}} {{ error \"TZ_S_FLASH {s_flash:#x} is not a multiple of the "
+           "$page-byte flash page of this chip (FLASH_OPTR.DBANK)\" }; "
+           f"set pend [expr {{{s_flash} / $page - 1}}]; "
+           "set secwm1 [format 0x%08X [expr {$pend << 16}]]; "     # pages 0..pend secure
+           "echo \"flash page $page bytes, SECWM1 PEND = $pend\"; "
            "stm32l4x trustzone 0 enable; "
-           f"stm32l4x option_write 0 0x50 0x{secwm1:08X} 0x007F007F; "
+           "stm32l4x option_write 0 0x50 $secwm1 0x007F007F; "
            f"stm32l4x option_write 0 0x60 0x{secwm2:08X} 0x007F007F; "
            "stm32l4x option_load 0; shutdown")
-    what = f"TZEN = 1, bank 1 pages 0..{pend} secure ({s_flash // 1024} KB), bank 2 non-secure"
+    what = (f"TZEN = 1, secure flash = first {s_flash // 1024} KB "
+            "(watermark pages: 2 KB if FLASH_OPTR.DBANK = 1, 4 KB if 0; read from the chip), "
+            "second secure area empty")
     return tcl, what, "Install openocd >= 0.12 (stm32l4x trustzone command)."
 
 

@@ -41,7 +41,11 @@ void clock_init(void)
 #endif
 
 #if CFG_CLK_SRC == CLK_SRC_HSE
-    RCC->CR |= RCC_CR_HSEON | (BOARD_HSE_BYPASS ? RCC_CR_HSEBYP : 0u);
+#if BOARD_HSE_BYPASS
+    /* HSEBYP can be written only while HSE is off: its own write, first. */
+    RCC->CR |= RCC_CR_HSEBYP;
+#endif
+    RCC->CR |= RCC_CR_HSEON;
     WAIT(RCC->CR & RCC_CR_HSERDY);
 #endif
 

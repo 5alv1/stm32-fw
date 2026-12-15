@@ -11,27 +11,31 @@
 #include <arm_cmse.h>
 
 #include "tz.h"
+#include "tz_sram.h"
 
 #if !defined(__ARM_FEATURE_CMSE) || __ARM_FEATURE_CMSE != 3
 #error "tz.c belongs to the secure image (compile with -mcmse)"
 #endif
 
-#define SRAM_BLOCK 256u /* MPCBB granularity */
+#define SRAM_BLOCK 512u /* MPCBB granularity (RM0514 5.4.4); the L5's is 256 */
 
-FW_STATIC_ASSERT(TZ_S_RAM % SRAM_BLOCK == 0, "TZ_S_RAM must be a multiple of 256 bytes");
+/* One MPCBB register covers 32 blocks = 16 KB: SRAM1 has 2 (64 blocks), SRAM2
+ * 4 (128), SRAM3 1 (32). Only those exist, so an SRAM must be a whole number
+ * of them. */
+FW_STATIC_ASSERT(SRAM1_SIZE == 0x8000u && SRAM2_SIZE == 0x10000u && SRAM3_SIZE == 0x4000u,
+                 "G5 SRAM sizes: the MPCBB register counts below are for 32/64/16 KB");
+FW_STATIC_ASSERT(TZ_S_RAM % SRAM_BLOCK == 0, "TZ_S_RAM must be a multiple of 512 bytes (G5 MPCBB block)");
 FW_STATIC_ASSERT(TZ_S_RAM <= SRAM1_SIZE + SRAM2_SIZE + SRAM3_SIZE, "secure RAM must fit in SRAM");
 FW_STATIC_ASSERT(TZ_NSC % 32u == 0, "TZ_NSC must be a multiple of the 32-byte SAU granularity");
 FW_STATIC_ASSERT(TZ_S_FLASH % FLASH_PAGE_SIZE == 0, "TZ_S_FLASH must be a multiple of the flash page");
 
 /* Make the first TZ_S_RAM bytes (counted from the start of SRAM1) secure and
- * the rest non-secure. `first` is this SRAM's offset from the start of SRAM1. */
+ * the rest non-secure. `first` is this SRAM's offset from the start of SRAM1;
+ * only the SECCFGR registers this SRAM has are written. */
 static void sram_partition(GTZC_MPCBB_TypeDef *mpcbb, uint32_t first, uint32_t size)
 {
-    for (uint32_t b = 0; b < size / SRAM_BLOCK; b++) {
-        uint32_t secure = (first + b * SRAM_BLOCK) < TZ_S_RAM;
-        uint32_t bit = 1u << (b % 32u);
-        mpcbb->SECCFGR[b / 32u] = secure ? (mpcbb->SECCFGR[b / 32u] | bit)
-                                         : (mpcbb->SECCFGR[b / 32u] & ~bit);
+    for (uint32_t r = 0; r < TZ_MPCBB_REGS(size, SRAM_BLOCK); r++) {
+        mpcbb->SECCFGR[r] = tz_mpcbb_word(first, size, SRAM_BLOCK, TZ_S_RAM, r);
     }
 }
 

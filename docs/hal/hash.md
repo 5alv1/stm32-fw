@@ -32,7 +32,9 @@ so the time taken does not tell how much of it was right. The key stays wherever
 the application keeps it; `hmac_sha256` only clears the unit's own state.
 
 Checked on the L552 (with TrustZone, GCC and clang) against Python's `hashlib`
-and `hmac`; a megabyte takes under 0.1 s. Not yet run on the G564.
+and `hmac` over every length up to 200 bytes and key lengths up to 131 (a megabyte
+takes under 0.1 s), and `tests/hash_kat.c` checks the NIST and RFC 4231 answers,
+including empty keys and messages (13 of 13 on 2026-12-15). Not yet run on the G564.
 
 ## Useful macros
 

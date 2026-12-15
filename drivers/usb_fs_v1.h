@@ -67,9 +67,12 @@ static inline void usb_ll_write(uint32_t offset, const uint8_t *from, uint32_t l
     }
 }
 
-/* Between seeing CTR_RX and reading the count and data: nothing to wait for. */
+/* ES0448 2.18.3: CTR is raised a little before the last packet memory accesses
+ * of an OUT transfer are done. Wait 800 ns (full speed) before reading the
+ * count and data; this is at least 1 us at any core clock. */
 static inline void usb_ll_rx_wait(void)
 {
+    fw_delay_us(1u);
 }
 
 static inline void usb_ll_read(uint8_t *to, uint32_t offset, uint32_t len)

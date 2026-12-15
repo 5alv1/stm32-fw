@@ -99,6 +99,9 @@ static void run_clock_init(void)
     setitimer(ITIMER_REAL, &(struct itimerval){0}, NULL);
     CHECK(!bad_leave);
     CHECK(SystemCoreClock == CFG_SYSCLK_HZ);
+#if CFG_CLK_SRC == CLK_SRC_HSE
+    CHECK(!!(RCC->CR & RCC_CR_HSEBYP) == !!BOARD_HSE_BYPASS); /* written before HSEON */
+#endif
 
 #ifdef STM32L552xx
 #if CLK_NEEDS_RANGE1

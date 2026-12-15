@@ -27,10 +27,19 @@ uint32_t millis(void)
     return ticks * (1000u / CFG_TICK_HZ);
 }
 
+/* Waits at least `ms` full milliseconds. The call usually arrives part-way
+ * through a tick, so the first tick edge comes sooner than a whole tick later:
+ * one more tick is waited for (as ST's HAL_Delay does). */
 void delay_ms(uint32_t ms)
 {
+    if (ms == 0u) {
+        return;
+    }
+    const uint32_t tick_ms = 1000u / CFG_TICK_HZ;
+    /* Saturate rather than wrap for a delay of almost 2^32 ms. */
+    const uint32_t wait = ms > UINT32_MAX - tick_ms ? UINT32_MAX : ms + tick_ms;
     uint32_t start = millis();
-    while (millis() - start < ms) {
+    while (millis() - start < wait) {
         __WFI();
     }
 }

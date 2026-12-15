@@ -94,7 +94,7 @@ adc_start_dma(ADC_ADC1, 4u, samples, 64u);
 | `dma_wait(route)` | Until done; error or no progress for `CFG_IO_TIMEOUT_MS` stops it |
 | `dma_events(route)` | `DMA_EV_HALF`, `DMA_EV_DONE`, `DMA_EV_ERROR` since the start |
 | `dma_remaining(route)` | Items still to move |
-| `dma_stop(route)` | Stops the channel; on F4 returns once the stream is off |
+| `dma_stop(route)` | Stops the channel; on F4 and G5 returns once the stream is off or suspended. If it never gets there, the channel is left alone and the next `dma_start` returns `FW_ERR_TIMEOUT` |
 | `dma_on_event(route, priority, handler)` | Calls `handler(events)` from the interrupt; `NULL` goes back to polling, even mid-transfer |
 | `dma_start(route, periph, mem, count, flags)` | A transfer of your own |
 
@@ -153,6 +153,12 @@ entries than channels. A name the chip does not have shows up as an undeclared
 
 - Buffers must stay valid until the transfer ends: not on a stack you leave.
 - At most 65535 bytes per transfer.
+- A new start forgets the events of the previous transfer, including a flag
+  raised just before it was stopped (`dma_events` is 0 until the new one
+  reports something).
+- G5: a channel is reset only when it is suspended (or already finished), as
+  RM0514 16.4.4 requires; `dma_start` returns `FW_ERR_TIMEOUT` instead of
+  resetting a channel that does not suspend.
 - A running transfer on the same channel is cut off by a new start. Stop the ADC
   before starting it again, and do not call `adc_read` while it streams.
 - `uart_read_dma*` turns off `uart_rx_start` reception on that port.

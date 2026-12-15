@@ -66,6 +66,17 @@ int main(void)
         CHECK(PTR(at)[i] == 0xFFu);
     }
 
+#if FW_FLASH_VERSION == 3 && defined(FLASH_ACR_ICRST)
+    /* G0: the instruction cache is flushed (disabled, reset, enabled again)
+     * after an operation, and a cache that was off stays off. */
+    HW(FLASH->ACR) |= FLASH_ACR_ICEN;
+    CHECK(flash_erase(at, 1u) == FW_OK);
+    CHECK((FLASH->ACR & (FLASH_ACR_ICEN | FLASH_ACR_ICRST)) == FLASH_ACR_ICEN);
+    HW(FLASH->ACR) &= ~FLASH_ACR_ICEN;
+    CHECK(flash_erase(at, 1u) == FW_OK);
+    CHECK((FLASH->ACR & (FLASH_ACR_ICEN | FLASH_ACR_ICRST)) == 0u);
+    erases = 0;
+#endif
     CHECK(flash_erase(at, 1u) == FW_OK);
     CHECK(erases == 1u);
 #if FW_FLASH_VERSION == 1
@@ -106,6 +117,12 @@ int main(void)
     fail_with = WRPERR;
     CHECK(flash_erase(at, 1u) == FW_ERR_FLASH);
     CHECK(CR & LOCK);
+#if FW_FLASH_VERSION == 2
+    /* F4: an operation error (OPERR) fails the operation too. */
+    fail_with = FLASH_SR_OPERR;
+    CHECK(flash_erase(at, 1u) == FW_ERR_FLASH);
+    CHECK(CR & LOCK);
+#endif
 
     /* A busy flag that never clears ends the wait, also while programming,
      * with interrupts masked and millis() standing still: SysTick's wrap flag

@@ -76,7 +76,13 @@ void Default_Handler(void); /* generated vectors.c */
 static void uart_dispatch(USART_TypeDef *u, struct uart_rx *p)
 {
     if (!p->buf) {
-        Default_Handler(); /* enabled, but nobody handles it */
+        /* uart_rx_stop() masked RXNEIE, but an interrupt already pending in the
+         * NVIC still arrives. The masked flag cannot raise it again, so leave
+         * the byte for a polled reader and return. */
+        if (usart_ll_rx_irq_enabled(u)) {
+            Default_Handler(); /* enabled, but nobody handles it */
+        }
+        return;
     }
     if (usart_ll_rx_overrun(u)) {
         p->lost++;

@@ -12,6 +12,13 @@
 
 > None of the controller drivers has run on hardware yet.
 
+**L552, voltage range 1.** ST's errata ES0448 2.18.4 says the USB device may
+malfunction (timing violations) in voltage range 1, and the workaround is to
+use range 0 (above 80 MHz here) whenever USB is used. It is listed for chip
+revision A only (DBGMCU_IDCODE REV_ID 0x1000; B is 0x2000). `CHIP_USB_CLOCK_OK`
+still accepts range 1 (any HCLK from 26 to 80 MHz). On the first board test
+read the revision (`DBGMCU->IDCODE >> 16`) and try both ranges.
+
 The pins are in `BOARD_PINS`. With TrustZone the L552 and G564 boards hand the
 USB interrupt to the non-secure image (`BOARD_TZ_NS_IRQS`), so the USB device
 belongs to the application there. `tests/usb_echo.c` is a test program:
@@ -81,7 +88,13 @@ A controller driver implements the `usb_dcd_*` functions, reports the
 never send or receive on a stalled endpoint, so a driver need not guard that.
 
 The G5's peripheral reports a received packet before it has finished writing it,
-so `usb_fs.c` waits at least 1 us there for each one.
+so `usb_fs.c` waits at least 1 us there for each one. The L5's does the same
+(ES0448 2.18.3, which asks for 800 ns at full speed), so it waits as well.
+`SET_ADDRESS` is always acted on after its status packet, address 0 included
+(a device in the Address state going back to Default). The OTG driver stops an
+armed OUT endpoint when endpoints are closed, through the global OUT NAK, as
+ST's `USB_EPStopXfer` does; stalling or closing an IN endpoint discards its
+transfer and its completion flag.
 `tests/host/test_usb.c` is a fake controller and host, and shows the calls in
 order.
 

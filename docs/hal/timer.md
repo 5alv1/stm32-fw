@@ -42,7 +42,7 @@ Use one style per timer. If `TIM_TIM3_ISR` is defined, a handler passed for
 | Call | Does |
 |---|---|
 | `pwm_init(stem, channel, hz)` | Starts `channel` (1 to 4) at `hz`, duty 0 |
-| `void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille)` | Duty in 1/1000, 0 to 1000 |
+| `void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille)` | Duty in 1/1000, 0 to 1000 (above is 1000) |
 
 ```c
 pwm_init(TIM_TIM3, 1u, 20000u);   /* channel 1, 20 kHz */
@@ -55,6 +55,11 @@ pwm_set(TIM3, 1u, 250u);          /* 25.0 % */
 - Not every timer has four channels, and `TIM6` has none. The build does not
   check this: see the datasheet.
 - The higher the frequency, the coarser the duty steps.
+- 1000 is always 100 %: the compare value is set to the period plus one, which
+  PWM mode 1 holds high. When that does not fit the register (period 0xFFFF on
+  a 16-bit timer, 0xFFFFFFFF on a 32-bit one) the channel is forced high
+  instead and the compare value is left alone; the next duty below 1000 puts
+  the channel back in PWM mode and takes effect from the next period.
 
 ## Instances
 

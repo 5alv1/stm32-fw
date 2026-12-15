@@ -93,10 +93,37 @@ void pwm_setup(TIM_TypeDef *t, unsigned channel, uint32_t psc, uint32_t arr)
     t->CR1 |= TIM_CR1_CEN;
 }
 
+/* OCxM = 0b101: the output reference is forced high, whatever CNT and CCR say. */
+#define OCM_FORCED_ACTIVE 5u
+#define OCM_PWM1 6u
+
+static void pwm_mode(TIM_TypeDef *t, unsigned channel, uint32_t mode)
+{
+    volatile uint32_t *ccmr = channel <= 2u ? &t->CCMR1 : &t->CCMR2;
+    unsigned shift = ((channel - 1u) & 1u) * 8u;
+    uint32_t v = (*ccmr & ~(TIM_CCMR1_OC1M << shift)) | (mode << TIM_CCMR1_OC1M_Pos << shift);
+    if (v != *ccmr) {
+        *ccmr = v;
+    }
+}
+
 void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille)
 {
-    if (permille > 1000u) {
-        permille = 1000u;
+    uint32_t arr = t->ARR;
+    if (permille >= 1000u) {
+        /* In PWM mode 1 a CCR above ARR is 100 %, but ARR + 1 does not fit a
+         * 16-bit CCR when ARR = 0xFFFF (it would become 0 = 0 %), nor a 32-bit
+         * one at 0xFFFFFFFF. There the output is forced high instead; CCR keeps
+         * its last value, which is what the output follows (until the next
+         * update) when a lower duty puts the mode back. */
+        if (arr == 0xFFFFu || arr == 0xFFFFFFFFu) {
+            pwm_mode(t, channel, OCM_FORCED_ACTIVE);
+            return;
+        }
+        pwm_mode(t, channel, OCM_PWM1);
+        *ccr_of(t, channel) = arr + 1u;
+        return;
     }
-    *ccr_of(t, channel) = (t->ARR + 1u) * permille / 1000u;
+    pwm_mode(t, channel, OCM_PWM1);
+    *ccr_of(t, channel) = (arr + 1u) * permille / 1000u;
 }

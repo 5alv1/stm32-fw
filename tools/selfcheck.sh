@@ -152,6 +152,16 @@ for tc_u in $TOOLCHAINS; do
     done
 done
 
+# The hash known-answer program, on every board that has the hash unit.
+echo "== hash known answers"
+for tc_h in $TOOLCHAINS; do
+    for u in "nucleo_l552ze_q 1" "nucleo_l552ze_q 0" "nucleo_g564re 1" "nucleo_g564re 0"; do
+        set -- $u
+        log=$(make -s -B BOARD="$1" TOOLCHAIN="$tc_h" TZ="$2" APP_SRCS=tests/hash_kat.c BUILD_DIR=build/selfcheck-kat 2>&1) || { bad "$tc_h $1 TZ=$2 hash_kat"; echo "$log" | grep -m5 -i error || true; continue; }
+        if echo "$log" | grep -q "warning:"; then bad "$tc_h $1 TZ=$2 hash_kat has warnings"; else echo "  ok   $tc_h $1 TZ=$2"; fi
+    done
+done
+
 # CFG_DMA_USES: lists that must build, and mistakes that must be named.
 echo "== DMA channel lists"
 dma_list() { # board case expected-message ("" = must build)

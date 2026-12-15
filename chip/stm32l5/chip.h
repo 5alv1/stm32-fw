@@ -82,6 +82,11 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define CHIP_TZ_NS_FACTORY_BASE PACKAGE_BASE /* 0x0BFA0500 */
 #define CHIP_TZ_NS_FACTORY_SIZE 0x100u
 
+/* Set a peripheral clock-enable bit and read the register back: ST's errata ask
+ * for a delay after enabling a peripheral clock before the peripheral is used.
+ * An expression, as some drivers use the enable macros inside one. */
+#define CHIP_RCC_ENABLE(reg, bits) ((void)(RCC->reg |= (bits)), (void)RCC->reg)
+
 /* -------------------------------------------------------- clock enables -- */
 #define GPIO_CLK_ENABLE(port_idx)         \
     do {                                  \
@@ -89,23 +94,43 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         (void)RCC->AHB2ENR;               \
     } while (0)
 
+/* ES0448 2.2.19: a reset at a bad moment can leave the SRAM state machine upset;
+ * the first access afterwards repairs it, but if that is a write, it is lost.
+ * The workaround is a dummy read of each 32 KB SRAM instance in use, first of
+ * all (core/startup.c). With TrustZone the secure image reads all of FW_RAM_SIZE
+ * through the secure alias (secure code may read the non-secure blocks too,
+ * and everything is secure from reset until tz_init); the non-secure image
+ * starts after that and has nothing to do. */
+#if FW_WORLD == FW_WORLD_NS
+#define CHIP_RESET_SRAM_TOUCH() ((void)0)
+#else
+#define CHIP_RESET_SRAM_BASE (FW_WORLD == FW_WORLD_S ? 0x30000000u : 0x20000000u)
+#define CHIP_RESET_SRAM_TOUCH()                                                          \
+    do {                                                                                 \
+        for (uint32_t off_ = 0u; off_ < (uint32_t)FW_RAM_SIZE; off_ += 0x8000u) {        \
+            (void)*(volatile uint32_t *)(uintptr_t)(CHIP_RESET_SRAM_BASE + off_);        \
+        }                                                                                \
+        (void)*(volatile uint32_t *)(uintptr_t)(CHIP_RESET_SRAM_BASE + FW_RAM_SIZE - 4u); \
+    } while (0)
+#endif
+
 /* ------------------------------------------------------ UART instances -- */
 #define UART_USART1_REG          USART1
-#define UART_USART1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_USART1EN)
+#define UART_USART1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_USART1EN)
 #define UART_USART1_CLK_HZ       APB2_HZ
 #define UART_USART1_IRQN         USART1_IRQn
 #define UART_USART1_ISR          USART1_IRQHandler
 #define UART_USART1_BRR_MUL      1u
 
 #define UART_USART2_REG          USART2
-#define UART_USART2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_USART2EN)
+#define UART_USART2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_USART2EN)
 #define UART_USART2_CLK_HZ       APB1_HZ
 #define UART_USART2_IRQN         USART2_IRQn
 #define UART_USART2_ISR          USART2_IRQHandler
 #define UART_USART2_BRR_MUL      1u
 
 #define UART_USART3_REG          USART3
-#define UART_USART3_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_USART3EN)
+#define UART_USART3_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_USART3EN)
 #define UART_USART3_CLK_HZ       APB1_HZ
 #define UART_USART3_IRQN         USART3_IRQn
 #define UART_USART3_ISR          USART3_IRQHandler
@@ -113,7 +138,7 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 
 /* LPUART: BRR = 256 * f_ck / baud, kernel clock = PCLK1 after reset. */
 #define UART_LPUART1_REG          LPUART1
-#define UART_LPUART1_CLK_ENABLE() (RCC->APB1ENR2 |= RCC_APB1ENR2_LPUART1EN)
+#define UART_LPUART1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR2, RCC_APB1ENR2_LPUART1EN)
 #define UART_LPUART1_CLK_HZ       APB1_HZ
 #define UART_LPUART1_IRQN         LPUART1_IRQn
 #define UART_LPUART1_ISR          LPUART1_IRQHandler
@@ -143,6 +168,9 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* flash (flash.h) ------------------------------------------------------- */
 #define FW_FLASH_VERSION 3
 #define CHIP_FLASH_WRITE_SIZE 8u
+/* FLASH_ACR has no instruction-cache bits here (the L5's ICACHE is a separate
+ * peripheral that this firmware does not enable). */
+#define CHIP_FLASH_CACHE_FLUSH() ((void)0)
 #define CHIP_FLASH_KEYR  FLASH->NSKEYR
 #define CHIP_FLASH_SR    FLASH->NSSR
 #define CHIP_FLASH_CR    FLASH->NSCR
@@ -258,20 +286,20 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 
 /* SPI instances --------------------------------------------------------- */
 #define SPI_SPI1_REG          SPI1
-#define SPI_SPI1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_SPI1EN)
+#define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB2_HZ
 
 #define SPI_SPI2_REG          SPI2
-#define SPI_SPI2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_SPI2EN)
+#define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1
-#define I2C_I2C1_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_I2C1EN)
+#define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
 
 #define I2C_I2C2_REG          I2C2
-#define I2C_I2C2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_I2C2EN)
+#define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
 
 /* timer instances ------------------------------------------------------- */
@@ -279,32 +307,32 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define TIM_VECTORS(X) X(TIM_TIM1) X(TIM_TIM2) X(TIM_TIM3) X(TIM_TIM6)
 
 #define TIM_TIM1_REG          TIM1
-#define TIM_TIM1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_TIM1EN)
+#define TIM_TIM1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_TIM1EN)
 #define TIM_TIM1_CLK_HZ       APB2_TIM_HZ
 #define TIM_TIM1_IRQN         TIM1_UP_IRQn
 #define TIM_TIM1_ISR          TIM1_UP_IRQHandler
 
 #define TIM_TIM2_REG          TIM2
-#define TIM_TIM2_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN)
+#define TIM_TIM2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_TIM2EN)
 #define TIM_TIM2_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM2_IRQN         TIM2_IRQn
 #define TIM_TIM2_ISR          TIM2_IRQHandler
 
 #define TIM_TIM3_REG          TIM3
-#define TIM_TIM3_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_TIM3EN)
+#define TIM_TIM3_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_TIM3EN)
 #define TIM_TIM3_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM3_IRQN         TIM3_IRQn
 #define TIM_TIM3_ISR          TIM3_IRQHandler
 
 #define TIM_TIM6_REG          TIM6
-#define TIM_TIM6_CLK_ENABLE() (RCC->APB1ENR1 |= RCC_APB1ENR1_TIM6EN)
+#define TIM_TIM6_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_TIM6EN)
 #define TIM_TIM6_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM6_IRQN         TIM6_IRQn
 #define TIM_TIM6_ISR          TIM6_IRQHandler
 
 /* ADC instances --------------------------------------------------------- */
 #define ADC_ADC1_REG          ADC1
-#define ADC_ADC1_CLK_ENABLE() (RCC->AHB2ENR |= RCC_AHB2ENR_ADCEN)
+#define ADC_ADC1_CLK_ENABLE() CHIP_RCC_ENABLE(AHB2ENR, RCC_AHB2ENR_ADCEN)
 #define ADC_ADC1_CLK_HZ       HCLK_HZ
 
 /* Synchronous ADC clock HCLK / 4, so no RCC kernel-clock mux is needed. */

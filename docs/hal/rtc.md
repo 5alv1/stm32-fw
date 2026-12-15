@@ -23,8 +23,14 @@ rtc_wake_after(3600u, 2u);
 pwr_standby(0u);                 /* a reset in an hour */
 ```
 
-The first wake-up second is the next tick of the calendar, so the wait is up to
-one second shorter than asked. The wake-up that ends Standby never reaches its
+`rtc_wake_after(N, ...)` is not exact to the second, even with a perfect clock.
+Chips with a wake-up timer (L5, G5, G0, F4) load it with N - 1 and the first
+interrupt comes between N - 1 and N + 1 seconds after the call (RM0438, WUTR:
+the first WUTF is between WUT and WUT + 2 ck_wut cycles after WUTE is set). The
+F030 matches an alarm on whole seconds of the calendar, so the interrupt comes
+between N - 1 and N seconds after the call: up to one second early. Do not use
+it for an interval shorter than a few seconds that has to be accurate; the
+oscillator's error (below) comes on top. The wake-up that ends Standby never reaches its
 handler (the chip resets); the next `rtc_init` clears it. Call `rtc_init` after
 a reset before going to Standby again, or the flag left behind ends it at once.
 

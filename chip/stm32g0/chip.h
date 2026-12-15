@@ -70,6 +70,11 @@ FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL 
 FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");
 #endif
 
+/* Set a peripheral clock-enable bit and read the register back: ST's errata ask
+ * for a delay after enabling a peripheral clock before the peripheral is used.
+ * An expression, as some drivers use the enable macros inside one. */
+#define CHIP_RCC_ENABLE(reg, bits) ((void)(RCC->reg |= (bits)), (void)RCC->reg)
+
 /* -------------------------------------------------------- clock enables -- */
 #define GPIO_CLK_ENABLE(port_idx)         \
     do {                                  \
@@ -79,14 +84,14 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 
 /* ------------------------------------------------------ UART instances -- */
 #define UART_USART1_REG          USART1
-#define UART_USART1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_USART1EN)
+#define UART_USART1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_USART1EN)
 #define UART_USART1_CLK_HZ       APB1_HZ
 #define UART_USART1_IRQN         USART1_IRQn
 #define UART_USART1_ISR          USART1_IRQHandler
 #define UART_USART1_BRR_MUL      1u
 
 #define UART_USART2_REG          USART2
-#define UART_USART2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_USART2EN)
+#define UART_USART2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_USART2EN)
 #define UART_USART2_CLK_HZ       APB1_HZ
 #define UART_USART2_IRQN         USART2_IRQn
 #define UART_USART2_ISR          USART2_IRQHandler
@@ -129,6 +134,18 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
      FLASH_SR_SIZERR | FLASH_SR_PGSERR | FLASH_SR_MISERR | FLASH_SR_FASTERR)
 #define CHIP_FLASH_PAGE_FIELDS (FLASH_CR_PNB)
 #define CHIP_FLASH_PAGE_SIZE() 2048u
+/* The instruction cache can keep lines of what was erased or programmed. Per
+ * RM0444 3.3.8 it can be flushed only while disabled: ICEN off, ICRST on and
+ * off, ICEN on again. */
+#define CHIP_FLASH_CACHE_FLUSH()                       \
+    do {                                               \
+        if (FLASH->ACR & FLASH_ACR_ICEN) {             \
+            FLASH->ACR &= ~FLASH_ACR_ICEN;             \
+            FLASH->ACR |= FLASH_ACR_ICRST;             \
+            FLASH->ACR &= ~FLASH_ACR_ICRST;            \
+            FLASH->ACR |= FLASH_ACR_ICEN;              \
+        }                                              \
+    } while (0)
 /* CR bits that select the page at `off` bytes into the flash. */
 #define CHIP_FLASH_PAGE_SEL(off) (((off) / 2048u) << FLASH_CR_PNB_Pos)
 
@@ -201,20 +218,20 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 
 /* SPI instances --------------------------------------------------------- */
 #define SPI_SPI1_REG          SPI1
-#define SPI_SPI1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_SPI1EN)
+#define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB1_HZ
 
 #define SPI_SPI2_REG          SPI2
-#define SPI_SPI2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_SPI2EN)
+#define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1
-#define I2C_I2C1_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_I2C1EN)
+#define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
 
 #define I2C_I2C2_REG          I2C2
-#define I2C_I2C2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_I2C2EN)
+#define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
 
 /* timer instances ------------------------------------------------------- */
@@ -222,32 +239,32 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define TIM_VECTORS(X) X(TIM_TIM1) X(TIM_TIM2) X(TIM_TIM3) X(TIM_TIM14)
 
 #define TIM_TIM1_REG          TIM1
-#define TIM_TIM1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_TIM1EN)
+#define TIM_TIM1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_TIM1EN)
 #define TIM_TIM1_CLK_HZ       APB2_TIM_HZ
 #define TIM_TIM1_IRQN         TIM1_BRK_UP_TRG_COM_IRQn
 #define TIM_TIM1_ISR          TIM1_BRK_UP_TRG_COM_IRQHandler
 
 #define TIM_TIM2_REG          TIM2
-#define TIM_TIM2_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_TIM2EN)
+#define TIM_TIM2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_TIM2EN)
 #define TIM_TIM2_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM2_IRQN         TIM2_IRQn
 #define TIM_TIM2_ISR          TIM2_IRQHandler
 
 #define TIM_TIM3_REG          TIM3
-#define TIM_TIM3_CLK_ENABLE() (RCC->APBENR1 |= RCC_APBENR1_TIM3EN)
+#define TIM_TIM3_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_TIM3EN)
 #define TIM_TIM3_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM3_IRQN         TIM3_IRQn
 #define TIM_TIM3_ISR          TIM3_IRQHandler
 
 #define TIM_TIM14_REG          TIM14
-#define TIM_TIM14_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_TIM14EN)
+#define TIM_TIM14_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_TIM14EN)
 #define TIM_TIM14_CLK_HZ       APB2_TIM_HZ
 #define TIM_TIM14_IRQN         TIM14_IRQn
 #define TIM_TIM14_ISR          TIM14_IRQHandler
 
 /* ADC instances --------------------------------------------------------- */
 #define ADC_ADC1_REG          ADC1
-#define ADC_ADC1_CLK_ENABLE() (RCC->APBENR2 |= RCC_APBENR2_ADCEN)
+#define ADC_ADC1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_ADCEN)
 #define ADC_ADC1_CLK_HZ       APB2_HZ
 
 /* ------------------------------------------------------------------- CRC -- */

@@ -79,6 +79,20 @@ int main(void)
     interrupt(USB_ISTR_CTR, 0u, LL_EP_CTR_TX);
     CHECK(LL_USB->DADDR == (USB_DADDR_EF | 42u));
 
+    /* SET_ADDRESS(0) from the Address state goes back to the default address,
+     * again after the status packet. */
+    setup(0x00u, 5u, 0u, 0u);
+    CHECK(LL_USB->DADDR == (USB_DADDR_EF | 42u));
+    interrupt(USB_ISTR_CTR, 0u, LL_EP_CTR_TX);
+    CHECK(LL_USB->DADDR == USB_DADDR_EF);
+    /* And a later packet does not write it again. */
+    HW(LL_USB->DADDR) = USB_DADDR_EF | 7u;
+    interrupt(USB_ISTR_CTR, 0u, LL_EP_CTR_TX);
+    CHECK(LL_USB->DADDR == (USB_DADDR_EF | 7u));
+    setup(0x00u, 5u, 42u, 0u);
+    interrupt(USB_ISTR_CTR, 0u, LL_EP_CTR_TX);
+    CHECK(LL_USB->DADDR == (USB_DADDR_EF | 42u));
+
     /* Odd lengths survive the packet memory. */
     uint8_t odd[7] = {1u, 2u, 3u, 4u, 5u, 6u, 7u};
     memset(back, 0, sizeof back);
@@ -110,6 +124,7 @@ int main(void)
 
 #define DEV    ((USB_OTG_DeviceTypeDef *)((uintptr_t)USB_OTG_FS_PERIPH_BASE + USB_OTG_DEVICE_BASE))
 #define EP_IN1 ((USB_OTG_INEndpointTypeDef *)((uintptr_t)USB_OTG_FS_PERIPH_BASE + USB_OTG_IN_ENDPOINT_BASE + USB_OTG_EP_REG_SIZE))
+#define EP_OUT1 ((USB_OTG_OUTEndpointTypeDef *)((uintptr_t)USB_OTG_FS_PERIPH_BASE + USB_OTG_OUT_ENDPOINT_BASE + USB_OTG_EP_REG_SIZE))
 #define FIFO1  (*(volatile uint32_t *)((uintptr_t)USB_OTG_FS_PERIPH_BASE + USB_OTG_FIFO_BASE + USB_OTG_FIFO_SIZE))
 
 int main(void)
@@ -144,6 +159,27 @@ int main(void)
     CHECK(EP_IN1->DIEPCTL & USB_OTG_DIEPCTL_STALL);
     CHECK(USB_OTG_FS->GRSTCTL ==
           (USB_OTG_GRSTCTL_TXFFLSH | 1u << USB_OTG_GRSTCTL_TXFNUM_Pos));
+
+    /* Closing the endpoints with an OUT endpoint armed goes through the global
+     * OUT NAK (set, waited for, cleared); with none armed it is not touched. */
+    HW(DEV->DCTL) = 0u;
+    usb_dcd_ep_close_all();
+    CHECK(!(DEV->DCTL & (USB_OTG_DCTL_SGONAK | USB_OTG_DCTL_CGONAK)));
+    usb_dcd_ep_open(0x01u, USB_XFER_BULK, 64u);
+    usb_dcd_ep_receive(0x01u);
+    CHECK(EP_OUT1->DOEPCTL & USB_OTG_DOEPCTL_EPENA);
+    HW(EP_OUT1->DOEPINT) = USB_OTG_DOEPINT_EPDISD; /* the endpoint answers */
+    HW(USB_OTG_FS->GINTSTS) = USB_OTG_GINTSTS_BOUTNAKEFF; /* already effective */
+    usb_dcd_ep_close_all();
+    CHECK(!(DEV->DCTL & USB_OTG_DCTL_SGONAK) && (DEV->DCTL & USB_OTG_DCTL_CGONAK));
+    CHECK(!(EP_OUT1->DOEPCTL & USB_OTG_DOEPCTL_USBAEP));
+    HW(DEV->DCTL) = 0u;
+    HW(USB_OTG_FS->GINTSTS) = 0u;
+    usb_dcd_ep_open(0x01u, USB_XFER_BULK, 64u);
+    usb_dcd_ep_receive(0x01u);
+    usb_dcd_ep_close_all(); /* never gets effective in memory: gives up */
+    CHECK((DEV->DCTL & (USB_OTG_DCTL_SGONAK | USB_OTG_DCTL_CGONAK)) ==
+          (USB_OTG_DCTL_SGONAK | USB_OTG_DCTL_CGONAK));
     return 0;
 }
 

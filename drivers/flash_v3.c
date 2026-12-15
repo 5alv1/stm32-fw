@@ -17,6 +17,7 @@ void flash_ll_unlock(void)
 void flash_ll_lock(void)
 {
     CHIP_FLASH_CR |= CHIP_FLASH_LOCK;
+    CHIP_FLASH_CACHE_FLUSH(); /* after erase or program: stale lines (G0) */
 }
 
 uint32_t flash_ll_unit(uint32_t addr, uint32_t *size)

@@ -57,7 +57,47 @@ static void disable_in(uint32_t n)
         wait_bits(&EP_IN(n)->DIEPCTL, USB_OTG_DIEPCTL_EPENA, 0u);
     }
     flush_tx(n);
+    /* The flags go with the transfer: usb_dcd.h says a stall or a close drops
+     * it, so an XFRC that arrives after that decision must not be reported to a
+     * class that has just reset the endpoint. */
     EP_IN(n)->DIEPINT = 0xFFu;
+}
+
+static void receive_fifo(void);
+
+/* Stop every armed OUT endpoint but 0 the way ST's USB_EPStopXfer does: set
+ * the global OUT NAK, wait until it is effective, disable the endpoints and
+ * wait for EPDISD, clear the global NAK. An OUT endpoint with EPENA set would
+ * otherwise stay armed (and take a packet) after it was "closed". */
+static void disable_out(void)
+{
+    uint32_t armed = 0u;
+    for (uint32_t n = 1; n < EP_COUNT; n++) {
+        if (EP_OUT(n)->DOEPCTL & USB_OTG_DOEPCTL_EPENA) {
+            armed |= 1u << n;
+        }
+    }
+    if (!armed) {
+        return;
+    }
+    if (!(OTG->GINTSTS & USB_OTG_GINTSTS_BOUTNAKEFF)) {
+        DEV->DCTL |= USB_OTG_DCTL_SGONAK;
+    }
+    /* The effective flag is raised once the receive FIFO's "global OUT NAK"
+     * entry has been popped; whatever stands before it is popped properly. */
+    for (uint32_t i = 0; i < 100000u && !(OTG->GINTSTS & USB_OTG_GINTSTS_BOUTNAKEFF); i++) {
+        if (OTG->GINTSTS & USB_OTG_GINTSTS_RXFLVL) {
+            receive_fifo();
+        }
+    }
+    for (uint32_t n = 1; n < EP_COUNT; n++) {
+        if (armed & (1u << n)) {
+            EP_OUT(n)->DOEPCTL |= USB_OTG_DOEPCTL_SNAK | USB_OTG_DOEPCTL_EPDIS;
+            wait_bits(&EP_OUT(n)->DOEPINT, USB_OTG_DOEPINT_EPDISD, USB_OTG_DOEPINT_EPDISD);
+            EP_OUT(n)->DOEPINT = USB_OTG_DOEPINT_EPDISD;
+        }
+    }
+    DEV->DCTL |= USB_OTG_DCTL_CGONAK;
 }
 
 void usb_dcd_ep_open(uint8_t ep, enum usb_ep_type type, uint16_t packet)
@@ -78,6 +118,7 @@ void usb_dcd_ep_open(uint8_t ep, enum usb_ep_type type, uint16_t packet)
 
 void usb_dcd_ep_close_all(void)
 {
+    disable_out();
     for (uint32_t n = 1; n < EP_COUNT; n++) {
         disable_in(n);
         EP_IN(n)->DIEPCTL &= ~USB_OTG_DIEPCTL_USBAEP;

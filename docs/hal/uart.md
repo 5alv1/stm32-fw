@@ -90,6 +90,9 @@ uart_rx_start(UART_USART1, rx, 2u, on_byte);
 - Call `uart_init` first. Calling it again returns the port to polled reception.
 - A full buffer drops new bytes and counts them in `uart_rx_lost`. An overrun
   in the hardware (the interrupt was held off too long) counts as one.
+- `uart_rx_stop` (and `uart_read_dma*`, which calls it) masks the receive
+  interrupt. One that was already pending in the NVIC still reaches the
+  driver's handler: it then returns and leaves the byte for polled reading.
 - Read the buffer from one place only: the main loop, or one handler.
 - A `UART_USART1_ISR` of your own replaces the driver's handler; the buffer
   then stays empty and the hardware is yours to read.

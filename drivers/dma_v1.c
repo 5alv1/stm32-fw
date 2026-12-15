@@ -49,10 +49,17 @@ size_t dma_ll_remaining(uint32_t route)
     return CHANNEL(route)->CNDTR;
 }
 
-void dma_ll_stop(uint32_t route)
+enum fw_status dma_ll_stop(uint32_t route)
 {
     CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
     CHANNEL(route)->CCR &= ~DMA_CCR_EN;
+    return FW_OK; /* EN clears at once; the channel has no burst to finish */
+}
+
+void dma_ll_clear(uint32_t route)
+{
+    CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
+    CTRL(route)->IFCR = 0xFu << SHIFT(route);
 }
 
 void dma_ll_irq_off(uint32_t route)

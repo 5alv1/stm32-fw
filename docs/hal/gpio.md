@@ -27,6 +27,24 @@ A board declares its pins once, in `boards/<name>/board.h`:
 `pins_init()` configures every pin of the table that belongs to the running
 image.
 
+**Initial level of an output.** The table has no column for it. `pins_init()`
+only sets the mode, so an `OUT` pin is driven low from that moment (ODR is 0
+after reset) until the application writes it. A pin that has to be high (an
+active-low chip select, reset or enable) glitches low in between. Call
+`pin_write(PIN_CS, true)` as the first thing after `pins_init()` to keep the
+glitch short. To avoid it, leave the pin out of `BOARD_PINS`, name it with
+`PIN_DEFINE` and set ODR before the pin becomes an output:
+
+```c
+PIN_DEFINE(CS, B, 6);
+gpio_config(PIN_CS, GPIO_IN, GPIO_PP, GPIO_PULL_UP, GPIO_SPEED_LOW, 0); /* clock on, pulled up */
+pin_write(PIN_CS, true);                                                /* ODR = 1 */
+gpio_config(PIN_CS, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
+```
+
+The line still floats from reset until then; only an external pull resistor
+covers that time.
+
 ## Types
 
 `pin_t` is one byte: port index in the high half, pin number in the low half.

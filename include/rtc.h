@@ -43,7 +43,12 @@ void rtc_get(struct rtc_time *t);
 
 /* rtc_wake_after(seconds, priority[, handler]): one interrupt after `seconds`
  * (1..RTC_WAKE_MAX), which also ends Stop and Standby. An enum fw_status. A new
- * call replaces the one that is pending. */
+ * call replaces the one that is pending.
+ * Not exact to the second: with a wake-up timer (L5, G5, G0, F4) the interrupt
+ * comes between seconds - 1 and seconds + 1 s after the call (RM0438: the first
+ * WUTF is WUT to WUT + 2 ck_wut cycles after WUTE, and WUT = seconds - 1); the
+ * F030 matches an alarm on whole calendar seconds, so between seconds - 1 and
+ * seconds s: up to one second early. The oscillator's error comes on top. */
 #define rtc_wake_after(seconds, ...) \
     FW_PICK2(__VA_ARGS__, FW_RTC_WAKE_FN, FW_RTC_WAKE, )(seconds, __VA_ARGS__)
 #define FW_RTC_WAKE(seconds, priority) FW_RTC_WAKE_FN(seconds, priority, NULL)

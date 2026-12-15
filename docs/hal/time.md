@@ -50,7 +50,7 @@ supply of port G there).
 |---|---|
 | `void time_init(void)` | Starts SysTick |
 | `uint32_t millis(void)` | Milliseconds since `time_init()` |
-| `void delay_ms(uint32_t ms)` | Sleeps (`WFI`) until `ms` have passed |
+| `void delay_ms(uint32_t ms)` | Sleeps (`WFI`) for at least `ms` milliseconds; `0` returns at once |
 
 `millis()` wraps after about 49 days. Compare **differences**, which stay
 correct across the wrap:
@@ -65,6 +65,10 @@ for (;;) {
     /* other work */
 }
 ```
+
+`delay_ms(n)` never returns early: the call usually starts part-way through a
+tick, so it waits for one more tick than `n` asks for (as ST's `HAL_Delay`
+does) and takes up to `n` plus one tick (1 ms at the default `CFG_TICK_HZ`).
 
 Do not call `delay_ms` from an interrupt handler (see
 [Timeouts](basics.md#timeouts)).

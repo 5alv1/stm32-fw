@@ -89,6 +89,11 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not r
 #define CHIP_TZ_NS_FACTORY_SIZE 0x100u
 
 /* -------------------------------------------------------- clock enables -- */
+/* Set a peripheral clock-enable bit and read the register back: ST's errata ask
+ * for a delay after enabling a peripheral clock before the peripheral is used.
+ * An expression, as some drivers use the enable macros inside one. */
+#define CHIP_RCC_ENABLE(reg, bits) ((void)(RCC->reg |= (bits)), (void)RCC->reg)
+
 /* GPIO enables start at bit 9 of AHB4ENR on G5 (GPIOAEN_Pos = 9). */
 #define GPIO_CLK_ENABLE(port_idx)                                      \
     do {                                                               \
@@ -98,14 +103,14 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not r
 
 /* ------------------------------------------------------ UART instances -- */
 #define UART_USART1_REG          USART1
-#define UART_USART1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_USART1EN)
+#define UART_USART1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_USART1EN)
 #define UART_USART1_CLK_HZ       APB2_HZ
 #define UART_USART1_IRQN         USART1_IRQn
 #define UART_USART1_ISR          USART1_IRQHandler
 #define UART_USART1_BRR_MUL      1u
 
 #define UART_USART2_REG          USART2
-#define UART_USART2_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_USART2EN)
+#define UART_USART2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_USART2EN)
 #define UART_USART2_CLK_HZ       APB1_HZ
 #define UART_USART2_IRQN         USART2_IRQn
 #define UART_USART2_ISR          USART2_IRQHandler
@@ -113,7 +118,7 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / (CFG_PLL_P) == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not r
 
 /* LPUART1 sits on APB3; its kernel clock defaults to PCLK3 (LPUART1SEL = 0). */
 #define UART_LPUART1_REG          LPUART1
-#define UART_LPUART1_CLK_ENABLE() (RCC->APB3ENR |= RCC_APB3ENR_LPUART1EN)
+#define UART_LPUART1_CLK_ENABLE() CHIP_RCC_ENABLE(APB3ENR, RCC_APB3ENR_LPUART1EN)
 #define UART_LPUART1_CLK_HZ       APB3_HZ
 #define UART_LPUART1_IRQN         LPUART1_IRQn
 #define UART_LPUART1_ISR          LPUART1_IRQHandler
@@ -233,20 +238,20 @@ static inline void chip_flash_for_hsi(void)
 
 /* SPI instances --------------------------------------------------------- */
 #define SPI_SPI1_REG          SPI1
-#define SPI_SPI1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_SPI1EN)
+#define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB2_HZ
 
 #define SPI_SPI2_REG          SPI2
-#define SPI_SPI2_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_SPI2EN)
+#define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1
-#define I2C_I2C1_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_I2C1EN)
+#define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
 
 #define I2C_I2C2_REG          I2C2
-#define I2C_I2C2_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_I2C2EN)
+#define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
 
 /* timer instances ------------------------------------------------------- */
@@ -254,32 +259,32 @@ static inline void chip_flash_for_hsi(void)
 #define TIM_VECTORS(X) X(TIM_TIM1) X(TIM_TIM2) X(TIM_TIM3) X(TIM_TIM6)
 
 #define TIM_TIM1_REG          TIM1
-#define TIM_TIM1_CLK_ENABLE() (RCC->APB2ENR |= RCC_APB2ENR_TIM1EN)
+#define TIM_TIM1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_TIM1EN)
 #define TIM_TIM1_CLK_HZ       APB2_TIM_HZ
 #define TIM_TIM1_IRQN         TIM1_UPD_IRQn
 #define TIM_TIM1_ISR          TIM1_UPD_IRQHandler
 
 #define TIM_TIM2_REG          TIM2
-#define TIM_TIM2_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_TIM2EN)
+#define TIM_TIM2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_TIM2EN)
 #define TIM_TIM2_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM2_IRQN         TIM2_IRQn
 #define TIM_TIM2_ISR          TIM2_IRQHandler
 
 #define TIM_TIM3_REG          TIM3
-#define TIM_TIM3_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_TIM3EN)
+#define TIM_TIM3_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_TIM3EN)
 #define TIM_TIM3_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM3_IRQN         TIM3_IRQn
 #define TIM_TIM3_ISR          TIM3_IRQHandler
 
 #define TIM_TIM6_REG          TIM6
-#define TIM_TIM6_CLK_ENABLE() (RCC->APB1LENR |= RCC_APB1LENR_TIM6EN)
+#define TIM_TIM6_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_TIM6EN)
 #define TIM_TIM6_CLK_HZ       APB1_TIM_HZ
 #define TIM_TIM6_IRQN         TIM6_IRQn
 #define TIM_TIM6_ISR          TIM6_IRQHandler
 
 /* ADC instances --------------------------------------------------------- */
 #define ADC_ADC1_REG          ADC1
-#define ADC_ADC1_CLK_ENABLE() (RCC->AHB2ENR |= RCC_AHB2ENR_ADC12EN)
+#define ADC_ADC1_CLK_ENABLE() CHIP_RCC_ENABLE(AHB2ENR, RCC_AHB2ENR_ADC12EN)
 #define ADC_ADC1_CLK_HZ       (HCLK_HZ / CLK_ADC_DIV)
 
 /* The kernel clock is HCLK / CLK_ADC_DIV, set up by clock_init(). */
@@ -353,9 +358,11 @@ static inline void chip_usb_enable(void)
         RCC->AHB2ENR |= RCC_AHB2ENR_DAC1EN;     \
         (void)RCC->AHB2ENR;                     \
     } while (0)
-/* MCR.HFSEL: 1 from 80 MHz on the bus, 2 from 160 MHz. */
-#define CHIP_DAC_HFSEL \
-    ((HCLK_HZ > 160000000u ? 2u : HCLK_HZ > 80000000u ? 1u : 0u) << DAC_MCR_HFSEL_Pos)
+/* MCR.HFSEL (RM0514, "HFSEL description" table): 000 below 80 MHz, 001 from
+ * 80 MHz, 010 from 160 MHz. The DAC kernel clock is HCLK here. */
+#define CHIP_DAC_HFSEL_FOR(hz) \
+    (((hz) >= 160000000u ? 2u : (hz) >= 80000000u ? 1u : 0u) << DAC_MCR_HFSEL_Pos)
+#define CHIP_DAC_HFSEL CHIP_DAC_HFSEL_FOR(HCLK_HZ)
 
 /* ------------------------------------------------------------------- RTC --
  * Oscillators and selection are all in RCC_RTCCR. Direct EXTI line. */

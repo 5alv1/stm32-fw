@@ -186,6 +186,27 @@ host-test`): extend it with every driver change.
 - OpenOCD's `stm32f0x.cfg` (and `stm32l5x.cfg`: `DBGMCU_CR` read back 6) sets `DBG_STOP`/`DBG_STANDBY` in `examine-end`, which
   keeps clocks on: for low-power tests override the hook
   (`stm32f0x.cpu configure -event examine-end {}`) and clear `DBGMCU_CR`.
+- Every peripheral clock enable reads its RCC register back (`CHIP_RCC_ENABLE`
+  in chip.h: an expression, since `adc_init` uses it in a comma expression).
+- `HSEBYP` can only be written while HSE is off: its own write before `HSEON`.
+- G0's instruction cache is flushed with ICEN=0 (RM0444 3.3.8) after a flash
+  erase or program (`CHIP_FLASH_CACHE_FLUSH`); L5 has no such bits.
+- `delay_ms(n)` waits n plus one tick: the start falls in the middle of a tick.
+- G5 `DAC_MCR.HFSEL`: 000 below 80 MHz, 001 from 80, 010 from 160 (RM0514).
+- ADC: ADEN written within 4 ADC clocks after ADCAL is silently dropped, so set
+  it again (only while it reads 0) until ADRDY. G0: write `CHSELR` only when the
+  selection changes, then wait for CCRDY.
+- A GPDMA channel's RESET works only from a steady state (suspended, or
+  disabled): `dma_ll_stop` returns a timeout instead of resetting blindly. A DMA
+  restart clears the hardware flags first and then `seen[]`.
+- A timer compare value of ARR+1 does not fit 16 bits at ARR = 0xFFFF: 100 % is
+  then OCxM forced active (0b101).
+- Closing an armed F4 OTG OUT endpoint needs SGONAK, BOUTNAKEFF, EPDIS, EPDISD,
+  CGONAK (ST's `USB_EPStopXfer`).
+- A UART interrupt already pending in the NVIC survives masking RXNEIE: the
+  dispatcher returns when RX is not armed, instead of `Default_Handler`.
+- The host simulation (plain memory) cannot show the order of register writes:
+  tests that need it compile the driver a second time with wrapped macros.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
@@ -203,6 +224,19 @@ host-test`): extend it with every driver change.
 - L5 TZEN=1: after a reset the SAU is off and the debugger reads non-secure flash
   as zeros, so `program ... verify` of the NS image always fails. `fw flash`
   verifies it with `SAU_CTRL.ALLNS` set and `flash verify_bank`.
+- G5 MPCBB blocks are 512 bytes, not the L5's 256 (RM0514 5.4.4): 32 blocks
+  (16 KB) per `SECCFGR`, so SRAM1/2/3 have 2/4/1 registers, and `TZ_S_RAM` is a
+  multiple of 512. `include/tz_sram.h` is tested by `tests/host/test_tz_sram.c`.
+- L5 flash watermarks (`FLASH_SECWMxR`) count 2 KB pages with DBANK=1 and 4 KB
+  with DBANK=0 (RM0438): `fw provision-tz` reads `FLASH_OPTR` on the chip first.
+- L5 USB errata (ES0448): 2.18.3 needs an 800 ns wait after CTR before reading
+  packet memory; 2.18.4 USB in voltage range 1 on revision A.
+- Standby wake-up flags: F0/F4 clear CWUF with the wake-up sources disabled and
+  then enable them (ES0219 2.1.1); L5/G0 enable the pin first, then clear.
+- F0 `OSPEEDR` high speed is 11 (10 is not "high"); `CHIP_GPIO_SPEED` maps it.
+- L5 SRAM needs a dummy read after reset before its first use (ES0448 2.2.19).
+- `rtc_wake_after(N)` is N-1..N+1 s with a wake-up timer, up to 1 s early on the
+  F030's alarm; an `OUT` pin is low from `pins_init` until written (ODR resets to 0).
 
 ## Verification status
 

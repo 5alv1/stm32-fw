@@ -19,8 +19,19 @@ enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem,
     if (count == 0u || count > 0xFFFFu / item_size(flags)) {
         return FW_ERR_RANGE;
     }
-    dma_ll_stop(route);
+    enum fw_status st = dma_ll_stop(route);
+    if (st != FW_OK) {
+        return st;
+    }
+    /* Flags first, then the memory of them: an event the channel raised just
+     * before it stopped (or whose interrupt is still pending) must not turn up
+     * as DONE of the transfer that starts now. With interrupts masked no handler
+     * can run between the two; a handler that runs later finds no flag. */
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    dma_ll_clear(route);
     seen[SLOT(route)] = 0;
+    __set_PRIMASK(primask);
     __DMB(); /* what the CPU wrote to the buffer is in memory */
     return dma_ll_start(route, periph, mem, count, flags, handlers[SLOT(route)] != NULL);
 }
@@ -47,7 +58,7 @@ enum fw_status dma_wait(uint32_t route)
     for (;;) {
         uint32_t events = dma_events(route);
         if (events & DMA_EV_ERROR) {
-            dma_ll_stop(route);
+            (void)dma_ll_stop(route);
             return FW_ERR_BUS;
         }
         if (events & DMA_EV_DONE) {
@@ -59,7 +70,7 @@ enum fw_status dma_wait(uint32_t route)
             left = now;
             start = millis();
         } else if (millis() - start >= CFG_IO_TIMEOUT_MS) {
-            dma_ll_stop(route);
+            (void)dma_ll_stop(route);
             return FW_ERR_TIMEOUT;
         }
     }
@@ -67,7 +78,7 @@ enum fw_status dma_wait(uint32_t route)
 
 void dma_stop(uint32_t route)
 {
-    dma_ll_stop(route);
+    (void)dma_ll_stop(route); /* a channel that does not stop is reported by the next dma_start() */
 }
 
 void (dma_on_event)(uint32_t route, uint32_t priority, dma_fn handler)

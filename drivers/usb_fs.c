@@ -16,6 +16,7 @@
 #define PMA_RX(n) (128u + (n) * 128u)
 
 static uint8_t new_address;
+static bool address_pending; /* SET_ADDRESS seen, status packet not yet sent */
 static void (*volatile service)(void); /* set by init, so an unused USB costs little */
 
 /* In an endpoint register the flags CTR_* clear when written 0 and stay when
@@ -85,7 +86,8 @@ void usb_dcd_ep_stall(uint8_t ep, bool stall)
 
 void usb_dcd_set_address(uint8_t address)
 {
-    new_address = address; /* written once the status packet has gone */
+    new_address = address; /* written once the status packet has gone; 0 too, */
+    address_pending = true; /* from the Address state back to Default */
 }
 
 /* One endpoint per interrupt: it stays pending while there is more. */
@@ -99,9 +101,9 @@ static void endpoint_event(uint32_t n)
     /* Sent first: a status packet goes before the SETUP that follows it. */
     if (reg & LL_EP_CTR_TX) {
         ep_clear(n, LL_EP_CTR_TX);
-        if (n == 0u && new_address != 0u) {
+        if (n == 0u && address_pending) {
             LL_USB->DADDR = USB_DADDR_EF | new_address;
-            new_address = 0u;
+            address_pending = false;
         }
         usb_event_sent((uint8_t)(0x80u | n));
     }
@@ -128,6 +130,7 @@ static void interrupt(void)
     if (istr & USB_ISTR_RESET) {
         LL_USB->ISTR = ~USB_ISTR_RESET;
         new_address = 0u;
+        address_pending = false;
         for (uint32_t n = 0; n < EP_COUNT; n++) {
             ep_disable(n);
         }

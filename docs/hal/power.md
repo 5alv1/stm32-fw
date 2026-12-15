@@ -69,6 +69,13 @@ pending would keep the chip from powering down. None of the wake-up sources
 needs them. In a TrustZone non-secure image this covers that image's
 interrupts.
 
+The wake-up flag is cleared in the order ST documents for each family. F0 and F4
+(errata ES0219 2.1.1, ES0182 2.2.6, ES0287 2.2.4): all wake-up pins off, flags
+cleared, the requested pins on again, because a pin held high while the flag is
+cleared would mask later edges. L5, G0 and G5 (ES0418 2.2.2): the pins on, then
+the flags cleared, since enabling a pin can set its flag by itself. On either,
+a pin that is still high when `pwr_standby` is called wakes the chip at once.
+
 For a timed wake-up see [RTC](rtc.md): `rtc_wake_after` before `pwr_stop` or
 `pwr_standby`.
 
@@ -78,3 +85,4 @@ For a timed wake-up see [RTC](rtc.md): `rtc_wake_after` before `pwr_stop` or
 |---|---|
 | `PWR_WKUP(n)` | Mask bit of wake-up pin n |
 | `CHIP_WAKEUP_PINS` | Mask of the wake-up pins this chip has |
+| `CHIP_PWR_CLEAR_BEFORE_ENABLE` | Defined on F0 and F4: Standby entry clears the flags with the pins off |

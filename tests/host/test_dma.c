@@ -122,8 +122,33 @@ static void on_tx(uint32_t ev)
     got_calls++;
 }
 
+#if FW_DMA_VERSION == 3
+/* The controller's answer to SUSP (and to RESET), for the routes the tests use. */
+static bool suspends = true;
+static uint32_t extra_csr; /* flags the channel sets together with SUSPF */
+static void gpdma_model(uint32_t r)
+{
+    DMA_Channel_TypeDef *c = CH(r);
+    if (c->CCR & DMA_CCR_RESET) {
+        HW(c->CCR) = 0; /* EN, SUSP and RESET itself go */
+        HW(c->CSR) = DMA_CSR_IDLEF;
+    } else if ((c->CCR & DMA_CCR_SUSP) && suspends) {
+        HW(c->CSR) |= DMA_CSR_SUSPF | DMA_CSR_IDLEF | extra_csr;
+    } else if ((c->CCR & DMA_CCR_EN) && !(c->CCR & DMA_CCR_SUSP)) {
+        HW(c->CSR) &= ~(DMA_CSR_SUSPF | DMA_CSR_IDLEF | DMA_CSR_DRAININGF); /* busy */
+    }
+}
+#endif
+
 static void hardware(void)
 {
+#if FW_DMA_VERSION == 3
+    gpdma_model(UART_USART1_TX_DMA);
+    gpdma_model(UART_USART1_RX_DMA);
+    gpdma_model(SPI_SPI1_TX_DMA);
+    gpdma_model(SPI_SPI1_RX_DMA);
+    gpdma_model(ADC_ADC1_DMA);
+#endif
     if (moving && moves > 0) {
         progress(moving);
         if (--moves == 0) {
@@ -270,6 +295,44 @@ int main(void)
     CHECK(busy == 0 && !look(UART_USART1_TX_DMA).on);
     sim_hw = hardware;
 #endif
+
+#if FW_DMA_VERSION == 3
+    /* RESET only in a steady state: a channel that never suspends is reported,
+     * and not reset behind the hardware's back. */
+    CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+    suspends = false;
+    CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 8u, DMA_TO_PERIPH | DMA_MEM_INC) ==
+          FW_ERR_TIMEOUT);
+    CHECK(CH(UART_USART1_TX_DMA)->CCR & DMA_CCR_EN);
+    CHECK(!(CH(UART_USART1_TX_DMA)->CCR & DMA_CCR_RESET));
+    /* Suspended but still draining its FIFO: not steady yet. */
+    suspends = true;
+    extra_csr = DMA_CSR_DRAININGF;
+    CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 8u, DMA_TO_PERIPH | DMA_MEM_INC) ==
+          FW_ERR_TIMEOUT);
+    extra_csr = 0;
+    HW(CH(UART_USART1_TX_DMA)->CSR) = 0;
+    CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 8u, DMA_TO_PERIPH | DMA_MEM_INC) == FW_OK);
+    /* It finishes by itself while being suspended: EN is gone, IDLEF is up; no
+     * suspend request is waited for. */
+    suspends = false;
+    HW(CH(UART_USART1_TX_DMA)->CCR) &= ~DMA_CCR_EN;
+    HW(CH(UART_USART1_TX_DMA)->CSR) |= DMA_CSR_IDLEF;
+    CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 8u, DMA_TO_PERIPH | DMA_MEM_INC) == FW_OK);
+    suspends = true;
+    HW(CH(UART_USART1_TX_DMA)->CSR) = 0;
+#endif
+
+    /* A flag raised just before a restart belongs to the old transfer. */
+    CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+    flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+    CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+#if FW_DMA_VERSION == 1
+    CHECK(CHIP_DMA(DMA_ROUTE_CTRL(UART_USART1_TX_DMA))->IFCR & (DMA_ISR_TCIF1 << SHIFT(UART_USART1_TX_DMA)));
+#endif
+    flags(UART_USART1_TX_DMA, 0); /* what the clear did on the chip */
+    CHECK(dma_events(UART_USART1_TX_DMA) == 0u);
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_ERR_TIMEOUT);
 
     /* ---- ADC: circular, 16 bit --------------------------------------- */
 #if FW_DMA_VERSION == 2

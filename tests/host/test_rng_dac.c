@@ -48,7 +48,14 @@ int main(void)
     CHECK(DAC1->CR == (DAC_CR_EN1 | hf));
 #ifdef DAC_MCR_HFSEL
     CHECK((DAC1->MCR & DAC_MCR_HFSEL) >> DAC_MCR_HFSEL_Pos ==
-          (HCLK_HZ > 160000000u ? 2u : HCLK_HZ > 80000000u ? 1u : 0u));
+          (HCLK_HZ >= 160000000u ? 2u : HCLK_HZ >= 80000000u ? 1u : 0u));
+#ifdef CHIP_DAC_HFSEL_FOR
+    /* RM0514: 000 below 80 MHz, 001 from 80 MHz, 010 from 160 MHz. */
+    CHECK(CHIP_DAC_HFSEL_FOR(79999999u) == 0u);
+    CHECK(CHIP_DAC_HFSEL_FOR(80000000u) == (1u << DAC_MCR_HFSEL_Pos));
+    CHECK(CHIP_DAC_HFSEL_FOR(159999999u) == (1u << DAC_MCR_HFSEL_Pos));
+    CHECK(CHIP_DAC_HFSEL_FOR(160000000u) == (2u << DAC_MCR_HFSEL_Pos));
+#endif
 #endif
     dac_write(DAC1, 1u, 1234u);
     CHECK(DAC1->DHR12R1 == 1234u);
