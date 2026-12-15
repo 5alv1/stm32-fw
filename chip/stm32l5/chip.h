@@ -414,8 +414,9 @@ static inline void chip_usb_enable(void)
         while (!(PWR->CR1 & PWR_CR1_DBP)) { \
         }                                  \
     } while (0)
-/* With TrustZone a backup domain reset makes the RTC secure again, so only the
- * secure image's tz_init(), which releases it afterwards, may do one. */
+/* With TrustZone the non-secure world may not be able to reach the RTC bits of
+ * RCC_BDCR after a backup domain reset (seen on an L552), so only the secure
+ * image's tz_init() may do one. */
 #define CHIP_RTC_CAN_RESET (FW_WORLD == FW_WORLD_ANY)
 #define CHIP_RTC_EXTI_ENABLE() ((void)0)
 #define CHIP_RTC_EXTI_CLEAR()  ((void)0)

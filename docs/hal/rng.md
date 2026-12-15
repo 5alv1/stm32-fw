@@ -29,7 +29,9 @@ the generator for the next call. With TrustZone, each image that uses it calls
 says where each comes from): on the L552 those of `HAL_RNG_Init` (AN4230), on
 the G564 the values the device header calls the NIST candidate certification
 ones, which clock the noise source at 48 MHz / 32. This is not a certification
-of your product, and neither setting has been run on hardware yet.
+of your product, and the L552's setting ran (2026-12-15: 32768 bits, no health-test fault,
+about half ones), but `RNG_HTCR` reads back 0 there, so that register's
+values are unconfirmed. The G564's has not run.
 
 ## Useful macros
 

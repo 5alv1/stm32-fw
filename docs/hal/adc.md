@@ -31,6 +31,10 @@ Instance: `ADC_ADC1`.
   interrupt a stream.
 - If the buffer stops filling (a DMA error or an overrun), `adc_stop_dma` then
   `adc_start_dma` recovers: starting clears the overrun flag.
+- Nothing reports an overrun: the ADC stops issuing DMA requests until the flag
+  is cleared, so the handler's calls just stop. It takes something that keeps
+  the DMA from the bus or halts it (a debugger, for instance). Code that must
+  not miss this checks that its handler is still being called.
 
 ## Useful macros
 

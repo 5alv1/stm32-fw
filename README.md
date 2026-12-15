@@ -507,9 +507,9 @@ non-secure-jump code is `core/tz_m33.c`.
   `chip.h`). The OTP area and the system bootloader stay secure.
 - **Faults.** `SecureFault_Handler` records `SAU->SFSR` / `SFAR` in
   `tz_fault_sfsr` / `tz_fault_sfar`, so you can read them in the debugger.
-- **Going back.** Setting `TZEN=0` again requires an RDP regression, which
-  erases the whole flash. `fw provision-tz` warns about this before doing
-  anything.
+- **Going back.** On the L5, setting `TZEN=0` again requires an RDP regression,
+  which erases the whole flash. The G5 allows it while the product state is
+  Open. `fw provision-tz` says which applies before doing anything.
 - **Flashing.** Programmers write flash through its non-secure alias, so the
   build also emits `secure_phys.hex`: the secure image shifted from 0x0C000000
   to 0x08000000, with identical bytes.
@@ -592,11 +592,13 @@ What has been checked, so you know what to trust:
 - **Run on hardware** (GCC and clang): the F030R8 and the L552 with TrustZone
   (80 and 110 MHz): clocks, UART (polled, interrupt, DMA), SPI and ADC with DMA,
   timers, PWM, EXTI, flash storage, CRC, RNG, DAC, SHA-256 and HMAC (L552), RTC with timed wake-up, watchdog, Standby, F030 Stop, `fw flash` and
-  `fw debug` (F030).
+  `fw debug` (F030). Low-power modes count only with the debugger's keep-clocks
+  bits cleared: checked that way are F030 Stop and Standby, and L552 Standby.
+  Stop on the L552 (secure image only) has not been checked that way.
 - **Not run on hardware:** the G564RE, G071RB and F401RE; the L552 without
   TrustZone; SPI and I2C against a real device; USB on any chip. Board pin data comes from ST
   user manuals and, for G5, from Zephyr's board port and ST's DFP descriptors.
 - **G5 TrustZone** builds and links, but never ran. `fw provision-tz` for G5
-  writes the flash registers directly, using the H5-style option-unlock keys
-  (`G5_OPT_KEYS` in `fw`), which are not in any vendor header: check them
-  against the G5 reference manual before `--yes`.
+  writes the flash registers directly (keys from ST's LL header): TZEN first,
+  then the secure watermarks through the secure register alias. Unverified:
+  that OpenOCD's accesses there are secure, so read the printed values.

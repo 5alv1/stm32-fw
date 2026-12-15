@@ -1143,11 +1143,11 @@ G5_SECWM1R_CUR, G5_SECWM2R_CUR = G5_FLASH + 0x0E0, G5_FLASH + 0x1E0
 G5_TZEN_ENABLED = 0xB4            # FLASH_OPTSR2.TZEN[31:24]; 0xC3 = disabled (from the DFP SVD)
 # Option-byte unlock sequence: LL_FLASH_OB_OPTKEY1/2 in ST's
 # stm32g5xx_ll_flash.h (stm32g5xx-drivers).
-# UNVERIFIED: ST's HAL only sets the secure watermarks from secure code, and
-# this writes SECWMxR_PRG through the non-secure registers while TZEN is still
-# disabled, together with TZEN. The writes might be ignored, leaving whatever
-# watermark TZEN = 1 starts with (possibly all flash secure). Check the G5
-# reference manual before the first '--yes', and the values printed after it.
+# SECWMxR_PRG is secure (RM0514: a non-secure access reads 0 and writes nothing),
+# and TZEN = 1 starts with all flash secure. So TZEN is set first, and the
+# watermarks in a second step through the secure alias of the flash registers.
+# UNVERIFIED: never run; it also needs OpenOCD's accesses to be secure ones.
+G5_SECURE_ALIAS = 0x10000000      # 0x40022000 -> 0x50022000
 G5_OPT_KEYS = (0x08192A3B, 0x4C5D6E7F)
 
 
@@ -1160,17 +1160,22 @@ def _provision_g5(info):
     secwm1 = pend << 16                   # bank 1: pages 0..pend secure
     secwm2 = 0x0000001F                   # bank 2: start 31 > end 0 = no secure page
     k1, k2 = G5_OPT_KEYS
+
+    def option_write(alias, writes):
+        optcr, keyr, sr = G5_OPTCR + alias, G5_OPTKEYR + alias, G5_SR + alias
+        return (f"if {{[read_memory {optcr:#x} 32 1] & 1}} {{ mww {keyr:#x} {k1:#x}; mww {keyr:#x} {k2:#x} }}; "
+                + writes +
+                f"mww {optcr:#x} 0x2; "      # OPTSTRT
+                f"while {{[read_memory {sr:#x} 32 1] & 1}} {{ sleep 10 }}; "
+                "reset halt; ")
+
+    s = G5_SECURE_ALIAS
     tcl = ("init; reset halt; "
-           f"if {{[read_memory {G5_OPTCR:#x} 32 1] & 1}} {{ mww {G5_OPTKEYR:#x} {k1:#x}; mww {G5_OPTKEYR:#x} {k2:#x} }}; "
-           f"set v [lindex [read_memory {G5_OPTSR2_PRG:#x} 32 1] 0]; "
-           f"mww {G5_OPTSR2_PRG:#x} [expr {{($v & 0x00FFFFFF) | {G5_TZEN_ENABLED << 24:#x}}}]; "
-           f"mww {G5_SECWM1R_PRG:#x} {secwm1:#x}; "
-           f"mww {G5_SECWM2R_PRG:#x} {secwm2:#x}; "
-           f"mww {G5_OPTCR:#x} 0x2; "      # OPTSTRT
-           f"while {{[read_memory {G5_SR:#x} 32 1] & 1}} {{ sleep 10 }}; "
-           "reset halt; "
-           f"echo \"OPTSR2_CUR / SECWM1R_CUR / SECWM2R_CUR after reset:\"; "
-           f"mdw {G5_OPTSR2_CUR:#x}; mdw {G5_SECWM1R_CUR:#x}; mdw {G5_SECWM2R_CUR:#x}; "
+           + option_write(0, f"set v [lindex [read_memory {G5_OPTSR2_PRG:#x} 32 1] 0]; "
+                             f"mww {G5_OPTSR2_PRG:#x} [expr {{($v & 0x00FFFFFF) | {G5_TZEN_ENABLED << 24:#x}}}]; ")
+           + option_write(s, f"mww {G5_SECWM1R_PRG + s:#x} {secwm1:#x}; mww {G5_SECWM2R_PRG + s:#x} {secwm2:#x}; ")
+           + f"echo \"OPTSR2_CUR / SECWM1R_CUR / SECWM2R_CUR after reset (expect TZEN B4, {secwm1:08X}, {secwm2:08X}):\"; "
+           f"mdw {G5_OPTSR2_CUR:#x}; mdw {G5_SECWM1R_CUR + s:#x}; mdw {G5_SECWM2R_CUR + s:#x}; "
            "shutdown")
     what = (f"TZEN = 0xB4 (FLASH_OPTSR2), bank 1 pages 0..{pend} secure ({s_flash // 1024} KB, "
             "8 KB pages), bank 2 non-secure")
@@ -1199,7 +1204,10 @@ def cmd_provision_tz(a):
     cmd = c.openocd_base() + ["-c", tcl]
     print(f"This will set option bytes on the connected {family.upper()}:")
     print(f"  {what}")
-    print("  Going back to TZEN = 0 needs an RDP regression, which erases the whole flash.")
+    if family == "stm32g5":
+        print("  Never run on hardware. TZEN can be set back while the product state is Open.")
+    else:
+        print("  Going back to TZEN = 0 needs an RDP regression, which erases the whole flash.")
     print("Command:\n  " + " ".join(shlex.quote(x) for x in cmd))
     if not a.yes:
         print("\nDry run. Re-run with --yes to execute.")

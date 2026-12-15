@@ -68,6 +68,12 @@ static void hardware(int sig)
         }
 #endif
     }
+#if defined(STM32L552xx) && CLK_USE_PLL
+    /* HSI16 with no AHB prescaler needs a wait state (voltage range 2). */
+    if (sws == 1u && (RCC->CFGR & RCC_CFGR_HPRE) == 0u && (FLASH->ACR & FLASH_ACR_LATENCY) == 0u) {
+        bad_leave = 1;
+    }
+#endif
     T_CFGR = (T_CFGR & ~T_SWS) | (sw << T_SWS_POS);
     if (sw == T_PLL) {
         RCC->CR |= T_PLLON; /* cannot be switched off while it is in use */

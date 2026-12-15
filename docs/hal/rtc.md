@@ -51,9 +51,11 @@ So on the L5 with TrustZone:
 - The non-secure `rtc_init` never resets the backup domain; it returns
   `FW_ERR_RANGE` if it can see that the two images disagree.
 
-Tried on the F030R8 and on the L552 with TrustZone; not on the other chips. Long
-waits (above 65536 s), the LSE and the clearing of an expired wake-up have only
-run in the host tests.
+Tried on the F030R8 and on the L552 with TrustZone; not on the other chips. The
+LSE and the clearing of an expired wake-up have only run in the host tests; a
+wake-up above 65536 s was set up on the L552 (clock source and counter read
+back) but not waited for. Stop with an RTC wake-up ran on the F030 with the
+debugger's keep-clocks bits cleared.
 
 ## Useful macros
 

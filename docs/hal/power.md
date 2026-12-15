@@ -40,7 +40,12 @@ __enable_irq();
 - A debugger usually loses the connection while the chip is stopped.
 
 The mode used is Stop with the low-power regulator on F0 and F4, Stop 1 on G0,
-Stop 2 on L5 and Stop on G5.
+Stop 2 on L5 and Stop on G5. On the F0 the wait itself runs from RAM: code
+fetched from flash right after the wake-up could arrive corrupted.
+
+A debugger can keep the clocks running in Stop and Standby (OpenOCD's F0
+and L5 scripts set `DBGMCU_CR` to do so, until power is removed): test low-power code
+with that cleared, or it passes when it would not on its own.
 
 The G5 wakes on the 64 MHz HSI, so `pwr_stop` raises the flash wait states to at
 least two before stopping; `clock_init` sets the final value.

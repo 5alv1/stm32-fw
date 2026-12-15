@@ -5,7 +5,9 @@ DEVICE_DEFINE  := STM32L552xx
 DEVICE_HEADER  := stm32l552xx.h
 CPU_FLAGS      := -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard
 FLASH_SIZE     := 0x80000
-RAM_SIZE       := 0x40000
+# SRAM1 only. The 64 KB of SRAM2 above it are erased by a backup domain reset,
+# which rtc.h does to change the RTC clock: a stack there would go with it.
+RAM_SIZE       := 0x30000
 FLASH_PAGE     := 0x800
 FLASH_BANK     := 0x40000
 OPENOCD_TARGET := target/stm32l5x.cfg

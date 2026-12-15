@@ -5,6 +5,26 @@
 #include "clock.h"
 
 #if FW_WORLD != FW_WORLD_NS
+#ifdef CHIP_PWR_STOP_FROM_RAM
+/* The wait and the first instructions after it run from RAM: fetched from
+ * flash straight after the wake-up they arrived corrupted (F030: HardFault in
+ * the middle of an instruction, depending on where the code happened to lie). */
+__attribute__((section(".ramfunc"), noinline)) static void stop_wait(void)
+{
+    __DSB();
+    __WFI();
+    __NOP();
+    __NOP();
+    __ISB();
+}
+#else
+static void stop_wait(void)
+{
+    __DSB();
+    __WFI();
+}
+#endif
+
 void pwr_stop(void)
 {
     /* With interrupts masked, a pending one still ends WFI, but its handler
@@ -21,8 +41,7 @@ void pwr_stop(void)
     CHIP_PWR_SET_STOP();
     CHIP_PWR_BEFORE_STOP();
     SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
-    __DSB();
-    __WFI();
+    stop_wait();
     SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
 
     /* Stop leaves the chip on an internal oscillator. If the wait ended before

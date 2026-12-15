@@ -156,8 +156,10 @@ host-test`): extend it with every driver change.
   reset value of `RCC_CR` (0x23) means HSIDIV=/1.
 - USB packet memory takes 16-bit accesses on the L5 (`usb_fs_v1.h`) and 32-bit
   ones on the G5 (`usb_fs_v2.h`); a byte or a wider access is not the same thing.
-- The L5 RTC is secure after reset with TZEN=1 (`RTC_SMCR.DECPROT` = 0); the
-  secure image releases it. A debugger cannot halt a chip in Standby: connect
+- L5 `RTC_SMCR` and `TAMP_SMCR` keep their protection across resets (ST
+  documents non-secure after a backup domain reset), and either one securing
+  something hides the RTC's RCC bits from non-secure code; the secure image
+  releases both. A debugger cannot halt a chip in Standby: connect
   under reset.
 - The L5 hash unit never finishes an HMAC with an empty key: `hash.c` sends one
   zero byte instead (the same key to HMAC).
@@ -178,6 +180,12 @@ host-test`): extend it with every driver change.
 - The G5 USB peripheral raises VTRX before the packet and its count are written:
   wait before reading either.
 - The DAC's high-frequency mode is in `CR` on the L5 and `MCR` on the G5.
+- L5 SRAM2 is erased by a backup domain reset, so the board's RAM is SRAM1 only.
+- F030: instructions fetched from flash right after a Stop wake-up can be
+  corrupted (HardFault, depending on code placement), so `pwr_stop` waits in RAM.
+- OpenOCD's `stm32f0x.cfg` (and `stm32l5x.cfg`: `DBGMCU_CR` read back 6) sets `DBG_STOP`/`DBG_STANDBY` in `examine-end`, which
+  keeps clocks on: for low-power tests override the hook
+  (`stm32f0x.cpu configure -event examine-end {}`) and clear `DBGMCU_CR`.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
@@ -209,7 +217,15 @@ interrupt / DMA on every wired port, `CFG_DMA_USES`, SPI and ADC with DMA,
 timers, PWM, EXTI, flash storage, IWDG, CRC, RNG and DAC (2026-12-14; the
 last two on the L552 only), SHA-256 and HMAC (L552), RTC with wake-up from Stop
 and Standby, Standby, F030 Stop, `fw flash`,
-`fw debug` (F030).
+`fw debug` (F030). The low-power runs of that date had OpenOCD's keep-clocks
+bits set, so only the list below counts for them.
+
+**After the HAL review fixes** (2026-12-15, debug bits cleared): the F030 ran
+Stop (entered, and refused by a pending interrupt), 20 Stop cycles in a row and
+Standby wake-ups with GCC and clang; the L552 ran the RTC clock selection over
+two boots, a 70000 s wake-up setting, ADC overrun recovery, DAC at 110 MHz, RNG
+and Standby. Not run: a real Stop on the L552 (only the secure image can), the
+new I2C data hold against a device, and `RNG_HTCR` reads back 0 on the L552.
 
 **Not verified:** USB on any chip; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
 real device (only NACK and MISO levels were seen). Check first on the G5:
@@ -228,7 +244,7 @@ LPUART `BRR_MUL`.
 1. **Clocks on hardware**: PLL1 on G5 is written from ST's drivers and tested
    only against simulated registers, so the board default stays at HSI 64 MHz.
    Try `CFG_CLK_SRC=CLK_SRC_HSE CFG_SYSCLK_HZ=160000000u` on the G564RE.
-2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written and link, but never ran. `G5_OPT_KEYS` matches ST's LL header, and ST also uses start > end for "no secure page". Still to check against the reference manual before `--yes`: whether the SECWM writes take effect through the non-secure registers while TZEN is off (ST writes them from secure code only).
+2. **G5 TrustZone, verify**: `chip/stm32g5/tz.c`, `core/tz_m33.c` and `fw provision-tz` (G5 branch) are written and link, but never ran. `G5_OPT_KEYS` matches ST's LL header, and ST also uses start > end for "no secure page". It sets TZEN, then the watermarks through the secure register alias (RM0514: they are secure). Unverified: that OpenOCD's accesses through it are secure; read the printed values after the first `--yes`.
 3. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST
    website, cmsis-svd project) and set `FW_SVD`.

@@ -19,6 +19,10 @@
 #define HPRE_DIV2  8u
 
 #if CLK_USE_PLL
+/* While the PLL is being set up the core can be on HSI16 without a prescaler
+ * (second run), which needs a wait state even if the final clock does not. */
+#define SWITCH_WS (CLK_FLASH_WS > 0u ? CLK_FLASH_WS : 1u)
+
 /* clock_init() also runs after a Stop that was never entered (an interrupt was
  * already pending), with the PLL still driving the system. A PLL in use cannot
  * be switched off or reprogrammed, so move to HSI first. */
@@ -42,7 +46,15 @@ static void leave_pll(void)
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSI << RCC_CFGR_SW_Pos);
     WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSI);
 }
+#else
+#define SWITCH_WS CLK_FLASH_WS
 #endif
+
+static void set_latency(uint32_t ws)
+{
+    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | (ws << FLASH_ACR_LATENCY_Pos);
+    WAIT((FLASH->ACR & FLASH_ACR_LATENCY) == (ws << FLASH_ACR_LATENCY_Pos));
+}
 
 void clock_init(void)
 {
@@ -66,8 +78,7 @@ void clock_init(void)
     WAIT(RCC->CR & RCC_CR_HSERDY);
 #endif
 
-    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | (CLK_FLASH_WS << FLASH_ACR_LATENCY_Pos);
-    WAIT((FLASH->ACR & FLASH_ACR_LATENCY) == (CLK_FLASH_WS << FLASH_ACR_LATENCY_Pos));
+    set_latency(SWITCH_WS);
 
     RCC->CFGR = (RCC->CFGR & ~(RCC_CFGR_HPRE | RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2)) |
                 (CLK_PPRE_BITS(APB1_DIV) << RCC_CFGR_PPRE1_Pos) |
@@ -94,6 +105,7 @@ void clock_init(void)
     fw_delay_us(1u);
     RCC->CFGR &= ~RCC_CFGR_HPRE;
 #endif
+    set_latency(CLK_FLASH_WS);
 #elif CFG_CLK_SRC == CLK_SRC_HSI
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | (SW_HSI << RCC_CFGR_SW_Pos);
     WAIT(((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) == SW_HSI);

@@ -94,6 +94,8 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
     } while (0)
 /* The wake-up clock needs no more flash wait states than the PLL's. */
 #define CHIP_PWR_BEFORE_STOP()    ((void)0)
+/* Flash can't be trusted right after the wake-up (power.c). */
+#define CHIP_PWR_STOP_FROM_RAM    1
 /* Stop with the regulator in low-power mode; PDDS picks Standby instead. */
 #define CHIP_PWR_SET_STOP()       (PWR->CR = (PWR->CR & ~PWR_CR_PDDS) | PWR_CR_LPDS)
 #define CHIP_PWR_SET_STANDBY()    (PWR->CR |= PWR_CR_PDDS)
