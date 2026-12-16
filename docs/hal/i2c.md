@@ -9,6 +9,9 @@ little slower than asked. On every family but F4, the timing allows for SCL and
 SDA edges as slow as the I2C bus permits (1000 ns rise at 100 kHz, 300 ns rise
 at 400 kHz, 300 ns fall).
 
+On the F4, between 88 and 100 kHz the setup time of a repeated START can be
+slightly short (ES0287 2.9.4); use 88 kHz or 400 kHz if a device minds.
+
 ## Transfers
 
 `addr` is the 7-bit address, **not** shifted.

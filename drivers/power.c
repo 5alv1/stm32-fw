@@ -5,6 +5,30 @@
 #include "clock.h"
 
 #if FW_WORLD != FW_WORLD_NS
+#if FW_RTC_VERSION == 1
+#include "rtc_v1.h"
+#else
+#include "rtc_v2.h"
+#endif
+
+/* A set RTC flag makes the chip ignore the request to stop (RM0360, RM0368). A
+ * wake-up armed before a reset can run out with no handler to clear it. */
+static void drop_unhandled_wakeup(void)
+{
+    if (!(RTC->CR & RTC_LL_WAKE_IE) || !RTC_LL_WAKE_EXPIRED() ||
+        NVIC_GetEnableIRQ(CHIP_RTC_IRQN)) {
+        return;
+    }
+    CHIP_RTC_UNLOCK_BACKUP();
+#if FW_RTC_VERSION == 1 && !defined(RTC_CR_WUTE)
+    RTC_LL_CLEAR_ALARM();
+#else
+    RTC_LL_CLEAR_WAKEUP();
+#endif
+    CHIP_RTC_EXTI_CLEAR();
+    NVIC_ClearPendingIRQ(CHIP_RTC_IRQN);
+}
+
 #ifdef CHIP_PWR_STOP_FROM_RAM
 /* The wait and the first instructions after it run from RAM: fetched from
  * flash straight after the wake-up they arrived corrupted (F030: HardFault in
@@ -37,6 +61,7 @@ void pwr_stop(void)
     SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
 
     CHIP_PWR_CLK_ENABLE();
+    drop_unhandled_wakeup();
     CHIP_PWR_CLEAR_WAKEUP();
     CHIP_PWR_SET_STOP();
     CHIP_PWR_BEFORE_STOP();

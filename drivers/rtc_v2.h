@@ -22,6 +22,7 @@
         (void)fw_wait_set(&RTC->ICSR, RTC_ICSR_RSF);     \
         RTC->CR |= bypass_;                              \
     } while (0)
+#define RTC_LL_WAKE_IE        RTC_CR_WUTIE
 #define RTC_LL_CLEAR_WAKEUP() (RTC->SCR = RTC_SCR_CWUTF)
 #define RTC_LL_WUT_WRITABLE   RTC_ICSR_WUTWF
 #define RTC_LL_WAKE_EXPIRED() (RTC->SR & RTC_SR_WUTF)

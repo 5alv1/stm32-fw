@@ -47,6 +47,10 @@ pin_write(PIN_CS, true);
 
 Instances: `SPI_SPI1`, `SPI_SPI2`.
 
+On the F030 and F4, give the SCK pin `HIGH` speed: with a slower pad the last
+received bit can be wrong at high bus clocks, whatever the SPI clock is
+(ES0219 2.10.3, ES0287 2.11.4).
+
 ## With DMA
 
 `spi_transfer_dma` with `spi_dma_wait`, see [DMA](dma.md).

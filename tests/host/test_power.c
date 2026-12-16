@@ -112,6 +112,39 @@ int main(void)
     CHECK(sim_primask == 1u);
     __enable_irq();
 
+    /* A wake-up that ran out with no handler would keep the chip from stopping. */
+    {
+#if FW_RTC_VERSION == 1
+#ifdef RTC_CR_WUTE
+        const uint32_t flag = RTC_ISR_WUTF;
+#else
+        const uint32_t flag = RTC_ISR_ALRAF;
+#endif
+        HW(RTC->ISR) = flag;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(RTC->ISR & flag); /* not armed: none of our business */
+        RTC->CR |= RTC_LL_WAKE_IE;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(!(RTC->ISR & flag));
+        HW(RTC->ISR) = 0;
+#else
+        HW(RTC->SR) = RTC_SR_WUTF;
+        HW(RTC->SCR) = 0;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(RTC->SCR == 0u); /* not armed: none of our business */
+        RTC->CR |= RTC_LL_WAKE_IE;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(RTC->SCR == RTC_SCR_CWUTF);
+        HW(RTC->SR) = 0;
+#endif
+        RTC->CR = 0;
+        clock_inits = 0;
+    }
+
     sim_wfi = in_standby;
     SysTick->CTRL = SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
     if (!setjmp(asleep)) {

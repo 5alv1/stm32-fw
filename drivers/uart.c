@@ -174,8 +174,14 @@ enum fw_status uart_dma_rx(USART_TypeDef *u, uint32_t route, void *buf, size_t l
 void uart_dma_stop(USART_TypeDef *u, uint32_t tx_route, uint32_t rx_route)
 {
     u->CR3 &= ~(USART_CR3_DMAT | USART_CR3_DMAR);
-    dma_stop(tx_route);
-    dma_stop(rx_route);
+    /* The channels may be shared: one that has gone to another peripheral since
+     * is not ours to stop. */
+    if (dma_request_owned(tx_route, &u->CR3)) {
+        dma_stop(tx_route);
+    }
+    if (dma_request_owned(rx_route, &u->CR3)) {
+        dma_stop(rx_route);
+    }
 }
 
 int uart_getc(USART_TypeDef *u)

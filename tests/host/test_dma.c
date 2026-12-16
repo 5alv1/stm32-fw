@@ -242,6 +242,21 @@ int main(void)
     }
 #endif
 
+    {
+        /* uart_stop_dma() leaves a channel alone that another peripheral has
+         * taken over, and stops one that is still the UART's. */
+        static volatile uint32_t other;
+        CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 4u, DMA_TO_PERIPH) == FW_OK);
+        dma_request_owner(UART_USART1_TX_DMA, &other, 1u);
+        uart_stop_dma(UART_USART1);
+        CHECK(look(UART_USART1_TX_DMA).on);
+        dma_stop(UART_USART1_TX_DMA);
+        CHECK(uart_write_dma(UART_USART1, data, 4u) == FW_OK);
+        uart_stop_dma(UART_USART1);
+        CHECK(!look(UART_USART1_TX_DMA).on);
+        flags(UART_USART1_TX_DMA, 0);
+    }
+
     CHECK(uart_write_dma(UART_USART1, data, 4u) == FW_OK);
     CHECK(dma_events(UART_USART1_TX_DMA) == 0u); /* forgotten on a new start */
     flags(UART_USART1_TX_DMA, DMA_EV_ERROR);

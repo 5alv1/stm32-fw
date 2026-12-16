@@ -23,6 +23,8 @@ void dma_ll_clear(uint32_t route);
  * peripherals on a channel are ORed, so one left enabled drives the next
  * transfer there (RM0360 10.3.2). */
 void dma_request_owner(uint32_t route, volatile uint32_t *reg, uint32_t mask);
+/* True while the transfer on `route` is one registered for `reg`. */
+bool dma_request_owned(uint32_t route, const volatile uint32_t *reg);
 /* Disable the channel's interrupts; a running transfer goes on. */
 void dma_ll_irq_off(uint32_t route);
 IRQn_Type dma_ll_irqn(uint32_t route);

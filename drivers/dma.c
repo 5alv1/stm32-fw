@@ -24,6 +24,11 @@ void dma_request_owner(uint32_t route, volatile uint32_t *reg, uint32_t mask)
     owners[SLOT(route)].mask = mask;
 }
 
+bool dma_request_owned(uint32_t route, const volatile uint32_t *reg)
+{
+    return owners[SLOT(route)].reg == reg;
+}
+
 static void release(uint32_t route)
 {
     volatile uint32_t *reg = owners[SLOT(route)].reg;
