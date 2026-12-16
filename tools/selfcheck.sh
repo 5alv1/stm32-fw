@@ -3,6 +3,7 @@
 #
 #   tools/selfcheck.sh            all checks, both toolchains if installed
 #   TOOLCHAINS=clang tools/selfcheck.sh
+#   JOBS=2 tools/selfcheck.sh     how much runs in parallel (default: all cores)
 #
 # 1. every board (and TZ variants) builds with no warnings
 # 2. vector tables: console IRQ slot -> its handler, Reset, SysTick, stack
@@ -23,50 +24,146 @@ fi
 [ -n "$TOOLCHAINS" ] || { echo "no toolchain found"; exit 1; }
 
 boards=$(ls boards)
-echo "== build (${TOOLCHAINS# })"
-for tc in $TOOLCHAINS; do
-    for b in $boards; do
-        for tz in 0 1; do
-            if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
-            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc" TZ="$tz" BUILD_DIR="build/selfcheck-$tc" 2>&1) || { bad "$tc $b TZ=$tz"; echo "$log" | grep -m5 -i error || true; continue; }
-            if echo "$log" | grep -q "warning:"; then bad "$tc $b TZ=$tz has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $tc $b TZ=$tz"; fi
-        done
-    done
-done
 
 tc=${TOOLCHAINS##* }
 case $tc in clang) NM=llvm-nm; OBJDUMP=llvm-objdump; OBJCOPY=llvm-objcopy ;;
             *) NM=${ARM_GCC_PREFIX:-arm-none-eabi-}nm; OBJDUMP=${ARM_GCC_PREFIX:-arm-none-eabi-}objdump; OBJCOPY=${ARM_GCC_PREFIX:-arm-none-eabi-}objcopy ;; esac
 
-# Every driver API on every board: macros nobody expands are never compiled.
-echo "== driver smoke test (${TOOLCHAINS# })"
-for tc_s in $TOOLCHAINS; do
-    for b in $boards; do
-        for tz in 0 1; do
-            if [ "$tz" = 1 ] && ! make -s BOARD="$b" TZ=1 info >/dev/null 2>&1; then continue; fi
-            log=$(make -s -B BOARD="$b" TOOLCHAIN="$tc_s" TZ="$tz" APP_SRCS=tests/hal_smoke.c EXTRA_CFLAGS=-DFW_DMA_IGNORE_USES BUILD_DIR="build/selfcheck-smoke" 2>&1) || { bad "$tc_s $b TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
-            if echo "$log" | grep -q "warning:"; then bad "$tc_s $b TZ=$tz smoke has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $tc_s $b TZ=$tz"; fi
-            # The timer driver's weak handler must have beaten the weak alias in
-            # vectors.c (it depends on link order).
-            elf="build/selfcheck-smoke/$b/app.elf"
-            [ "$tz" = 1 ] && elf="build/selfcheck-smoke/$b/nonsecure.elf"
-            $NM "$elf" | awk '$3 == "Default_Handler" { d = $1 }
-                              $3 ~ /^TIM1_([A-Z0-9_]*_)?UP[A-Z0-9_]*_IRQHandler$/ { t = $1 }
-                              END { exit !(t != "" && t != d) }' || bad "$tc_s $b TZ=$tz: TIM1 vector is not the driver's handler"
-        done
+# --- jobs -------------------------------------------------------------------
+# The builds and host tests are independent, so each is a job_* function, run
+# $JOBS at a time. A job has a directory of its own, $dir, and builds only there
+# (build_check, whose output the later checks read, has one per toolchain and
+# board). Its output is printed in one piece when it finishes.
+
+has_tz() { make -s BOARD="$1" TZ=1 info >/dev/null 2>&1; }
+
+job_build() { # toolchain board
+    for tz in 0 1; do
+        if [ "$tz" = 1 ] && ! has_tz "$2"; then continue; fi
+        log=$(make -s -B BOARD="$2" TOOLCHAIN="$1" TZ="$tz" BUILD_DIR="build/selfcheck-$1" 2>&1) || { bad "$1 $2 TZ=$tz"; echo "$log" | grep -m5 -i error || true; continue; }
+        if echo "$log" | grep -q "warning:"; then bad "$1 $2 TZ=$tz has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   build: $1 $2 TZ=$tz"; fi
     done
-done
+}
+
+# Every driver API on every board: macros nobody expands are never compiled.
+job_smoke() { # toolchain board
+    for tz in 0 1; do
+        if [ "$tz" = 1 ] && ! has_tz "$2"; then continue; fi
+        log=$(make -s -B BOARD="$2" TOOLCHAIN="$1" TZ="$tz" APP_SRCS=tests/hal_smoke.c EXTRA_CFLAGS=-DFW_DMA_IGNORE_USES BUILD_DIR="$dir/build" 2>&1) || { bad "$1 $2 TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
+        if echo "$log" | grep -q "warning:"; then bad "$1 $2 TZ=$tz smoke has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   smoke: $1 $2 TZ=$tz"; fi
+        # The timer driver's weak handler must have beaten the weak alias in
+        # vectors.c (it depends on link order).
+        elf="$dir/build/$2/app.elf"
+        [ "$tz" = 1 ] && elf="$dir/build/$2/nonsecure.elf"
+        $NM "$elf" | awk '$3 == "Default_Handler" { d = $1 }
+                          $3 ~ /^TIM1_([A-Z0-9_]*_)?UP[A-Z0-9_]*_IRQHandler$/ { t = $1 }
+                          END { exit !(t != "" && t != d) }' || bad "$1 $2 TZ=$tz: TIM1 vector is not the driver's handler"
+    done
+}
 
 # Driver logic, run on the PC against each board's device header.
-echo "== driver tests (host)"
-for b in $boards; do
-    log=$(make -s BOARD="$b" BUILD_DIR=build/selfcheck-host host-test 2>&1) || { bad "host test $b"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; continue; }
-    if echo "$log" | grep -q "warning:"; then bad "host test $b has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   $b"; fi
-done
+job_host() { # board
+    log=$(make -s BOARD="$1" BUILD_DIR="$dir/build" host-test 2>&1) || { bad "host test $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
+    if echo "$log" | grep -q "warning:"; then bad "host test $1 has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   host test: $1"; fi
+}
 
-# Clock trees other than the boards' defaults: the drivers' compile-time
-# arithmetic and clock_init() itself, then settings that must be refused.
-echo "== clock configurations"
+# A clock tree other than the board's default: the drivers' compile-time
+# arithmetic and clock_init() itself.
+job_clock() { # "board flags"
+    b=${1%% *} flags=${1#* }
+    log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
+          make -s BOARD="$b" BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags" host-test 2>&1) ||
+        { bad "clock $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
+    if echo "$log" | grep -q "warning:"; then bad "clock $1 has warnings"; else echo "  ok   clock: $1"; fi
+}
+
+# A setting that must be refused, and with the reason.
+job_refused() { # "board flags|expected message"
+    cfg=${1%|*} msg=${1#*|}
+    b=${cfg%% *} flags=${cfg#* }
+    app=
+    case $flags in *SMOKE_*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
+    if log=$(make -s -B BOARD="$b" BUILD_DIR="$dir/build" $app EXTRA_CFLAGS="$flags" all 2>&1); then
+        bad "$cfg was accepted"
+    elif echo "$log" | grep -q "$msg"; then
+        echo "  ok   refused: $cfg"
+    else
+        bad "$cfg refused without '$msg'"
+    fi
+}
+
+# TrustZone: an interrupt the non-secure image does not own is a build error.
+tz_irq() { # toolchain board case flags expected-message ("" = must build)
+    log=$(make -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 APP_SRCS=tests/tz_irq.c EXTRA_CFLAGS="-DCASE=$3 -DFW_DMA_IGNORE_USES $4" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
+    if [ -z "$5" ]; then
+        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 $2 TZ interrupt case $3 builds"
+        else bad "$1 $2 TZ interrupt case $3"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
+    elif [ "$built" = 0 ] && echo "$log" | grep -q "$5"; then echo "  ok   $1 $2 TZ interrupt case $3 unlisted: refused"
+    else bad "$1 $2 TZ interrupt case $3 not refused"; fi
+}
+job_tz() { # toolchain board
+    for c in 1 2 3 4; do
+        tz_irq "$1" "$2" "$c" "" "this interrupt is secure"
+        tz_irq "$1" "$2" "$c" "-include tests/tz_irq_list.h" ""
+    done
+    tz_irq "$1" "$2" 5 "" ""
+    tz_irq "$1" "$2" 1 -DSOURCE_LIST "define CFG_TZ_NS_IRQS in app/config.h"
+    # The secure image really hands the listed lines over: it differs.
+    d=$dir/build/$2
+    for l in "" "-include tests/tz_irq_list.h"; do
+        make -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 EXTRA_CFLAGS="$l -DFW_DMA_IGNORE_USES" BUILD_DIR="$dir/build" "$d/secure.elf" "$d/secure_phys.hex" >/dev/null 2>&1 || bad "$1 $2: secure image with list '$l'"
+        cp "$d/secure_phys.hex" "$dir/${l:+listed}plain.hex" 2>/dev/null || true
+    done
+    if cmp -s "$dir/plain.hex" "$dir/listedplain.hex"; then bad "$1 $2: secure image ignores CFG_TZ_NS_IRQS"
+    else echo "  ok   $1 $2: secure image hands the listed interrupts over"; fi
+}
+
+# The USB echo program and the hash known-answer program must build.
+job_program() { # name toolchain board tz [flags]
+    log=$(make -s -B BOARD="$3" TOOLCHAIN="$2" TZ="$4" APP_SRCS="tests/$1.c" EXTRA_CFLAGS="${5:-}" BUILD_DIR="$dir/build" 2>&1) || { bad "$2 $3 TZ=$4 $1"; echo "$log" | grep -m5 -i error || true; return; }
+    if echo "$log" | grep -q "warning:"; then bad "$2 $3 TZ=$4 $1 has warnings"; else echo "  ok   $1: $2 $3 TZ=$4"; fi
+}
+
+# CFG_DMA_USES: lists that must build, and mistakes that must be named.
+job_dma() { # board case [expected-message; none = must build]
+    log=$(make -s -B BOARD="$1" APP_SRCS=tests/dma_uses.c EXTRA_CFLAGS="-DCASE=$2" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
+    if [ -z "${3:-}" ]; then
+        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 DMA case $2 builds"
+        else bad "$1 DMA case $2"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
+    elif [ "$built" = 0 ] && echo "$log" | grep -q "$3"; then echo "  ok   $1 DMA case $2 refused: $3"
+    else bad "$1 DMA case $2 not refused with: $3"; fi
+}
+
+if [ "${1:-}" = --job ]; then # internal: run the job queued in directory $2
+    dir=$2
+    set -f
+    old_ifs=$IFS
+    IFS='
+'
+    set -- $(cat "$dir/args")
+    IFS=$old_ifs
+    set +f
+    status=0
+    ( "$@"; exit "$fail" ) >"$dir/out" 2>&1 || status=$?
+    [ "$status" = 0 ] || grep -q "FAIL" "$dir/out" || echo "  FAIL $* (exited with $status)" >>"$dir/out"
+    cat "$dir/out"
+    echo "$status" >"$dir/status"
+    exit 0
+fi
+
+JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
+export TOOLCHAINS
+work=build/selfcheck-jobs
+rm -rf "$work"
+njobs=0
+add() {
+    njobs=$((njobs + 1))
+    mkdir -p "$work/$((1000 + njobs))"
+    printf '%s\n' "$@" >"$work/$((1000 + njobs))/args"
+}
+
+# The slowest first, so that none of them is left running alone at the end.
+for b in $boards; do add job_host "$b"; done
 hse="-DCFG_CLK_SRC=CLK_SRC_HSE"
 for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=8000000u" \
            "nucleo_g564re -DCFG_SYSCLK_HZ=32000000u" \
@@ -76,13 +173,20 @@ for cfg in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=8000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=160000000u" \
            "nucleo_g564re $hse -DCFG_SYSCLK_HZ=280000000u" \
            "nucleo_f401re $hse"; do
-    b=${cfg%% *} flags=${cfg#* }
-    log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
-          make -s BOARD="$b" BUILD_DIR=build/selfcheck-clock EXTRA_CFLAGS="$flags" host-test 2>&1) ||
-        { bad "clock $cfg"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; continue; }
-    if echo "$log" | grep -q "warning:"; then bad "clock $cfg has warnings"; else echo "  ok   $cfg"; fi
+    add job_clock "$cfg"
 done
-# Refused, and with the reason: "settings|expected message".
+for t in $TOOLCHAINS; do
+    for b in $boards; do
+        if has_tz "$b"; then add job_tz "$t" "$b"; fi
+        add job_build "$t" "$b"
+        add job_smoke "$t" "$b"
+    done
+    for u in "nucleo_l552ze_q 1" "nucleo_l552ze_q 0" "nucleo_g564re 1" "nucleo_g564re 0"; do
+        add job_program usb_echo "$t" ${u}
+        add job_program hash_kat "$t" ${u}
+    done
+    add job_program usb_echo "$t" nucleo_f401re 0 "$hse"
+done
 for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u|above 280 MHz" \
             "nucleo_l552ze_q -DCFG_CLK_SRC=CLK_SRC_HSE|this board has no HSE" \
@@ -98,87 +202,24 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_f401re -DSMOKE_BAUD=1200u|baud rate not reachable" \
             "nucleo_f030r8 -DCFG_CONSOLE_BAUD=600u|console baud rate not reachable" \
             "nucleo_l552ze_q -DCFG_CONSOLE_BAUD=30000000u|console baud rate not reachable"; do
-    cfg=${case%|*} msg=${case#*|}
-    b=${cfg%% *} flags=${cfg#* }
-    app=
-    case $flags in *SMOKE_*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
-    if log=$(make -s -B BOARD="$b" BUILD_DIR=build/selfcheck-clock $app EXTRA_CFLAGS="$flags" all 2>&1); then
-        bad "$cfg was accepted"
-    elif echo "$log" | grep -q "$msg"; then
-        echo "  ok   refused: $cfg"
-    else
-        bad "$cfg refused without '$msg'"
-    fi
+    add job_refused "$case"
 done
+for b in $boards; do add job_dma "$b" 1 "UART_USART1_RX is not in CFG_DMA_USES"; done
+add job_dma nucleo_f030r8 2 "DMA clash: SPI_SPI1_RX"
+add job_dma nucleo_f401re 3 "DMA clash: UART_USART6_TX"
+add job_dma nucleo_g071rb 2
+add job_dma nucleo_l552ze_q 2
+add job_dma nucleo_g564re 2
+add job_dma nucleo_g071rb 4 "more transfers than the chip has DMA channels"
 
-# TrustZone: an interrupt the non-secure image does not own is a build error.
-echo "== TrustZone interrupt lists"
-tz_irq() { # board case flags expected-message ("" = must build); uses $tc_i
-    log=$(make -s -B BOARD="$1" TOOLCHAIN="$tc_i" TZ=1 APP_SRCS=tests/tz_irq.c EXTRA_CFLAGS="-DCASE=$2 -DFW_DMA_IGNORE_USES $3" BUILD_DIR=build/selfcheck-tzirq all 2>&1) && built=1 || built=0
-    if [ -z "$4" ]; then
-        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $tc_i $1 case $2 builds"
-        else bad "$tc_i $1 TZ interrupt case $2"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
-    elif [ "$built" = 0 ] && echo "$log" | grep -q "$4"; then echo "  ok   $tc_i $1 case $2 unlisted: refused"
-    else bad "$tc_i $1 TZ interrupt case $2 not refused"; fi
-}
-for tc_i in $TOOLCHAINS; do
-    for b in $boards; do
-        make -s BOARD="$b" TZ=1 info >/dev/null 2>&1 || continue
-        for c in 1 2 3 4; do
-            tz_irq "$b" "$c" "" "this interrupt is secure"
-            tz_irq "$b" "$c" "-include tests/tz_irq_list.h" ""
-        done
-        tz_irq "$b" 5 "" ""
-        tz_irq "$b" 1 -DSOURCE_LIST "define CFG_TZ_NS_IRQS in app/config.h"
-        # The secure image really hands the listed lines over: it differs.
-        d=build/selfcheck-tzirq/$b
-        for l in "" "-include tests/tz_irq_list.h"; do
-            make -s -B BOARD="$b" TOOLCHAIN="$tc_i" TZ=1 EXTRA_CFLAGS="$l -DFW_DMA_IGNORE_USES" BUILD_DIR=build/selfcheck-tzirq "$d/secure.elf" "$d/secure_phys.hex" >/dev/null 2>&1 || bad "$tc_i $b: secure image with list '$l'"
-            cp "$d/secure_phys.hex" "build/selfcheck-tzirq/${l:+listed}plain.hex" 2>/dev/null || true
-        done
-        if cmp -s build/selfcheck-tzirq/plain.hex build/selfcheck-tzirq/listedplain.hex; then bad "$tc_i $b: secure image ignores CFG_TZ_NS_IRQS"
-        else echo "  ok   $tc_i $b: secure image hands the listed interrupts over"; fi
-        rm -f build/selfcheck-tzirq/*.hex
-    done
+echo "== builds and host tests (${TOOLCHAINS# }; $njobs jobs, $JOBS at a time)"
+ls -d "$work"/* | xargs -P "$JOBS" -I{} sh tools/selfcheck.sh --job {} || bad "the job runner"
+for d in "$work"/*; do
+    # A job that was killed leaves no status: that is a failure too.
+    s=$(cat "$d/status" 2>/dev/null || echo missing)
+    [ "$s" = 0 ] || fail=1
+    [ "$s" != missing ] || bad "$(tr '\n' ' ' <"$d/args") did not finish"
 done
-
-# The USB echo program, on every board that has the controller.
-echo "== USB echo program"
-for tc_u in $TOOLCHAINS; do
-    for u in "nucleo_l552ze_q 1" "nucleo_l552ze_q 0" "nucleo_g564re 1" "nucleo_g564re 0" "nucleo_f401re 0 -DCFG_CLK_SRC=CLK_SRC_HSE"; do
-        set -- $u
-        log=$(make -s -B BOARD="$1" TOOLCHAIN="$tc_u" TZ="$2" APP_SRCS=tests/usb_echo.c EXTRA_CFLAGS="${3:-}" BUILD_DIR=build/selfcheck-usb 2>&1) || { bad "$tc_u $1 TZ=$2 usb_echo"; echo "$log" | grep -m5 -i error || true; continue; }
-        if echo "$log" | grep -q "warning:"; then bad "$tc_u $1 TZ=$2 usb_echo has warnings"; else echo "  ok   $tc_u $1 TZ=$2"; fi
-    done
-done
-
-# The hash known-answer program, on every board that has the hash unit.
-echo "== hash known answers"
-for tc_h in $TOOLCHAINS; do
-    for u in "nucleo_l552ze_q 1" "nucleo_l552ze_q 0" "nucleo_g564re 1" "nucleo_g564re 0"; do
-        set -- $u
-        log=$(make -s -B BOARD="$1" TOOLCHAIN="$tc_h" TZ="$2" APP_SRCS=tests/hash_kat.c BUILD_DIR=build/selfcheck-kat 2>&1) || { bad "$tc_h $1 TZ=$2 hash_kat"; echo "$log" | grep -m5 -i error || true; continue; }
-        if echo "$log" | grep -q "warning:"; then bad "$tc_h $1 TZ=$2 hash_kat has warnings"; else echo "  ok   $tc_h $1 TZ=$2"; fi
-    done
-done
-
-# CFG_DMA_USES: lists that must build, and mistakes that must be named.
-echo "== DMA channel lists"
-dma_list() { # board case expected-message ("" = must build)
-    log=$(make -s -B BOARD="$1" APP_SRCS=tests/dma_uses.c EXTRA_CFLAGS="-DCASE=$2" BUILD_DIR=build/selfcheck-dma all 2>&1) && built=1 || built=0
-    if [ -z "$3" ]; then
-        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 case $2 builds"
-        else bad "$1 DMA case $2"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
-    elif [ "$built" = 0 ] && echo "$log" | grep -q "$3"; then echo "  ok   $1 case $2 refused: $3"
-    else bad "$1 DMA case $2 not refused with: $3"; fi
-}
-for b in $boards; do dma_list "$b" 1 "UART_USART1_RX is not in CFG_DMA_USES"; done
-dma_list nucleo_f030r8 2 "DMA clash: SPI_SPI1_RX"
-dma_list nucleo_f401re 3 "DMA clash: UART_USART6_TX"
-dma_list nucleo_g071rb 2 ""
-dma_list nucleo_l552ze_q 2 ""
-dma_list nucleo_g564re 2 ""
-dma_list nucleo_g071rb 4 "more transfers than the chip has DMA channels"
 
 echo "== vector tables ($tc)"
 for b in $boards; do
@@ -291,11 +332,21 @@ if [ -n "$CLANGD" ] && ! "$CLANGD" --version >/dev/null 2>&1; then
 elif [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"
     ./fw compdb >/dev/null
+    out=build/selfcheck-clangd
+    rm -rf "$out"
+    mkdir -p "$out"
+    files=$(find app core chip drivers include boards tests -name '*.[ch]' | sort)
+    printf '%s\n' "$files" | CLANGD="$CLANGD" OUT_DIR="$out" xargs -P "$JOBS" -I{} sh -c '
+        name=$OUT_DIR/$(printf %s "$1" | tr / _)
+        "$CLANGD" --check="$1" --compile-commands-dir=. >"$name.log" 2>&1
+        grep -E "^E\[[^]]*\] \[[A-Za-z_-]+\] Line" "$name.log" >"$name.diag"
+        : >"$name.done"' _ {} || bad "the clangd runner"
     n=0; total=0
-    for f in $(find app core chip drivers include boards tests -name '*.[ch]' | sort); do
+    for f in $files; do
         total=$((total + 1))
-        diag=$("$CLANGD" --check="$f" --compile-commands-dir=. 2>&1 | grep -E '^E\[[^]]*\] \[[A-Za-z_-]+\] Line' || true)
-        if [ -n "$diag" ]; then n=$((n + 1)); bad "$f"; echo "$diag" | head -3; fi
+        name=$out/$(printf %s "$f" | tr / _)
+        if [ ! -f "$name.done" ]; then n=$((n + 1)); bad "$f: not checked"
+        elif [ -s "$name.diag" ]; then n=$((n + 1)); bad "$f"; head -3 "$name.diag"; fi
     done
     [ "$n" = 0 ] && echo "  ok   $total files, 0 diagnostics"
 else
