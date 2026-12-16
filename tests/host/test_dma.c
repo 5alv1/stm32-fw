@@ -1,6 +1,7 @@
 /* DMA (drivers/dma*.c) and the UART, SPI and ADC calls on top of it. The first
  * part is the view of each controller version; the tests below it are shared. */
 #include "adc.h"
+#include "../../drivers/dma_ll.h"
 #include "dma.h"
 #include "sim.h"
 #include "spi.h"
@@ -191,8 +192,40 @@ int main(void)
     CHECK(dma_events(UART_USART1_TX_DMA) == 0u);
     flags(UART_USART1_TX_DMA, DMA_EV_DONE);
     CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+    /* A request left on would drive the next transfer on a shared F0 channel. */
+    CHECK(!(USART1->CR3 & USART_CR3_DMAT));
     flags(UART_USART1_TX_DMA, 0);
     CHECK(dma_events(UART_USART1_TX_DMA) == DMA_EV_DONE); /* remembered */
+    {
+        /* So does another transfer starting on the channel without a wait. */
+        uint32_t own = USART1->CR3;
+        USART1->CR3 = own | USART_CR3_DMAT;
+        dma_request_owner(UART_USART1_TX_DMA, &USART1->CR3, USART_CR3_DMAT);
+        CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 4u, DMA_TO_PERIPH) == FW_OK);
+        CHECK(!(USART1->CR3 & USART_CR3_DMAT));
+        dma_stop(UART_USART1_TX_DMA);
+        flags(UART_USART1_TX_DMA, 0);
+    }
+#if FW_DMA_VERSION == 2
+    {
+        /* Switching a running stream off sets TCIF: the stop clears it. */
+        uint32_t r = UART_USART1_TX_DMA;
+        unsigned n = DMA_ROUTE_CH(r);
+        static const uint8_t shift[4] = {0u, 6u, 16u, 22u};
+        DMA_TypeDef *c = CHIP_DMA(DMA_ROUTE_CTRL(r));
+        ST(r)->CR |= DMA_SxCR_EN | DMA_SxCR_TCIE;
+        HW(c->LIFCR) = 0;
+        HW(c->HIFCR) = 0;
+        dma_stop(r);
+        CHECK((n < 4u ? c->LIFCR : c->HIFCR) == (0x3Du << shift[n & 3u]));
+        CHECK(!(ST(r)->CR & (DMA_SxCR_EN | DMA_SxCR_TCIE)));
+        /* One that ended by itself keeps its flags. */
+        HW(c->LIFCR) = 0;
+        HW(c->HIFCR) = 0;
+        dma_stop(r);
+        CHECK(c->LIFCR == 0u && c->HIFCR == 0u);
+    }
+#endif
 
     CHECK(uart_write_dma(UART_USART1, data, 4u) == FW_OK);
     CHECK(dma_events(UART_USART1_TX_DMA) == 0u); /* forgotten on a new start */

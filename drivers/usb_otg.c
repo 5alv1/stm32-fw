@@ -251,6 +251,11 @@ static void interrupt(void)
                 EP_OUT(n)->DOEPINT = USB_OTG_DOEPINT_XFRC;
                 if (out_ready[n]) {
                     out_ready[n] = false;
+                    /* The same for a read the host ended early with its status packet. */
+                    if (n == 0u && out_len[0] == 0u &&
+                        (EP_IN(0u)->DIEPCTL & USB_OTG_DIEPCTL_EPENA)) {
+                        disable_in(0u);
+                    }
                     usb_event_received((uint8_t)n, out_data[n], out_len[n]);
                 }
             }
@@ -258,6 +263,11 @@ static void interrupt(void)
                 EP_OUT(n)->DOEPINT = USB_OTG_DOEPINT_STUP;
                 if (n == 0u) {
                     EP_OUT(0u)->DOEPTSIZ = out_size(0u);
+                    /* A control read the host gave up on is still queued: the
+                     * core NAKs it but keeps it, in front of the next answer. */
+                    if (EP_IN(0u)->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
+                        disable_in(0u);
+                    }
                     usb_event_setup(setup_packet);
                 }
             }

@@ -11,6 +11,17 @@
 #define RTC_ICSR_INITF_BIT RTC_ICSR_INITF
 #define RTC_ICSR_INITS_BIT RTC_ICSR_INITS
 
+/* After INIT is cleared: entering init mode again within two RTC clocks can
+ * corrupt the calendar (ES0448 2.12.5). ST's HAL waits for the shadow registers
+ * to synchronise, which needs BYPSHAD off. With the registers unlocked. */
+#define RTC_LL_AFTER_INIT()                              \
+    do {                                                 \
+        uint32_t bypass_ = RTC->CR & RTC_CR_BYPSHAD;     \
+        RTC->CR &= ~RTC_CR_BYPSHAD;                      \
+        RTC->ICSR &= ~RTC_ICSR_RSF;                      \
+        (void)fw_wait_set(&RTC->ICSR, RTC_ICSR_RSF);     \
+        RTC->CR |= bypass_;                              \
+    } while (0)
 #define RTC_LL_CLEAR_WAKEUP() (RTC->SCR = RTC_SCR_CWUTF)
 #define RTC_LL_WUT_WRITABLE   RTC_ICSR_WUTWF
 #define RTC_LL_WAKE_EXPIRED() (RTC->SR & RTC_SR_WUTF)

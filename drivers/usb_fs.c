@@ -138,7 +138,14 @@ static void interrupt(void)
         usb_event_reset();
         return;
     }
-    if (istr & USB_ISTR_WKUP) {
+    if ((istr & USB_ISTR_WKUP) && (LL_USB->FNR & USB_FNR_RXDP)) {
+        /* D+ high, with or without D-: noise, and back to suspend (RM0438
+         * Table 427). */
+        LL_USB->CNTR &= ~(LL_CNTR_SUSPEND | LL_CNTR_SUSPEND_RDY);
+        LL_USB->ISTR = ~USB_ISTR_WKUP;
+        LL_USB->CNTR |= LL_CNTR_SUSPEND;
+        LL_USB->CNTR |= LL_CNTR_SUSPEND_RDY;
+    } else if (istr & USB_ISTR_WKUP) {
         /* A SUSP that was already pending belongs to the bus that has just
          * woken up: handling it next would suspend an active bus. The suspend
          * check starts again with the resume (RM0438 ISTR.SUSP), so a bus that

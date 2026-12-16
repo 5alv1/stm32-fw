@@ -37,6 +37,9 @@ static volatile uint32_t unlocked; /* calls of unlock() without their lock() */
  * the registers open, and must neither close them nor restart the key sequence. */
 static void unlock(void)
 {
+    /* Also for calls that come before rtc_init(): on the G5 a write to RTC_SCR
+     * with the PWR protection on hangs the chip (ES0656 2.12.3). */
+    CHIP_RTC_UNLOCK_BACKUP();
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
     if (unlocked++ == 0u) {
@@ -79,7 +82,15 @@ static enum fw_status enter_init(void)
 
 static void leave_init(void)
 {
+    bool entered = RTC_LL_STATE & RTC_ICSR_INITF_BIT;
     RTC_LL_STATE &= ~RTC_ICSR_INIT_BIT;
+#ifdef RTC_LL_AFTER_INIT
+    if (entered) {
+        RTC_LL_AFTER_INIT();
+    }
+#else
+    (void)entered;
+#endif
 }
 
 /* Starts the selected oscillator, if it is not running, and waits for it. */

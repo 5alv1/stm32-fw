@@ -17,6 +17,12 @@ size_t dma_ll_remaining(uint32_t route);
 enum fw_status dma_ll_stop(uint32_t route);
 /* Clear every event flag of a channel that is off, without reporting them. */
 void dma_ll_clear(uint32_t route);
+/* The peripheral bit that raises the requests of the transfer just started on
+ * `route` (dma.c). Cleared when dma_wait() or dma_stop() ends the transfer, and
+ * by the next dma_start() on the channel: on the F0 the requests of all
+ * peripherals on a channel are ORed, so one left enabled drives the next
+ * transfer there (RM0360 10.3.2). */
+void dma_request_owner(uint32_t route, volatile uint32_t *reg, uint32_t mask);
 /* Disable the channel's interrupts; a running transfer goes on. */
 void dma_ll_irq_off(uint32_t route);
 IRQn_Type dma_ll_irqn(uint32_t route);

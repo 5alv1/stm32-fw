@@ -18,6 +18,9 @@ static inline enum fw_status spi_dma_channels(volatile void *txreg, volatile voi
     if (st == FW_OK) {
         st = dma_start(tx_route, txreg, tx ? tx : &idle, len,
                        DMA_TO_PERIPH | (tx ? DMA_MEM_INC : 0u));
+        if (st != FW_OK) {
+            dma_stop(rx_route); /* not left armed on the caller's buffer */
+        }
     }
     return st;
 }

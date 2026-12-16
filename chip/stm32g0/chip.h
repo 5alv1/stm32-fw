@@ -20,7 +20,7 @@
 #define CHIP_HSI_HZ      16000000u
 #define CHIP_SYSCLK_MAX  64000000u
 #define CHIP_APB_MAX     64000000u
-#define CHIP_VCO_MIN     64000000u
+#define CHIP_VCO_MIN     96000000u /* RM0444; ST's HAL header says 64 */
 #define CHIP_VCO_MAX     344000000u
 
 /* ----------------------------------------------------------- clock tree -- */

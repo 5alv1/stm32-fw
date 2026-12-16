@@ -66,9 +66,19 @@ size_t dma_ll_remaining(uint32_t route)
 enum fw_status dma_ll_stop(uint32_t route)
 {
     CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));
-    STREAM(route)->CR &= ~DMA_SxCR_EN;
+    bool running = STREAM(route)->CR & DMA_SxCR_EN;
+    if (!running) {
+        return FW_OK; /* a transfer that ended by itself keeps its flags */
+    }
+    /* Switching a stream off sets TCIF (RM0368 9.3.14), which would read as a
+     * finished transfer: no interrupt for it, and the flags go once EN is 0. */
+    STREAM(route)->CR &= ~(DMA_SxCR_EN | DMA_SxCR_TCIE | DMA_SxCR_HTIE | DMA_SxCR_TEIE);
     /* The item in flight is still moved; EN reads 1 until it has been. */
-    return fw_wait_clear(&STREAM(route)->CR, DMA_SxCR_EN);
+    enum fw_status st = fw_wait_clear(&STREAM(route)->CR, DMA_SxCR_EN);
+    if (st == FW_OK) {
+        dma_ll_clear(route);
+    }
+    return st;
 }
 
 void dma_ll_clear(uint32_t route)

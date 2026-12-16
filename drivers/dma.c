@@ -7,6 +7,25 @@
 
 static volatile uint32_t seen[SLOTS];
 static volatile dma_fn handlers[SLOTS];
+static struct {
+    volatile uint32_t *reg;
+    uint32_t mask;
+} owners[SLOTS];
+
+void dma_request_owner(uint32_t route, volatile uint32_t *reg, uint32_t mask)
+{
+    owners[SLOT(route)].reg = reg;
+    owners[SLOT(route)].mask = mask;
+}
+
+static void release(uint32_t route)
+{
+    volatile uint32_t *reg = owners[SLOT(route)].reg;
+    if (reg) {
+        *reg &= ~owners[SLOT(route)].mask;
+        owners[SLOT(route)].reg = NULL;
+    }
+}
 
 static size_t item_size(uint32_t flags)
 {
@@ -23,6 +42,7 @@ enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem,
     if (st != FW_OK) {
         return st;
     }
+    release(route);
     /* Flags first, then the memory of them: an event the channel raised just
      * before it stopped (or whose interrupt is still pending) must not turn up
      * as DONE of the transfer that starts now. With interrupts masked no handler
@@ -58,10 +78,11 @@ enum fw_status dma_wait(uint32_t route)
     for (;;) {
         uint32_t events = dma_events(route);
         if (events & DMA_EV_ERROR) {
-            (void)dma_ll_stop(route);
+            dma_stop(route);
             return FW_ERR_BUS;
         }
         if (events & DMA_EV_DONE) {
+            release(route);
             __DMB(); /* before the CPU reads what arrived */
             return FW_OK;
         }
@@ -70,7 +91,7 @@ enum fw_status dma_wait(uint32_t route)
             left = now;
             start = millis();
         } else if (millis() - start >= CFG_IO_TIMEOUT_MS) {
-            (void)dma_ll_stop(route);
+            dma_stop(route);
             return FW_ERR_TIMEOUT;
         }
     }
@@ -79,6 +100,7 @@ enum fw_status dma_wait(uint32_t route)
 void dma_stop(uint32_t route)
 {
     (void)dma_ll_stop(route); /* a channel that does not stop is reported by the next dma_start() */
+    release(route);
 }
 
 void (dma_on_event)(uint32_t route, uint32_t priority, dma_fn handler)

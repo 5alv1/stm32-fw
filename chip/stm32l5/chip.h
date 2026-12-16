@@ -73,6 +73,8 @@ FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 16u, "PLLM out of range 1..16")
 FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 4000000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 4-16 MHz");
 FW_STATIC_ASSERT(CFG_PLL_N >= 8u && CFG_PLL_N <= 86u, "PLLN out of range 8..86");
 FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
+FW_STATIC_ASSERT(CLK_NEEDS_RANGE1 || CLK_VCO_HZ <= 128000000u,
+                 "PLL VCO above 128 MHz, the limit in voltage range 2 (up to 26 MHz): lower CFG_PLL_R");
 FW_STATIC_ASSERT(CFG_PLL_R == 2u || CFG_PLL_R == 4u || CFG_PLL_R == 6u || CFG_PLL_R == 8u,
                  "CFG_PLL_R must be 2, 4, 6 or 8 (RCC_PLLCFGR.PLLR)");
 FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not reachable exactly");

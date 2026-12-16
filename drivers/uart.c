@@ -1,5 +1,6 @@
 /* uart.c - UART on any instance (see uart.h). */
 #include "uart.h"
+#include "dma_ll.h"
 
 #if FW_USART_VERSION == 1
 #include "usart_v1.h"
@@ -153,6 +154,7 @@ enum fw_status uart_dma_tx(USART_TypeDef *u, uint32_t route, const void *data, s
     /* A TC left over from earlier would let uart_flush() return at once. */
     usart_ll_tx_done_clear(u);
     u->CR3 |= USART_CR3_DMAT;
+    dma_request_owner(route, &u->CR3, USART_CR3_DMAT);
     return FW_OK;
 }
 
@@ -164,6 +166,7 @@ enum fw_status uart_dma_rx(USART_TypeDef *u, uint32_t route, void *buf, size_t l
                                   DMA_FROM_PERIPH | DMA_MEM_INC | flags);
     if (st == FW_OK) {
         u->CR3 |= USART_CR3_DMAR;
+        dma_request_owner(route, &u->CR3, USART_CR3_DMAR);
     }
     return st;
 }

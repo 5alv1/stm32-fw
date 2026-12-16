@@ -355,6 +355,13 @@ static void test_halt_suspend_reset(void)
     CHECK(usb_serial_write("b", 1u) == FW_OK);
     drain();
     CHECK(host_len >= 1u && host_got[host_len - 1u] == 'b');
+    /* A clear-halt for an endpoint that was never halted (hosts send one when
+     * they open the port) makes the controller drop the queued packet. */
+    reset_host();
+    CHECK(usb_serial_write("hello", 5u) == FW_OK);
+    CHECK(control_out(0x02u, 1u, 0u, 0x81u, NULL, 0u));
+    drain();
+    CHECK(host_len == 5u && memcmp(host_got, "hello", 5u) == 0);
     CHECK(control_out(0x02u, 3u, 0u, 0x01u, NULL, 0u) && !ep_at(0x01u)->armed);
     CHECK(control_out(0x02u, 1u, 0u, 0x01u, NULL, 0u) && ep_at(0x01u)->armed);
 

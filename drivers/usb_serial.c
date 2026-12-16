@@ -58,6 +58,7 @@ static struct {
     volatile bool rx_armed; /* the controller will accept a packet */
     volatile bool tx_busy;  /* a packet is queued */
     bool tx_zlp;            /* the last one was full: more, or an empty one */
+    uint32_t tx_inflight;   /* bytes of the queued packet, still in the ring */
     volatile bool dtr;
     uint8_t coding[7];      /* stored for the host; means nothing here */
 } port = {.coding = {0x00u, 0xC2u, 0x01u, 0x00u, 0u, 0u, 8u}}; /* 115200 8N1 */
@@ -105,8 +106,10 @@ static void kick_tx(void)
     }
     port.tx_busy = true;
     port.tx_zlp = n == USB_PACKET_SIZE;
+    /* They leave the ring when they have been sent: a clear-halt or
+     * SET_INTERFACE drops what the controller holds, and then they go again. */
+    port.tx_inflight = n;
     usb_dcd_ep_send(EP_IN, &tx_buf[at], (uint16_t)n);
-    port.tx_tail += n; /* copied by the driver */
 }
 
 /* What was received stays readable; what was not sent is dropped. */
@@ -115,6 +118,7 @@ void usb_class_reset(void)
     port.rx_armed = false;
     port.tx_busy = false;
     port.tx_zlp = false;
+    port.tx_inflight = 0;
     port.tx_tail = port.tx_head;
     port.dtr = false;
 }
@@ -186,6 +190,8 @@ void usb_class_received(uint8_t ep, const uint8_t *data, uint16_t len)
 void usb_class_sent(uint8_t ep)
 {
     if (ep == EP_IN) {
+        port.tx_tail += port.tx_inflight;
+        port.tx_inflight = 0;
         port.tx_busy = false;
         kick_tx();
     }
@@ -195,6 +201,10 @@ void usb_class_sent(uint8_t ep)
 void usb_class_halt_cleared(uint8_t ep)
 {
     if (ep == EP_IN) {
+        if (port.tx_busy && port.tx_inflight == 0u) {
+            port.tx_zlp = true; /* it was the empty packet */
+        }
+        port.tx_inflight = 0;
         port.tx_busy = false;
         kick_tx();
     } else if (ep == EP_OUT) {
