@@ -74,7 +74,9 @@ void pwr_standby_enter(uint32_t pins)
     CHIP_PWR_WAKEUP_ENABLE(pins);
 #else
     /* L5, G0, G5 (ES0418 2.2.2): enabling a pin can itself set its flag, so the
-     * flags are cleared after it. */
+     * flags are cleared after it. The enables survive Standby: pins of an
+     * earlier call go off first. */
+    CHIP_PWR_WAKEUP_DISABLE(CHIP_WAKEUP_PINS & ~(uint32_t)(pins));
     CHIP_PWR_WAKEUP_ENABLE(pins);
     CHIP_PWR_CLEAR_WAKEUP();
 #endif

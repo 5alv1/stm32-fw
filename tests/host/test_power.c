@@ -126,6 +126,10 @@ int main(void)
     trace[0] = 0;
 #ifdef CHIP_PWR_CLEAR_BEFORE_ENABLE
     PWR->CSR |= EWUP_BITS; /* left on by an earlier call */
+#elif defined(STM32G564xx)
+    PWR->WUCR |= 2u;
+#else
+    PWR->CR3 |= 2u; /* WKUP2, left on by an earlier call */
 #endif
     sim_wfi = in_standby;
     SysTick->CTRL = SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
@@ -141,6 +145,11 @@ int main(void)
     CHECK(!(PWR->CSR & EWUP_BITS & ~EWUP_PIN1));
 #else
     CHECK(trace_len == 2u && trace[0] == 'E' && trace[1] == 'C');
+#ifdef STM32G564xx
+    CHECK((PWR->WUCR & CHIP_WAKEUP_PINS) == PWR_WKUP(1));
+#else
+    CHECK((PWR->CR3 & CHIP_WAKEUP_PINS) == PWR_WKUP(1));
+#endif
 #endif
     return 0;
 }

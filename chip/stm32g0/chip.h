@@ -117,6 +117,7 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 /* Bit n-1 stands for pin WKUPn. */
 #define CHIP_WAKEUP_PINS          0x3Bu
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->CR3 |= (uint32_t)(m))
+#define CHIP_PWR_WAKEUP_DISABLE(m) (PWR->CR3 &= ~(uint32_t)(m))
 
 /* flash (flash.h) ------------------------------------------------------- */
 #define FW_FLASH_VERSION 3

@@ -160,6 +160,7 @@ static inline void chip_flash_for_hsi(void)
 /* Bit n-1 stands for pin WKUPn; there is no WKUP3. */
 #define CHIP_WAKEUP_PINS          0xFBu
 #define CHIP_PWR_WAKEUP_ENABLE(m) (PWR->WUCR |= (uint32_t)(m))
+#define CHIP_PWR_WAKEUP_DISABLE(m) (PWR->WUCR &= ~(uint32_t)(m))
 
 /* flash (flash.h) ------------------------------------------------------- */
 #define FW_FLASH_VERSION 4

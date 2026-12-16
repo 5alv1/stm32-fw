@@ -134,7 +134,7 @@ static void interrupt(void)
 {
     uint32_t istr = LL_USB->ISTR;
     if (istr & USB_ISTR_RESET) {
-        LL_USB->ISTR = ~USB_ISTR_RESET;
+        LL_USB->ISTR = ~(USB_ISTR_RESET | USB_ISTR_SUSP); /* a SUSP from before it is stale */
         new_address = 0u;
         address_pending = false;
         for (uint32_t n = 0; n < EP_COUNT; n++) {

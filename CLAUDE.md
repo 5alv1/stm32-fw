@@ -274,10 +274,33 @@ two boots, a 70000 s wake-up setting, ADC overrun recovery, DAC at 110 MHz, RNG
 and Standby. Not run: a real Stop on the L552 (only the secure image can), the
 new I2C data hold against a device, and `RNG_HTCR` reads back 0 on the L552.
 
+**After HAL review rounds 2-5** (2026-12-16; independent comparisons with ST's
+HAL/LL, manuals and errata): the same F030 and L552 runs pass with GCC and clang,
+plus SHA-256 block boundaries, flash writes at 16 MHz on the L552, UART DMA
+followed by SPI DMA on the F030, `rtc_set` with a wake-up armed on the F030, and
+`rng_read` after a real Stop 2 on the L552 (entered by the test itself:
+`pwr_stop` is not in the non-secure image).
+
 **Not verified:** USB on any chip; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
 real device (only NACK and MISO levels were seen). Check first on the G5:
 `adc_v3` calibration sequence and `spi_v3`, both written from headers only, and
 that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
+
+**Open questions that need hardware**, from the reviews:
+- G5: whether `RCC_RTCCR.RTCDRST` erases SRAM1/2 (RM0514 Table 35 reads that
+  way). Test before `rtc_init` ever changes the RTC clock source on a G564.
+- G5: whether `RNG_SR.SECS` reads 1 during the start-up tests (`rng_read` would
+  then fail), and seed-error recovery without ST's oscillator masking (ES0656 2.9.1).
+- G5: a previously secured RTC stays secure across resets; `tz.c` does not release it.
+- USB, first connection: enumeration with endpoint 0's VALID/NAK handling, and
+  clear-halt arriving together with a finished bulk packet (a packet can be
+  duplicated or lost in that window). After Stop, USB needs `chip_usb_enable()`.
+
+**Known limits, not fixed:** 400 kHz I2C with a kernel clock under 10 MHz (ES0219
+2.8.5: always on the F030's I2C1); LPUART at a non-integer clock/baud ratio
+between 3 and 4 (ES0448 2.15.1); `CFG_TICK_HZ` of 10 or less shortens the I/O
+timeouts to one tick; a custom L5 board with an HSE above 26 MHz is accepted in
+voltage range 2.
 
 Hardware bring-up of a board that has not run yet (G564RE first): check
 OpenOCD/probe-rs support, flash, expect the banner on `./fw monitor` at 115200,
