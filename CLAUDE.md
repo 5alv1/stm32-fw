@@ -29,7 +29,8 @@ make BOARD=<b> TZ=1 V=1        # raw build with full command lines
 `tools/selfcheck.sh` must end with `ALL CHECKS PASSED` before you call work done.
 It builds every board and TZ variant (warnings count as failures), checks every
 vector table, checks the TrustZone instructions and veneers, and runs
-`clangd --check` on every `.c`/`.h` file (zero diagnostics allowed).
+`clangd --check` on every `.c`/`.h` file (no errors allowed; `--check` does not
+print warning-level diagnostics, so those are caught only by the builds).
 
 Hardware commands (`flash`, `debug`, `monitor`, `provision-tz`) need a
 connected board. Never run `./fw provision-tz --yes` or `./fw erase` unless the

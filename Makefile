@@ -132,7 +132,13 @@ $(1)_OBJS := $$(addprefix $$($(1)_DIR)/,$$(patsubst %.c,%.o,$(3))) $$($(1)_DIR)/
 $(1)_ELF  := $(OUT)/$(1).elf
 $(1)_CFLAGS := $(CFLAGS) -DFW_WORLD=FW_WORLD_$(2) $(4)
 
-$$($(1)_DIR)/%.o: $(ROOT)/%.c | vendor-check libs-check
+# .flags changes only when a flag, the toolchain or the TrustZone split does, so
+# that objects and the linker script of another configuration are rebuilt.
+$$($(1)_DIR)/.flags: FORCE
+	$$(shell mkdir -p $$(@D))$$(file >$$@.new,$$(CC) $$($(1)_CFLAGS) $(LDFLAGS) $(5))
+	@cmp -s $$@.new $$@ || cp $$@.new $$@
+
+$$($(1)_DIR)/%.o: $(ROOT)/%.c $$($(1)_DIR)/.flags | vendor-check libs-check
 	$$(call say,CC,$$<)
 	@mkdir -p $$(@D)
 	$(Q)$$(CC) $$($(1)_CFLAGS) -c $$< -o $$@
@@ -142,11 +148,11 @@ $$($(1)_DIR)/vectors.c: $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) | ven
 	@mkdir -p $$(@D)
 	$(Q)python3 -I $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) $$@
 
-$$($(1)_DIR)/vectors.o: $$($(1)_DIR)/vectors.c
+$$($(1)_DIR)/vectors.o: $$($(1)_DIR)/vectors.c $$($(1)_DIR)/.flags
 	$$(call say,CC,$$<)
 	$(Q)$$(CC) $$($(1)_CFLAGS) -c $$< -o $$@
 
-$$($(1)_DIR)/link.ld: $(ROOT)/core/link.ld.in $(ROOT)/boards/$(BOARD)/board.mk
+$$($(1)_DIR)/link.ld: $(ROOT)/core/link.ld.in $(ROOT)/boards/$(BOARD)/board.mk $$($(1)_DIR)/.flags
 	$$(call say,LDS,$$@)
 	@mkdir -p $$(@D)
 	$(Q)$$(CC) -E -P -x c $(5) $$< -o $$@
@@ -210,7 +216,8 @@ host-test: vendor-check
 host-flags:
 	@echo $(HOSTCC) $(subst ",\",$(HOST_FLAGS))
 
-.PHONY: host-test host-flags
+.PHONY: host-test host-flags FORCE
+FORCE:
 .PHONY: all clean distclean vendor vendor-check libs-check info format
 .DEFAULT_GOAL := all
 

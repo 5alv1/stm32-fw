@@ -47,7 +47,11 @@ def parse(path):
         return libs
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
-            words = line.split("#", 1)[0].split() if line.lstrip().startswith("#") else line.split()
+            words = line.split()
+            for i, word in enumerate(words):
+                if word.startswith("#"):  # a comment, also after an entry
+                    words = words[:i]
+                    break
             if not words:
                 continue
             where = f"{path}:{n}"
