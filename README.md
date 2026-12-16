@@ -92,7 +92,7 @@ variable, then `fw.env`, then the default.
 |---|---|---|
 | `FW_BOARD` | `nucleo_f030r8` | board directory under `boards/` |
 | `FW_TZ` | `0` | `1` = TrustZone build (secure + non-secure images) |
-| `FW_TOOLCHAIN` | `gcc` | `gcc` (arm-none-eabi) or `clang` (clang + lld) |
+| `FW_TOOLCHAIN` | `gcc` | `gcc` (arm-none-eabi) or `clang` (clang + lld; links no compiler runtime, so 64-bit division, and on Cortex-M0 64-bit multiplication, need gcc) |
 | `FW_PROBE` | `openocd` | `openocd`, `stlink` (stlink-tools), `probe-rs` |
 | `FW_GDB` | `gdb` | debugger executable (see below) |
 | `FW_GDB_FLAGS` | `-q` | extra debugger arguments |

@@ -1,7 +1,7 @@
 /* chip/stm32g5/chip.h - STM32G5 family facts and clock-tree derivation.
  *
  * The chip resets on HSI at 64 MHz. Any other frequency goes through PLL1:
- * source / M (1..16 MHz) * N (VCO 128..560 MHz) / P (even) = SYSCLK, up to
+ * source / M (2..16 MHz) * N (VCO 128..560 MHz) / P (even) = SYSCLK, up to
  * 280 MHz. Voltage scale, wait states and programming delay follow from HCLK
  * (tables in ST's stm32g5xx_hal_rcc.h and stm32g5xx_ll_flash.h).
  */
@@ -66,16 +66,23 @@
 #define CLK_VOS_RANGE   (HCLK_HZ > 220000000u ? 0u : 1u)
 /* One wait state per 34 MHz in range 1, per 42 MHz in range 0. */
 #define CLK_FLASH_WS    ((HCLK_HZ - 1u) / (CLK_VOS_RANGE == 0u ? 42000000u : 34000000u))
-/* FLASH_ACR.WRHIGHFREQ */
-#define CLK_FLASH_DELAY (HCLK_HZ <= 84000000u ? 0u : HCLK_HZ <= 168000000u ? 1u \
-                         : HCLK_HZ <= 252000000u ? 2u : 3u)
+/* FLASH_ACR.WRHIGHFREQ: the thresholds depend on the voltage range (RM0514
+ * Table 39). */
+#define CLK_FLASH_DELAY                                                  \
+    (CLK_VOS_RANGE == 0u                                                 \
+         ? (HCLK_HZ <= 84000000u ? 0u : HCLK_HZ <= 168000000u ? 1u        \
+            : HCLK_HZ <= 252000000u ? 2u : 3u)                            \
+         : (HCLK_HZ <= 68000000u ? 0u : HCLK_HZ <= 137000000u ? 1u        \
+            : HCLK_HZ <= 205000000u ? 2u : 3u))
 /* ADC kernel clock = HCLK / CLK_ADC_DIV (RCC_CCIPR5.ADCDIV). */
 #define CLK_ADC_DIV     (HCLK_HZ <= CHIP_ADC_MAX ? 1u : HCLK_HZ <= 2u * CHIP_ADC_MAX ? 2u : 4u)
 
 FW_STATIC_ASSERT(SYSCLK_HZ <= CHIP_SYSCLK_MAX, "STM32G5: SYSCLK above 280 MHz");
 #if CLK_USE_PLL
 FW_STATIC_ASSERT(CFG_PLL_M >= 1u && CFG_PLL_M <= 63u, "PLL1M out of range 1..63");
-FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 1000000u && CLK_PLL_REF_HZ <= 16000000u, "PLL input out of 1-16 MHz");
+FW_STATIC_ASSERT(CLK_PLL_REF_HZ >= 2000000u,
+                 "PLL1 input below 2 MHz needs PLL1VCOSEL=1 (RM0514 Table 116), which is not implemented: lower CFG_PLL_M");
+FW_STATIC_ASSERT(CLK_PLL_REF_HZ <= 16000000u, "PLL input above 16 MHz: raise CFG_PLL_M");
 FW_STATIC_ASSERT(CFG_PLL_P >= 2u && CFG_PLL_P <= 128u && CFG_PLL_P % 2u == 0u, "PLL1P must be even, 2..128");
 FW_STATIC_ASSERT(CFG_PLL_N >= 4u && CFG_PLL_N <= 512u, "PLL1N out of range 4..512");
 FW_STATIC_ASSERT(CLK_VCO_HZ >= CHIP_VCO_MIN && CLK_VCO_HZ <= CHIP_VCO_MAX, "PLL VCO out of range");
@@ -340,7 +347,8 @@ static inline void chip_usb_enable(void)
         RNG->NSCR = RNG_CAND_NIST_NSCR_VALUE;         \
         RNG->HTCR[0] = RNG_CAND_NIST_HTCR_VALUE;      \
     } while (0)
-/* Kernel clock: HSI48. */
+/* Kernel clock: HSI48. Entering Stop clears HSI48ON (RM0514). */
+#define CHIP_RNG_KERNEL_ON() (RCC->CR & RCC_CR_HSI48ON)
 #define RNG_CLK_ENABLE()                        \
     do {                                        \
         RCC->CR |= RCC_CR_HSI48ON;              \

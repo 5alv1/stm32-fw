@@ -26,6 +26,9 @@ if (adc_init(ADC_ADC1) == FW_OK && adc_read(ADC1, 4u, &raw) == FW_OK) {
   `CFG_IO_TIMEOUT_MS`, `FW_ERR_TIMEOUT` on failure) for `CCRDY`, since the
   start bit is ignored before it. The same channel again writes nothing and
   waits for nothing.
+- L552: a conversion more than 1 ms after the previous one (or after the
+  calibration) can be wrong (ES0448 2.6.7), so `adc_read` converts twice and
+  returns the second result. It takes twice as long.
 - The result is relative to the analog supply: `raw * VREF / 4095`.
 
 Instance: `ADC_ADC1`.
@@ -34,6 +37,10 @@ Instance: `ADC_ADC1`.
 
 `adc_start_dma` for continuous conversion, see [DMA](dma.md).
 
+- L552: the first sample after `adc_start_dma` can be wrong (ES0448 2.6.7, see
+  above) and is not removed: ignore `buf[0]` of the first pass. The samples
+  after it follow each other closely; a sampling rate below 1 kHz would bring
+  the erratum back, but continuous mode does not run that slowly.
 - `adc_init` on an ADC that is already on changes nothing, so it does not
   interrupt a stream.
 - F4: `adc_stop_dma` switches the ADC off and on again, which ends the

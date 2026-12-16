@@ -34,6 +34,10 @@ oscillator's error (below) comes on top. The wake-up that ends Standby never rea
 handler (the chip resets); the next `rtc_init` clears it. Call `rtc_init` after
 a reset before going to Standby again, or the flag left behind ends it at once.
 
+`rtc_set` while a wake-up is pending does not move it. On the F030, where the
+alarm holds a time of day, `rtc_set` rewrites the alarm so that the same number
+of whole seconds remains on the new clock.
+
 The LSI is the default clock source and is not accurate: expect a few percent,
 and up to tens of percent on the F030. A board with a 32.768 kHz crystal can
 set `CFG_RTC_CLOCK RTC_CLK_LSE`; changing the source resets the backup domain,

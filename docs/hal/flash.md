@@ -48,6 +48,20 @@ with `make FLASH_STORAGE=0x2000`. Use whole erase units.
   take seconds (F4 sectors): feed a watchdog first and allow for it.
 - A reset or power loss during an erase or write leaves partial data. Store a
   checksum, or keep two copies in two pages.
+- **G0, L5, G5: a torn write can fault on read.** These flashes have ECC. A
+  power loss or reset in the middle of programming a flash word (or of an erase)
+  can leave a double ECC error there, and reading that word raises an NMI
+  (RM0444, RM0438, RM0514 7.9.10), in `flash_read` or any other load, before
+  your code has a byte to check a checksum against. It happens again after
+  every reset, so a program that reads its settings at boot stays down. If the
+  data must survive power cuts, define `NMI_Handler` (the default one does not
+  return): when `ECCD` is set (`FLASH->ECCR` on G0 and L5, also `ECCD2` on L5;
+  `FLASH->ECCDETR` on G5), clear it by writing 1, note it in a `volatile` flag
+  and return; on G5 also invalidate the instruction cache. Clear the flag before
+  reading a copy and check it after: if it is set, drop that copy, use the other
+  one and erase the bad page. An NMI without `ECCD` is something else (the clock
+  security system, for one). With TrustZone the NMI is taken by the secure image
+  unless that has handed it over (`SCB_AIRCR.BFHFNMINS`). F0 and F4 have no ECC.
 - Flash wears out: the datasheet gives the erase cycles (typically 10 000). Do
   not write in a fast loop.
 - F4 programs 32 bits at a time, which needs a supply of at least 2.7 V.

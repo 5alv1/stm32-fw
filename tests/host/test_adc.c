@@ -14,6 +14,7 @@ static bool stuck_ccrdy; /* the channel configuration never completes */
 static uint32_t seen_sel;
 #endif
 static bool calibrating = true;
+static uint32_t conversions;
 
 static void hw(void)
 {
@@ -54,7 +55,12 @@ static void hw(void)
     if (ADC1->CR & ADC_CR_ADSTART) {
         HW(ADC1->CR) &= ~ADC_CR_ADSTART;
         HW(ADC1->ISR) |= ADC_ISR_EOC;
+#ifdef CHIP_ADC_DISCARD_FIRST
+        HW(ADC1->DR) = conversions & 1u ? 0x123u : 0xBADu; /* the first of each pair is wrong */
+#else
         HW(ADC1->DR) = 0x123u;
+#endif
+        conversions++;
     }
 }
 
@@ -71,6 +77,11 @@ int main(void)
     calibrating = false;
 
     CHECK(adc_read(ADC1, 3u, &v) == FW_OK && v == 0x123u);
+#ifdef CHIP_ADC_DISCARD_FIRST
+    CHECK(conversions == 2u);
+#else
+    CHECK(conversions == 1u);
+#endif
 #ifdef ADC_ISR_CCRDY
     /* The same channel again writes nothing and waits for nothing. */
     HW(ADC1->ISR) = 0;

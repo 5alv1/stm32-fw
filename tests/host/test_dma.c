@@ -260,6 +260,34 @@ int main(void)
     flags(UART_USART1_TX_DMA, 0);
     CHECK(got_calls == 1u && got_events == (DMA_EV_HALF | DMA_EV_DONE));
     CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK); /* the handler took the flags */
+    /* dma_events() and dma_wait() get to the flags before the interrupt does:
+     * the handler is still owed the event, once, and its interrupt is pended. */
+    {
+        IRQn_Type irq = dma_ll_irqn(UART_USART1_TX_DMA);
+        CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+        flags(UART_USART1_TX_DMA, DMA_EV_HALF);
+        NVIC->ISPR[(uint32_t)irq >> 5] = 0;
+        CHECK(dma_events(UART_USART1_TX_DMA) == DMA_EV_HALF);
+        flags(UART_USART1_TX_DMA, 0);
+        CHECK(NVIC->ISPR[(uint32_t)irq >> 5] & (1u << ((uint32_t)irq & 31u)));
+        flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+        CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+        flags(UART_USART1_TX_DMA, 0);
+        TX_ISR();
+        CHECK(got_calls == 2u && got_events == (DMA_EV_HALF | DMA_EV_DONE));
+        TX_ISR();
+        CHECK(got_calls == 2u);
+        /* A new start owes nothing of the old transfer. */
+        CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+        flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+        CHECK(dma_events(UART_USART1_TX_DMA) == DMA_EV_DONE);
+        flags(UART_USART1_TX_DMA, 0);
+        CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 8u, DMA_TO_PERIPH | DMA_MEM_INC) == FW_OK);
+        TX_ISR();
+        CHECK(got_calls == 2u);
+        dma_stop(UART_USART1_TX_DMA);
+        flags(UART_USART1_TX_DMA, 0);
+    }
     dma_on_event(UART_USART1_TX_DMA, 2u, NULL);
 
     /* ---- receive ----------------------------------------------------- */

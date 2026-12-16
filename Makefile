@@ -132,10 +132,11 @@ $(1)_OBJS := $$(addprefix $$($(1)_DIR)/,$$(patsubst %.c,%.o,$(3))) $$($(1)_DIR)/
 $(1)_ELF  := $(OUT)/$(1).elf
 $(1)_CFLAGS := $(CFLAGS) -DFW_WORLD=FW_WORLD_$(2) $(4)
 
-# .flags changes only when a flag, the toolchain or the TrustZone split does, so
-# that objects and the linker script of another configuration are rebuilt.
+# .flags changes only when a flag, the toolchain, the TrustZone split, the device
+# header or the list of objects does, so that what was built from another
+# configuration (or with a source file that is gone) is rebuilt.
 $$($(1)_DIR)/.flags: FORCE
-	$$(shell mkdir -p $$(@D))$$(file >$$@.new,$$(CC) $$($(1)_CFLAGS) $(LDFLAGS) $(5))
+	$$(shell mkdir -p $$(@D))$$(file >$$@.new,$$(CC) $$($(1)_CFLAGS) $(LDFLAGS) $(5) $(DEVICE_HEADER_PATH) $$($(1)_OBJS))
 	@cmp -s $$@.new $$@ || cp $$@.new $$@
 
 $$($(1)_DIR)/%.o: $(ROOT)/%.c $$($(1)_DIR)/.flags | vendor-check libs-check
@@ -143,7 +144,7 @@ $$($(1)_DIR)/%.o: $(ROOT)/%.c $$($(1)_DIR)/.flags | vendor-check libs-check
 	@mkdir -p $$(@D)
 	$(Q)$$(CC) $$($(1)_CFLAGS) -c $$< -o $$@
 
-$$($(1)_DIR)/vectors.c: $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) | vendor-check
+$$($(1)_DIR)/vectors.c: $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) $$($(1)_DIR)/.flags | vendor-check
 	$$(call say,GEN,$$@)
 	@mkdir -p $$(@D)
 	$(Q)python3 -I $(ROOT)/tools/gen_vectors.py $(DEVICE_HEADER_PATH) $$@
@@ -157,7 +158,7 @@ $$($(1)_DIR)/link.ld: $(ROOT)/core/link.ld.in $(ROOT)/boards/$(BOARD)/board.mk $
 	@mkdir -p $$(@D)
 	$(Q)$$(CC) -E -P -x c $(5) $$< -o $$@
 
-$$($(1)_ELF): $$($(1)_OBJS) $$($(1)_DIR)/link.ld $(7) $(LIB_MANIFEST) | libs-check
+$$($(1)_ELF): $$($(1)_OBJS) $$($(1)_DIR)/link.ld $$($(1)_DIR)/.flags $(7) $(LIB_MANIFEST) | libs-check
 	$$(call say,LD,$$@)
 	$(Q)$$(CC) $(LDFLAGS) -T$$($(1)_DIR)/link.ld -Wl,-Map=$(OUT)/$(1).map $$($(1)_OBJS) $(6) $(LDLIBS) -o $$@
 	$(Q)$$(OBJCOPY) -O ihex $$@ $(OUT)/$(1).hex

@@ -40,6 +40,9 @@ void Default_Handler(void); /* generated vectors.c */
 
 static void timer_dispatch(TIM_TypeDef *t, unsigned slot)
 {
+    if (!(t->DIER & TIM_DIER_UIE)) {
+        return; /* timer_stop() while the interrupt was already pending */
+    }
     void (*fn)(void) = handlers[slot];
     if (!fn) {
         Default_Handler(); /* enabled, but nobody handles it */

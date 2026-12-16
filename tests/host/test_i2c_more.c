@@ -40,6 +40,22 @@ static void check_cr2(size_t len, bool read)
     CHECK(wlog_val(&I2C1->CR2, k) & I2C_CR2_STOP);
 }
 
+/* ES0219 2.8.7: byte 254 is read late, so TCR is up and byte 255 is held back
+ * until NBYTES is reloaded. One millis() call per wait: the BUSY wait, then one
+ * per byte. */
+static unsigned waits;
+static void late_reader(void)
+{
+    waits++;
+    if (waits <= 255u) {
+        HW(I2C1->ISR) = I2C_ISR_RXNE;
+    } else if (I2C1->CR2 & I2C_CR2_RELOAD) {
+        HW(I2C1->ISR) = I2C_ISR_TCR;
+    } else {
+        HW(I2C1->ISR) = I2C_ISR_RXNE | I2C_ISR_TC | I2C_ISR_STOPF;
+    }
+}
+
 int main(void)
 {
     static const size_t lens[] = {1u, 255u, 256u, 300u, 510u, 511u};
@@ -65,6 +81,13 @@ int main(void)
         CHECK(i2c_read(I2C1, ADDR, buf, len) == FW_OK);
         check_cr2(len, true);
     }
+
+    HW(I2C1->ISR) = 0;
+    wlog_clear();
+    sim_hw = late_reader;
+    CHECK(i2c_read(I2C1, ADDR, buf, 256u) == FW_OK);
+    sim_hw = NULL;
+    check_cr2(256u, true);
     return 0;
 }
 

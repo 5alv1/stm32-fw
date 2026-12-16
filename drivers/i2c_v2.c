@@ -22,12 +22,16 @@ static void i2c_reset(I2C_TypeDef *i2c)
 /* Wait for an ISR flag, turning NACK and bus errors into a status. */
 static enum fw_status wait_isr(I2C_TypeDef *i2c, uint32_t flag)
 {
-    enum fw_status r =
-        fw_wait_set(&i2c->ISR, flag | I2C_ISR_NACKF | I2C_ISR_BERR | I2C_ISR_ARLO);
+    enum fw_status r = fw_wait_set(&i2c->ISR, flag | I2C_ISR_NACKF | I2C_ISR_ARLO);
+    /* BERR can be set spuriously in master mode, and the transfer goes on: it
+     * is cleared and nothing else (ES0219 2.8.6, ES0448 2.13.2, ES0656 2.13.2). */
+    if (i2c->ISR & I2C_ISR_BERR) {
+        i2c->ICR = I2C_ICR_BERRCF;
+    }
     if (r == FW_OK) {
         if (i2c->ISR & I2C_ISR_NACKF) {
             r = FW_ERR_NACK;
-        } else if (i2c->ISR & (I2C_ISR_BERR | I2C_ISR_ARLO)) {
+        } else if (i2c->ISR & I2C_ISR_ARLO) {
             r = FW_ERR_BUS;
         }
     }
@@ -57,6 +61,23 @@ static enum fw_status phase(I2C_TypeDef *i2c, uint8_t addr, uint8_t *p, size_t l
 
     i2c->CR2 = cr2 | nbytes_bits(len) | I2C_CR2_START;
     while (len) {
+        if (read && chunk == 1u && len > 1u) {
+            /* ES0219 2.8.7: if byte N-1 was read after TCR came up, byte N
+             * stays in the shift register until NBYTES is reloaded, so RXNE
+             * would never come. Reload first; byte N belongs to the old count.
+             * Not covered: N-1 read in the four APB clocks before TCR loses
+             * byte N for good (the read then ends in FW_ERR_TIMEOUT). */
+            r = wait_isr(i2c, I2C_ISR_RXNE | I2C_ISR_TCR);
+            if (r != FW_OK) {
+                return r;
+            }
+            uint32_t isr = i2c->ISR;
+            if ((isr & I2C_ISR_TCR) && !(isr & I2C_ISR_RXNE)) {
+                size_t rest = len - 1u;
+                i2c->CR2 = cr2 | nbytes_bits(rest);
+                chunk = 1u + (rest > CHUNK_MAX ? CHUNK_MAX : (uint32_t)rest);
+            }
+        }
         r = wait_isr(i2c, read ? I2C_ISR_RXNE : I2C_ISR_TXIS);
         if (r != FW_OK) {
             return r;

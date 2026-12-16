@@ -1103,6 +1103,9 @@ def cmd_monitor(a):
             r, _, _ = select.select([fd, stdin] if interactive else [fd], [], [])
             if fd in r:
                 data = os.read(fd, 1024)
+                if not data:              # readable with nothing to read: hung up
+                    note(f"{port} went away")
+                    break
                 os.write(sys.stdout.fileno(), data.replace(b"\n", b"\r\n") if interactive else data)
             if interactive and stdin in r:
                 ch = os.read(stdin, 64)

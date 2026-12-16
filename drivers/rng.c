@@ -50,6 +50,12 @@ static void restart(void)
 
 enum fw_status rng_read(void *buf, size_t len)
 {
+    if (!CHIP_RNG_KERNEL_ON()) { /* switched off by Stop */
+        RNG_CLK_ENABLE();
+        /* The clock check needs a moment to see it; a fault that stays is
+         * reported below. */
+        (void)fw_wait_clear(&RNG->SR, RNG_SR_CECS);
+    }
     uint8_t *out = buf;
     enum fw_status status = FW_OK;
     size_t done = 0;

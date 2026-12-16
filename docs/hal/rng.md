@@ -21,6 +21,9 @@ On the L552 the generator does not work in voltage range 2 (datasheet DS12737,
 is a build error unless `CFG_SYSCLK_HZ` is above 26 MHz. The hash unit has no
 such restriction.
 
+The kernel clock is HSI48, which `pwr_stop` leaves off; `rng_read` switches it
+on again when needed, so there is nothing to do after Stop.
+
 On a fault (SECS or CECS set, or a word read across a fault) `rng_read` returns
 `FW_ERR_ENTROPY`, zeroes the buffer and restarts the generator for the next call,
 resetting the conditioning up to four times while the seed error persists

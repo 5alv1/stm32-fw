@@ -28,14 +28,20 @@ void i2c_setup(I2C_TypeDef *i2c, uint32_t timing)
 /* Wait for an SR1 flag, turning error flags into a status. */
 static enum fw_status wait_sr1(I2C_TypeDef *i2c, uint32_t flag)
 {
-    enum fw_status r = fw_wait_set(&i2c->SR1, flag | I2C_SR1_AF | I2C_SR1_BERR | I2C_SR1_ARLO);
+    enum fw_status r = fw_wait_set(&i2c->SR1, flag | I2C_SR1_AF | I2C_SR1_ARLO);
+    /* BERR can be set spuriously in master mode, and the transfer goes on: it
+     * is cleared and nothing else (F4 errata, "Spurious bus error detection"). */
+    uint32_t sr1 = i2c->SR1;
+    if (sr1 & I2C_SR1_BERR) {
+        i2c->SR1 = ~I2C_SR1_BERR;
+    }
     if (r != FW_OK) {
         return r;
     }
-    if (i2c->SR1 & I2C_SR1_AF) {
+    if (sr1 & I2C_SR1_AF) {
         return FW_ERR_NACK;
     }
-    return (i2c->SR1 & (I2C_SR1_BERR | I2C_SR1_ARLO)) ? FW_ERR_BUS : FW_OK;
+    return (sr1 & I2C_SR1_ARLO) ? FW_ERR_BUS : FW_OK;
 }
 
 /* START (or repeated START) and the address byte; ADDR is left set. */

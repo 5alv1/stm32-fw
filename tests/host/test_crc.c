@@ -34,7 +34,9 @@ int main(void)
     static _Alignas(4) uint8_t buf[16] = "xxx123456789";
     CHECK(crc32(buf + 3, 9u) == ~CRC->DR);
     CHECK(CRC->DR == 0x39383736u); /* the last word, "6789" */
-    CHECK(CRC->CR == (CRC_CR_REV_OUT | 1u << CRC_CR_REV_IN_Pos));
+    /* REV_OUT is bit 7 alone (bit 8 too would be "no reversal" on the G5),
+     * REV_IN = 01 in bits 6:5. */
+    CHECK(CRC->CR == 0xA0u);
     crc32(buf + 4, 3u);
     CHECK((CRC->DR & 0xFFu) == '4'); /* the last byte written alone */
 #endif

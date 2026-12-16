@@ -24,8 +24,20 @@ All return `enum fw_status`:
 | Result | Meaning |
 |---|---|
 | `FW_ERR_NACK` | No device answered, or it refused a byte |
-| `FW_ERR_BUS` | Bus error or lost arbitration; the driver reset the peripheral |
+| `FW_ERR_BUS` | Lost arbitration; the driver reset the peripheral |
 | `FW_ERR_TIMEOUT` | Stuck bus or clock stretched too long; the driver reset the peripheral |
+
+A bus error flag alone does not end a transfer: ST's errata say the controller
+raises it spuriously in master mode (ES0219, ES0448, ES0656, ES0287), so the
+driver clears it and goes on. A real one that stops the transfer shows up as
+`FW_ERR_TIMEOUT`; lost arbitration is still `FW_ERR_BUS`.
+
+Reads over 255 bytes on F0, G0, G5 and L5 are split with the block's reload
+mode. ES0219 2.8.7 (F030): if the driver reads byte 254 of a part only after
+byte 255 has arrived, byte 255 is held back; the driver reloads and goes on. If
+that read falls in the four APB clocks before byte 255 completes, the byte is
+lost and the call returns `FW_ERR_TIMEOUT`. Where that matters, read in calls of
+at most 255 bytes.
 
 ## Examples
 

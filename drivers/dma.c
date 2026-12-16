@@ -7,6 +7,9 @@
 
 static volatile uint32_t seen[SLOTS];
 static volatile dma_fn handlers[SLOTS];
+/* Events dma_events() took off a channel that has a handler: the flags are
+ * cleared by then, so dispatch() hands them over from here. */
+static volatile uint32_t owed[SLOTS];
 static struct {
     volatile uint32_t *reg;
     uint32_t mask;
@@ -51,6 +54,7 @@ enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem,
     __disable_irq();
     dma_ll_clear(route);
     seen[SLOT(route)] = 0;
+    owed[SLOT(route)] = 0;
     __set_PRIMASK(primask);
     __DMB(); /* what the CPU wrote to the buffer is in memory */
     return dma_ll_start(route, periph, mem, count, flags, handlers[SLOT(route)] != NULL);
@@ -60,7 +64,12 @@ uint32_t dma_events(uint32_t route)
 {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    seen[SLOT(route)] |= dma_ll_take_events(route);
+    uint32_t taken = dma_ll_take_events(route);
+    seen[SLOT(route)] |= taken;
+    if (taken && handlers[SLOT(route)]) {
+        owed[SLOT(route)] |= taken;
+        NVIC_SetPendingIRQ(dma_ll_irqn(route)); /* its own request may be gone with the flags */
+    }
     uint32_t events = seen[SLOT(route)];
     __set_PRIMASK(primask);
     return events;
@@ -109,6 +118,7 @@ void (dma_on_event)(uint32_t route, uint32_t priority, dma_fn handler)
         /* Without this a running transfer keeps interrupting, with nobody to
          * clear its flags. The NVIC line may serve other channels: it stays. */
         dma_ll_irq_off(route);
+        owed[SLOT(route)] = 0;
     }
     handlers[SLOT(route)] = handler;
     if (handler) {
@@ -127,9 +137,13 @@ static void dispatch(unsigned ctrl, unsigned first, unsigned last)
         if (!fn) {
             continue;
         }
-        uint32_t events = dma_ll_take_events(route);
+        uint32_t primask = __get_PRIMASK(); /* against dma_events() in a higher handler */
+        __disable_irq();
+        uint32_t events = dma_ll_take_events(route) | owed[SLOT(route)];
+        owed[SLOT(route)] = 0;
+        seen[SLOT(route)] |= events;
+        __set_PRIMASK(primask);
         if (events) {
-            seen[SLOT(route)] |= events;
             fn(events);
         }
     }

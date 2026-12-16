@@ -3,6 +3,7 @@
 #include "sim.h"
 
 #if FW_I2C_VERSION == 2
+#include "wlog.h"
 
 #define FIELD(t, name) (((t) & I2C_TIMINGR_##name##_Msk) >> I2C_TIMINGR_##name##_Pos)
 
@@ -69,8 +70,17 @@ int main(void)
     probe_isr = I2C_ISR_NACKF | I2C_ISR_STOPF;
     CHECK(i2c_write(I2C1, 0x49, NULL, 0) == FW_ERR_NACK);
     CHECK(I2C1->ICR == (I2C_ICR_NACKCF | I2C_ICR_STOPCF));
-    probe_isr = I2C_ISR_BERR;
+    probe_isr = I2C_ISR_ARLO;
     CHECK(i2c_write(I2C1, 0x49, NULL, 0) == FW_ERR_BUS);
+    /* BERR is spurious in master mode (errata): cleared, and the transfer goes
+     * on to its STOPF. */
+    wlog_watch(&I2C1->ICR);
+    wlog_clear();
+    probe_isr = I2C_ISR_BERR | I2C_ISR_STOPF;
+    CHECK(i2c_write(I2C1, 0x48, NULL, 0) == FW_OK);
+    CHECK(wlog_count(&I2C1->ICR) == 2u);
+    CHECK(wlog_val(&I2C1->ICR, 0) == I2C_ICR_BERRCF && wlog_val(&I2C1->ICR, 1) == I2C_ICR_STOPCF);
+    mprotect((void *)((uintptr_t)I2C1 & ~0xFFFul), 0x1000, PROT_READ | PROT_WRITE);
     /* A real write is not an AUTOEND transfer: the STOP is requested after TC. */
     probe_isr = I2C_ISR_TXIS | I2C_ISR_TC | I2C_ISR_STOPF;
     CHECK(i2c_write(I2C1, 0x48, "x", 1u) == FW_OK);
@@ -82,10 +92,26 @@ int main(void)
 
 #else
 
+static uint32_t next_sr1;
+
+static void bus(void)
+{
+    HW(I2C1->SR1) = next_sr1;
+    next_sr1 &= ~I2C_SR1_BERR; /* raised once */
+}
+
 int main(void)
 {
     i2c_init(I2C_I2C1, 400000u);
     CHECK(I2C1->CR1 & I2C_CR1_PE);
+    /* BERR is spurious in master mode (errata): the probe succeeds. */
+    HW(I2C1->SR2) = 0;
+    sim_hw = bus;
+    next_sr1 = I2C_SR1_SB | I2C_SR1_ADDR | I2C_SR1_BERR;
+    CHECK(i2c_write(I2C1, 0x48, NULL, 0) == FW_OK);
+    next_sr1 = I2C_SR1_ARLO;
+    CHECK(i2c_write(I2C1, 0x48, NULL, 0) == FW_ERR_BUS);
+    sim_hw = NULL;
     return 0;
 }
 

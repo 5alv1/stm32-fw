@@ -206,6 +206,44 @@ static uint32_t time_register(uint32_t hour, uint32_t minute, uint32_t second)
     return to_bcd(hour) << RTC_TR_HU_Pos | to_bcd(minute) << RTC_TR_MNU_Pos | to_bcd(second);
 }
 
+#ifndef RTC_CR_WUTE
+/* The alarm that stands in for a wake-up timer holds a time of day, so setting
+ * the clock would move it. In initialisation mode (the calendar stands still
+ * and ALRMAR is writable), before TR changes: moves a pending alarm so that as
+ * many seconds remain on the new clock, with ALRAE off until that clock runs.
+ * ALRAIE stays on and marks the wake-up as armed. */
+static bool move_alarm(const struct rtc_time *t)
+{
+    if (!(RTC->CR & RTC_CR_ALRAIE) || (RTC_LL_STATE & RTC_ISR_ALRAF)) {
+        return false;
+    }
+    struct rtc_time now;
+    rtc_get(&now);
+    uint32_t a = RTC->ALRMAR;
+    uint32_t at = from_bcd(a >> RTC_ALRMAR_HU_Pos & 0x3Fu) * 3600u +
+                  from_bcd(a >> RTC_ALRMAR_MNU_Pos & 0x7Fu) * 60u + from_bcd(a & 0x7Fu);
+    uint32_t from = now.hour * 3600u + now.minute * 60u + now.second;
+    uint32_t left = at > from ? at - from : at + 86400u - from;
+    if (left >= 86400u) {
+        left = 1u; /* its second is the current one */
+    }
+    at = t->hour * 3600u + t->minute * 60u + t->second + left;
+    if (at >= 86400u) {
+        at -= 86400u;
+    }
+    uint32_t hour = 0, minute = 0;
+    for (; at >= 3600u; at -= 3600u) {
+        hour++;
+    }
+    for (; at >= 60u; at -= 60u) {
+        minute++;
+    }
+    RTC->CR &= ~RTC_CR_ALRAE;
+    RTC->ALRMAR = RTC_ALRMAR_MSK4 | time_register(hour, minute, at);
+    return true;
+}
+#endif
+
 enum fw_status rtc_set(const struct rtc_time *t)
 {
     if (!valid(t)) {
@@ -213,6 +251,9 @@ enum fw_status rtc_set(const struct rtc_time *t)
     }
     unlock();
     enum fw_status status = enter_init();
+#ifndef RTC_CR_WUTE
+    bool moved = status == FW_OK && move_alarm(t);
+#endif
     if (status == FW_OK) {
         RTC->TR = time_register(t->hour, t->minute, t->second);
         /* The weekday is not used, but 0 is not a legal one. */
@@ -220,6 +261,16 @@ enum fw_status rtc_set(const struct rtc_time *t)
                   to_bcd(t->month) << RTC_DR_MU_Pos | to_bcd(t->day);
     }
     leave_init();
+#ifndef RTC_CR_WUTE
+    if (moved) {
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        if (RTC->CR & RTC_CR_ALRAIE) { /* not cancelled by a handler meanwhile */
+            RTC->CR |= RTC_CR_ALRAE;
+        }
+        __set_PRIMASK(primask);
+    }
+#endif
     lock();
     return status;
 }

@@ -41,7 +41,10 @@ void usb_dcd_ep_open(uint8_t ep, enum usb_ep_type type, uint16_t packet)
                     : type == USB_XFER_INTERRUPT ? USB_EP_INTERRUPT
                     : type == USB_XFER_BULK      ? USB_EP_BULK
                                                  : USB_EP_ISOCHRONOUS;
-    usb_ll_ep_set(n, ((usb_ll_ep(n) & fields) ^ (in ? USB_EP_TX_NAK : USB_EP_RX_NAK)) | bits | n |
+    /* Endpoint 0 waits for a SETUP as VALID, like in ST's driver: the manual
+     * says both that NAK accepts one (50.5.2) and that it does not (EP_TYPE). */
+    uint32_t rx = n == 0u ? USB_EP_RX_VALID : USB_EP_RX_NAK;
+    usb_ll_ep_set(n, ((usb_ll_ep(n) & fields) ^ (in ? USB_EP_TX_NAK : rx)) | bits | n |
                          LL_EP_CTR_RX | LL_EP_CTR_TX);
 }
 
@@ -117,6 +120,9 @@ static void endpoint_event(uint32_t n)
         usb_ll_read(packet, PMA_RX(n), len);
         ep_clear(n, LL_EP_CTR_RX);
         if (!(reg & LL_EP_SETUP)) {
+            if (n == 0u && len == 0u) { /* a status packet: ready for the next SETUP */
+                ep_change(0u, LL_EP_STAT_RX, USB_EP_RX_VALID);
+            }
             usb_event_received((uint8_t)n, packet, (uint16_t)len);
         } else if (len == 8u) {
             usb_event_setup(packet);

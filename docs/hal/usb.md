@@ -21,6 +21,15 @@ reads DBGMCU_IDCODE 0x20016472, REV_ID 0x2001: not revision A, so the erratum
 does not apply to it. On any other board read the revision
 (`DBGMCU->IDCODE >> 16`) and try both ranges if it is A.
 
+**After `pwr_stop()`.** On the L552 and G564 USB is clocked from HSI48, which
+Stop switches off: until it is on again the device does not answer the host.
+Call `chip_usb_enable()` when `pwr_stop` returns. It starts HSI48 again and
+leaves the controller's registers, which Stop keeps, alone; do not call
+`usb_serial_init` a second time for this, as that resets the controller while
+the host still knows the device under its old address. A host that gave up on
+the device meanwhile has to reset the port (or the cable be replugged). From
+the reference manuals; not run on hardware.
+
 The pins are in `BOARD_PINS`. With TrustZone the L552 and G564 boards hand the
 USB interrupt to the non-secure image (`BOARD_TZ_NS_IRQS`), so the USB device
 belongs to the application there. `tests/usb_echo.c` is a test program:

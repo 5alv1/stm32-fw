@@ -153,6 +153,9 @@ entries than channels. A name the chip does not have shows up as an undeclared
 
 - Buffers must stay valid until the transfer ends: not on a stack you leave.
 - At most 65535 bytes per transfer.
+- With a handler set, `dma_events` and `dma_wait` may see an event before the
+  interrupt does. The handler still gets it (the driver pends the interrupt),
+  possibly after the call has returned, and merged with later events.
 - A new start forgets the events of the previous transfer, including a flag
   raised just before it was stopped (`dma_events` is 0 until the new one
   reports something).

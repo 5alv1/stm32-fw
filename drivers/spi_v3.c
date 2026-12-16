@@ -3,9 +3,11 @@
 
 void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
 {
-    s->CR1 = 0;
-    /* Software NSS held high, set before MASTER so no mode fault fires. */
+    /* Switches off with software NSS held high: SSI is set before MASTER and
+     * stays set, as on a second init CFG2 already has MASTER | SSM and SSI = 0
+     * would raise MODF, which blocks SPE. A MODF from earlier is cleared. */
     s->CR1 = SPI_CR1_SSI;
+    s->IFCR = SPI_IFCR_MODFC;
     s->CFG1 = (7u << SPI_CFG1_DSIZE_Pos) | (div_bits << SPI_CFG1_MBR_Pos);
     /* AFCNTR: keep driving the pins while SPE is off, as it is around every
      * DMA transfer; a floating SCK can clock a selected device. */

@@ -2,9 +2,14 @@
 #include "sim.h"
 #include "timer.h"
 
+static unsigned ticks;
+
 static void on_tick(void)
 {
+    ticks++;
 }
+
+void TIM_TIM3_ISR(void);
 
 int main(void)
 {
@@ -18,9 +23,15 @@ int main(void)
     CHECK(TIM3->ARR == TIM_ARR(TIM_TIM3_CLK_HZ, 1000u));
     CHECK(TIM3->PSC == TIM_PSC(TIM_TIM3_CLK_HZ, 1000u));
 
+    TIM_TIM3_ISR();
+    CHECK(ticks == 1u);
+
     timer_stop(TIM3);
     CHECK(!(TIM3->CR1 & TIM_CR1_CEN));
     CHECK(!(TIM3->DIER & TIM_DIER_UIE));
+    /* The interrupt was already pending when the timer was stopped. */
+    TIM_TIM3_ISR();
+    CHECK(ticks == 1u);
 
     /* PWM: 100 % must never be a 0 % that was truncated away. */
     pwm_init(TIM_TIM3, 1u, 20000u);

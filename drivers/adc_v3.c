@@ -58,11 +58,16 @@ static void select_channel(ADC_TypeDef *a, unsigned channel)
 enum fw_status adc_read(ADC_TypeDef *a, unsigned channel, uint16_t *value)
 {
     select_channel(a, channel);
-    a->CR |= ADC_CR_ADSTART;
-    if (fw_wait_set(&a->ISR, ADC_ISR_EOC) != FW_OK) {
-        return FW_ERR_TIMEOUT;
+#ifdef CHIP_ADC_DISCARD_FIRST
+    for (unsigned n = 0; n < 2u; n++) /* the second result is the one kept */
+#endif
+    {
+        a->CR |= ADC_CR_ADSTART;
+        if (fw_wait_set(&a->ISR, ADC_ISR_EOC) != FW_OK) {
+            return FW_ERR_TIMEOUT;
+        }
+        *value = (uint16_t)a->DR; /* reading DR clears EOC */
     }
-    *value = (uint16_t)a->DR;
     return FW_OK;
 }
 

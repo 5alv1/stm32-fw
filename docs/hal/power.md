@@ -36,6 +36,9 @@ __enable_irq();
 - `millis()` stands still during Stop, and so do timers and UARTs: bytes
   received meanwhile are lost.
 - The independent watchdog keeps running and will reset the chip.
+- L552 and G564: entering Stop switches HSI48 off (`HSI48ON` is cleared by
+  hardware) and `clock_init` does not switch it back on. `rng_read` does it for
+  itself. [USB](usb.md) does not: see there.
 - Not available in a TrustZone non-secure image.
 - A debugger usually loses the connection while the chip is stopped.
 

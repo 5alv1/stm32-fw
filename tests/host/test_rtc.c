@@ -193,6 +193,27 @@ int main(void)
     CHECK(sim_primask == 0u);
     CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000032u));
     CHECK(RTC->CR & RTC_CR_ALRAE);
+    /* Setting the clock keeps what is left of a pending wake-up. */
+    HW(RTC->ISR) = 0u;
+    HW(RTC->TR) = 0x100000u;
+    CHECK(rtc_wake_after(90u, 2u) == FW_OK);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x100130u));
+    HW(RTC->TR) = 0x100020u; /* 70 s left */
+    t = (struct rtc_time){2026u, 6u, 1u, 23u, 59u, 30u};
+    CHECK(rtc_set(&t) == FW_OK);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000040u));
+    CHECK((RTC->CR & ARMED) == ARMED);
+    /* One that has fired, or none at all, is left alone. */
+    EXPIRE(1);
+    t.hour = 5u;
+    CHECK(rtc_set(&t) == FW_OK);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000040u));
+    EXPIRE(0);
+    rtc_wake_cancel();
+    HW(RTC->ISR) = 0u;
+    CHECK(rtc_set(&t) == FW_OK);
+    CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000040u));
+    CHECK(!(RTC->CR & ARMED));
 #endif
     return 0;
 }

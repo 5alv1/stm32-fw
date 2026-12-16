@@ -359,6 +359,9 @@ static inline void chip_flash_prepare(void)
 /* Synchronous ADC clock HCLK / 4, so no RCC kernel-clock mux is needed. */
 #define ADC_CLOCK_SETUP() (ADC12_COMMON->CCR |= ADC_CCR_CKMODE)
 #define ADC_PRESELECT(adc, ch) ((void)(adc), (void)(ch))
+/* A conversion more than 1 ms after the previous one, or after calibration,
+ * can be wrong: convert twice and keep the second (ES0448 2.6.7). */
+#define CHIP_ADC_DISCARD_FIRST
 /* Continuous conversions, requests that never stop, newest value wins. */
 #define ADC_CFG_STREAM (ADC_CFGR_DMAEN | ADC_CFGR_DMACFG | ADC_CFGR_CONT | ADC_CFGR_OVRMOD)
 #define ADC_STREAM_ON(a)  ((a)->CFGR |= ADC_CFG_STREAM)
@@ -416,7 +419,9 @@ static inline void chip_usb_enable(void)
         RNG->HTCR = 0x17590ABCu;      \
         RNG->HTCR = 0x0000A2B3u;      \
     } while (0)
-/* Kernel clock: HSI48 (CLK48MSEL = 0, shared with USB). */
+/* Kernel clock: HSI48 (CLK48MSEL = 0, shared with USB). Entering Stop clears
+ * HSI48ON (RM0438). */
+#define CHIP_RNG_KERNEL_ON() (RCC->CRRCR & RCC_CRRCR_HSI48ON)
 #define RNG_CLK_ENABLE()                              \
     do {                                              \
         RCC->CRRCR |= RCC_CRRCR_HSI48ON;              \

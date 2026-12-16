@@ -74,6 +74,15 @@ int main(void)
     CHECK(!(RNG->SR & RNG_SR_SECS));
     HW(RNG->SR) = RNG_SR_DRDY;
     CHECK(rng_read(buf, sizeof buf) == FW_OK);
+    /* Stop switched HSI48 off: the next read switches it back on. */
+#ifdef RCC_CRRCR_HSI48ON
+    HW(RCC->CRRCR) &= ~RCC_CRRCR_HSI48ON;
+#else
+    HW(RCC->CR) &= ~RCC_CR_HSI48ON;
+#endif
+    CHECK(!CHIP_RNG_KERNEL_ON());
+    CHECK(rng_read(buf, sizeof buf) == FW_OK);
+    CHECK(CHIP_RNG_KERNEL_ON());
     /* Nothing ever arrives. */
     HW(RNG->SR) = 0u;
     CHECK(rng_read(buf, 1u) == FW_ERR_TIMEOUT);
