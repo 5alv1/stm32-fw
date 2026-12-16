@@ -123,6 +123,21 @@ static void on_tx(uint32_t ev)
     got_calls++;
 }
 
+/* A handler that sends the next chunk, run where the interrupt would fire. */
+static void send_next(uint32_t ev)
+{
+    if (ev & DMA_EV_DONE) {
+        flags(UART_USART1_TX_DMA, 0);
+        CHECK(uart_write_dma(UART_USART1, "next", 4u) == FW_OK);
+        got_calls++;
+    }
+}
+static void take_interrupt(void)
+{
+    sim_unmask = NULL;
+    TX_ISR();
+}
+
 #if FW_DMA_VERSION == 3
 /* The controller's answer to SUSP (and to RESET), for the routes the tests use. */
 static bool suspends = true;
@@ -277,6 +292,21 @@ int main(void)
         CHECK(got_calls == 2u && got_events == (DMA_EV_HALF | DMA_EV_DONE));
         TX_ISR();
         CHECK(got_calls == 2u);
+
+        /* The handler runs inside dma_wait() and starts the next transfer:
+         * ending the finished one must not turn the new one's request off. */
+        dma_on_event(UART_USART1_TX_DMA, 2u, send_next);
+        CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+        flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+        sim_unmask = take_interrupt;
+        CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+        CHECK(!sim_unmask && got_calls == 3u);
+        CHECK(USART1->CR3 & USART_CR3_DMAT);
+        dma_stop(UART_USART1_TX_DMA);
+        flags(UART_USART1_TX_DMA, 0);
+        dma_on_event(UART_USART1_TX_DMA, 2u, on_tx);
+        got_calls = 2u;
+
         /* A new start owes nothing of the old transfer. */
         CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
         flags(UART_USART1_TX_DMA, DMA_EV_DONE);

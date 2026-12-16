@@ -90,7 +90,10 @@ the flags cleared, since enabling a pin can set its flag by itself. On either,
 a pin that is still high when `pwr_standby` is called wakes the chip at once.
 
 For a timed wake-up see [RTC](rtc.md): `rtc_wake_after` before `pwr_stop` or
-`pwr_standby`.
+`pwr_standby`. On F0 and F4 the RTC is masked while the flag is cleared, for the
+same reason as the pins; if its wake-up has already run out by then,
+`pwr_standby` resets the chip instead of powering down, and
+`pwr_woke_from_standby` is false after that reset.
 
 ## Useful macros
 

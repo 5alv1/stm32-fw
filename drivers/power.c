@@ -52,6 +52,19 @@ void pwr_stop(void)
 }
 #endif
 
+#ifdef CHIP_PWR_CLEAR_BEFORE_ENABLE
+#include "rtc_v1.h"
+
+static void rtc_wake_ie(uint32_t clear, uint32_t set)
+{
+    CHIP_RTC_UNLOCK_BACKUP();
+    RTC->WPR = 0xCAu;
+    RTC->WPR = 0x53u;
+    RTC->CR = (RTC->CR & ~clear) | set;
+    RTC->WPR = 0xFFu;
+}
+#endif
+
 void pwr_standby_enter(uint32_t pins)
 {
     __disable_irq();
@@ -68,10 +81,23 @@ void pwr_standby_enter(uint32_t pins)
     CHIP_PWR_CLK_ENABLE();
 #ifdef CHIP_PWR_CLEAR_BEFORE_ENABLE
     /* F0, F4 (errata): sources off, flags cleared, sources on. A source that
-     * is high while the flag is cleared would mask later edges. */
+     * is high while the flag is cleared would mask later edges. The RTC is a
+     * source too, for as long as its flag and interrupt enable are both set. */
+    uint32_t rtc_ie = RTC->CR & RTC_LL_WAKE_IE;
+    if (rtc_ie) {
+        rtc_wake_ie(rtc_ie, 0u);
+    }
     CHIP_PWR_WAKEUP_DISABLE(CHIP_WAKEUP_PINS);
     CHIP_PWR_CLEAR_WAKEUP();
     CHIP_PWR_WAKEUP_ENABLE(pins);
+    if (rtc_ie) {
+        if (RTC->ISR & RTC_LL_WAKE_FLAG) {
+            /* It ran out before we got here: waking is a reset, so reset. */
+            rtc_ll_clear(RTC_LL_WAKE_FLAG);
+            NVIC_SystemReset();
+        }
+        rtc_wake_ie(0u, rtc_ie);
+    }
 #else
     /* L5, G0, G5 (ES0418 2.2.2): enabling a pin can itself set its flag, so the
      * flags are cleared after it. The enables survive Standby: pins of an

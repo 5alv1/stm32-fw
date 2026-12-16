@@ -39,7 +39,15 @@ static inline void __SEV(void) {}
 static inline void __enable_irq(void) { sim_primask = 0; }
 static inline void __disable_irq(void) { sim_primask = 1; }
 static inline uint32_t __get_PRIMASK(void) { return sim_primask; }
-static inline void __set_PRIMASK(uint32_t v) { sim_primask = v; }
+/* If set, runs when interrupts are unmasked: where a pending handler would. */
+extern void (*sim_unmask)(void);
+static inline void __set_PRIMASK(uint32_t v)
+{
+    sim_primask = v;
+    if (!v && sim_unmask) {
+        sim_unmask();
+    }
+}
 static inline uint32_t __RBIT(uint32_t v) { return v; }
 static inline uint8_t __CLZ(uint32_t v) { return v ? (uint8_t)__builtin_clz(v) : 32u; }
 

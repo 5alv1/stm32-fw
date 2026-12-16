@@ -10,6 +10,9 @@ static volatile dma_fn handlers[SLOTS];
 /* Events dma_events() took off a channel that has a handler: the flags are
  * cleared by then, so dispatch() hands them over from here. */
 static volatile uint32_t owed[SLOTS];
+/* Counts the transfers started: a DONE handler may start the next one before
+ * dma_wait() gets to end the finished one. */
+static volatile uint32_t started[SLOTS];
 static struct {
     volatile uint32_t *reg;
     uint32_t mask;
@@ -55,6 +58,7 @@ enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem,
     dma_ll_clear(route);
     seen[SLOT(route)] = 0;
     owed[SLOT(route)] = 0;
+    started[SLOT(route)]++;
     __set_PRIMASK(primask);
     __DMB(); /* what the CPU wrote to the buffer is in memory */
     return dma_ll_start(route, periph, mem, count, flags, handlers[SLOT(route)] != NULL);
@@ -85,13 +89,22 @@ enum fw_status dma_wait(uint32_t route)
     uint32_t start = millis();
     size_t left = dma_ll_remaining(route);
     for (;;) {
-        uint32_t events = dma_events(route);
-        if (events & DMA_EV_ERROR) {
-            dma_stop(route);
-            return FW_ERR_BUS;
-        }
-        if (events & DMA_EV_DONE) {
-            release(route);
+        uint32_t transfer = started[SLOT(route)];
+        uint32_t events = dma_events(route); /* a handler may run in here */
+        if (events & (DMA_EV_ERROR | DMA_EV_DONE)) {
+            uint32_t primask = __get_PRIMASK();
+            __disable_irq();
+            bool same = started[SLOT(route)] == transfer;
+            if (same && !(events & DMA_EV_ERROR)) {
+                release(route);
+            }
+            __set_PRIMASK(primask);
+            if (events & DMA_EV_ERROR) {
+                if (same) {
+                    dma_stop(route);
+                }
+                return FW_ERR_BUS;
+            }
             __DMB(); /* before the CPU reads what arrived */
             return FW_OK;
         }

@@ -17,6 +17,28 @@ static inline void rtc_ll_clear(uint32_t flag)
     RTC->ISR = ~(flag | RTC_ISR_INIT) | (RTC->ISR & RTC_ISR_INIT);
 }
 
+/* After INIT is cleared: entering init mode again within two RTC clocks can
+ * corrupt the calendar (ES0219 2.7.4, ES0287 2.8.4). Waiting for the shadow
+ * registers to synchronise needs BYPSHAD off. With the registers unlocked. */
+#define RTC_LL_AFTER_INIT()                              \
+    do {                                                 \
+        uint32_t bypass_ = RTC->CR & RTC_CR_BYPSHAD;     \
+        RTC->CR &= ~RTC_CR_BYPSHAD;                      \
+        rtc_ll_clear(RTC_ISR_RSF);                       \
+        (void)fw_wait_set(&RTC->ISR, RTC_ISR_RSF);       \
+        RTC->CR |= bypass_;                              \
+    } while (0)
+
+/* The interrupt enable and flag of what rtc_wake_after() uses; together they
+ * are a source of the Standby wake-up flag. */
+#ifdef RTC_CR_WUTE
+#define RTC_LL_WAKE_IE   RTC_CR_WUTIE
+#define RTC_LL_WAKE_FLAG RTC_ISR_WUTF
+#else
+#define RTC_LL_WAKE_IE   RTC_CR_ALRAIE
+#define RTC_LL_WAKE_FLAG RTC_ISR_ALRAF
+#endif
+
 #define RTC_LL_CLEAR_ALARM() rtc_ll_clear(RTC_ISR_ALRAF)
 #ifdef RTC_CR_WUTE
 #define RTC_LL_CLEAR_WAKEUP() rtc_ll_clear(RTC_ISR_WUTF)
