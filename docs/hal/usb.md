@@ -13,6 +13,209 @@
 > Tested on the L552 (TrustZone, gcc and clang, a Linux host). The G564's and
 > the F401's have not run on hardware yet.
 
+## Examples
+
+Each C example is a complete program for the L552 or the G564. Paste it over
+`app/nonsecure/main.c`, then:
+
+```sh
+./fw use nucleo_l552ze_q --tz
+./fw build
+./fw flash
+```
+
+Connect the board's user USB port (CN1 on the L552) to the computer, in addition
+to the ST-LINK cable. On Linux a new port appears, usually `/dev/ttyACM0` or
+`/dev/ttyACM1`; `ls /dev/serial/by-id/` shows which one is `stm32-fw`. Open it
+with any serial program, for example `picocom /dev/ttyACM1`. The baud rate does
+not matter.
+
+### Print to the computer
+
+Sends a line every second, while a program on the computer has the port open.
+
+```c
+#include "clock.h"
+#include "fw_time.h"
+#include "gpio.h"
+#include "usb_serial.h"
+
+int main(void)
+{
+    board_early_init();
+#if FW_WORLD != FW_WORLD_NS
+    clock_init(); /* with TrustZone the secure image already did this */
+#endif
+    pins_init();
+    time_init();        /* before usb_serial_init */
+    __enable_irq();
+    usb_serial_init(2u); /* 2 is the interrupt priority */
+
+    for (;;) {
+        if (usb_serial_connected()) {
+            static const char msg[] = "hello over USB\r\n";
+            usb_serial_write(msg, sizeof msg - 1u); /* without the final \0 */
+        }
+        delay_ms(1000u);
+    }
+}
+```
+
+There is nothing to poll or service: USB runs in its interrupt, also during the
+`delay_ms`.
+
+### Control the LED
+
+Type `1` for on, `0` for off, `t` to toggle. `usb_serial_getc` never blocks, so
+the loop is free to do other work.
+
+```c
+#include "clock.h"
+#include "fw_time.h"
+#include "gpio.h"
+#include "usb_serial.h"
+
+static void say(const char *text)
+{
+    size_t len = 0;
+    while (text[len]) {
+        len++;
+    }
+    usb_serial_write(text, len);
+}
+
+int main(void)
+{
+    board_early_init();
+#if FW_WORLD != FW_WORLD_NS
+    clock_init();
+#endif
+    pins_init();
+    time_init();
+    __enable_irq();
+    usb_serial_init(2u);
+
+    for (;;) {
+        switch (usb_serial_getc()) {
+        case -1: /* nothing was typed */
+            break;
+        case '1':
+            pin_write(PIN_LED, true);
+            say("on\r\n");
+            break;
+        case '0':
+            pin_write(PIN_LED, false);
+            say("off\r\n");
+            break;
+        case 't':
+            pin_toggle(PIN_LED);
+            say("toggled\r\n");
+            break;
+        default:
+            say("type 1, 0 or t\r\n");
+            break;
+        }
+    }
+}
+```
+
+### Read a whole line
+
+USB delivers bytes, not lines: collect them until Enter. This one echoes what
+you type (a terminal does not) and answers when the line is complete.
+
+```c
+#include "clock.h"
+#include "fw_time.h"
+#include "gpio.h"
+#include "usb_serial.h"
+
+/* True once `line` holds a finished line. Call it as often as you like. */
+static bool read_line(char *line, size_t size)
+{
+    static size_t len;
+    int c;
+    while ((c = usb_serial_getc()) >= 0) {
+        if (c == '\r' || c == '\n') {
+            if (len == 0u) {
+                continue; /* the \n of a \r\n, or an empty line */
+            }
+            line[len] = '\0';
+            len = 0;
+            usb_serial_write("\r\n", 2u);
+            return true;
+        }
+        if (len + 1u < size) { /* what does not fit is dropped */
+            char ch = (char)c;
+            line[len++] = ch;
+            usb_serial_write(&ch, 1u);
+        }
+    }
+    return false;
+}
+
+int main(void)
+{
+    board_early_init();
+#if FW_WORLD != FW_WORLD_NS
+    clock_init();
+#endif
+    pins_init();
+    time_init();
+    __enable_irq();
+    usb_serial_init(2u);
+
+    char line[64];
+    for (;;) {
+        if (read_line(line, sizeof line)) {
+            size_t len = 0;
+            while (line[len]) {
+                len++;
+            }
+            usb_serial_write("you said: ", 10u);
+            usb_serial_write(line, len);
+            usb_serial_write("\r\n", 2u);
+        }
+    }
+}
+```
+
+### Talk to it from Python
+
+With the LED example on the board and [pyserial](https://pypi.org/project/pyserial/)
+on the computer:
+
+```python
+import serial
+
+with serial.Serial("/dev/ttyACM1", timeout=1) as port:
+    port.write(b"1")
+    print(port.readline())  # b'on\r\n'
+    port.write(b"0")
+    print(port.readline())  # b'off\r\n'
+```
+
+### Handling errors
+
+`write`, `read` and `flush` return an `enum fw_status`. The examples above
+ignore it to stay short.
+
+| Result | Means | Usually |
+|---|---|---|
+| `FW_OK` | Done (for `write`: queued) | |
+| `FW_ERR_NO_HOST` | No cable, or the computer has not set the device up | Drop the data, try again later |
+| `FW_ERR_TIMEOUT` | `write`, `flush`: the computer stopped reading. `read`: not enough bytes arrived | Retry, or give up on this message |
+
+For example, counting what could not be sent:
+
+```c
+if (usb_serial_write(sample, sizeof sample) != FW_OK) {
+    dropped++;
+}
+```
+
+## Details
+
 **L552, voltage range 1.** ST's errata ES0448 2.18.4 says the USB device may
 malfunction (timing violations) in voltage range 1, and the workaround is to
 use range 0 (above 80 MHz here) whenever USB is used. It is listed for chip
