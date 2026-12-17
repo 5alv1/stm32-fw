@@ -22,7 +22,8 @@ been set up again, and the handler of the waking interrupt runs as it returns.
 If an enabled interrupt is already pending, the chip does not stop: the call
 sets the clocks up again and returns at once. An RTC wake-up that has run out
 while its interrupt is not enabled (one armed before a reset) is cleared first,
-because its flag alone would keep the chip from stopping.
+because the reference manuals say its flag alone can keep the chip from
+stopping.
 
 To sleep only while there is nothing to do, check with interrupts masked, or an
 event that arrives between the check and the sleep is slept through:

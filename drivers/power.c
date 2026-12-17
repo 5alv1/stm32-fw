@@ -11,8 +11,9 @@
 #include "rtc_v2.h"
 #endif
 
-/* A set RTC flag makes the chip ignore the request to stop (RM0360, RM0368). A
- * wake-up armed before a reset can run out with no handler to clear it. */
+/* The manuals make a clear RTC flag a condition for entering Stop (RM0360,
+ * RM0368; an F030R8 stopped with it set all the same). A wake-up armed before a
+ * reset can run out with no handler to clear it. */
 static void drop_unhandled_wakeup(void)
 {
     if (!(RTC->CR & RTC_LL_WAKE_IE) || !RTC_LL_WAKE_EXPIRED() ||
