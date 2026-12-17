@@ -13,6 +13,8 @@ static volatile uint32_t owed[SLOTS];
 /* Counts the transfers started: a DONE handler may start the next one before
  * dma_wait() gets to end the finished one. */
 static volatile uint32_t started[SLOTS];
+/* The events the previous transfer had seen when the current one started. */
+static volatile uint32_t ended[SLOTS];
 static struct {
     volatile uint32_t *reg;
     uint32_t mask;
@@ -61,6 +63,7 @@ enum fw_status dma_start(uint32_t route, volatile void *periph, const void *mem,
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
     dma_ll_clear(route);
+    ended[SLOT(route)] = seen[SLOT(route)];
     seen[SLOT(route)] = 0;
     owed[SLOT(route)] = 0;
     started[SLOT(route)]++;
@@ -91,25 +94,30 @@ size_t dma_remaining(uint32_t route)
 
 enum fw_status dma_wait(uint32_t route)
 {
+    /* A handler may start the next transfer at any point from here on. */
+    uint32_t transfer = started[SLOT(route)];
     uint32_t start = millis();
     size_t left = dma_ll_remaining(route);
     for (;;) {
-        uint32_t transfer = started[SLOT(route)];
-        uint32_t events = dma_events(route); /* a handler may run in here */
-        if (events & (DMA_EV_ERROR | DMA_EV_DONE)) {
-            uint32_t primask = __get_PRIMASK();
-            __disable_irq();
-            bool same = started[SLOT(route)] == transfer;
-            if (same && !(events & DMA_EV_ERROR)) {
-                release(route);
-            }
-            __set_PRIMASK(primask);
-            if (events & DMA_EV_ERROR) {
-                if (same) {
-                    dma_stop(route);
-                }
-                return FW_ERR_BUS;
-            }
+        uint32_t events = dma_events(route);
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        bool same = started[SLOT(route)] == transfer;
+        uint32_t before = ended[SLOT(route)];
+        if (same && (events & (DMA_EV_DONE | DMA_EV_ERROR)) == DMA_EV_DONE) {
+            release(route);
+        }
+        __set_PRIMASK(primask);
+        if (!same) {
+            /* The one waited for is over, and the channel is not ours to end. */
+            __DMB();
+            return (before & (DMA_EV_DONE | DMA_EV_ERROR)) == DMA_EV_DONE ? FW_OK : FW_ERR_BUS;
+        }
+        if (events & DMA_EV_ERROR) {
+            dma_stop(route);
+            return FW_ERR_BUS;
+        }
+        if (events & DMA_EV_DONE) {
             __DMB(); /* before the CPU reads what arrived */
             return FW_OK;
         }

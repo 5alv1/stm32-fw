@@ -138,6 +138,19 @@ static void take_interrupt(void)
     TX_ISR();
 }
 
+static void hardware(void);
+/* The interrupt arrives between two looks at the channel, not at an unmask. */
+static void finish_in_the_loop(void)
+{
+    static int calls;
+    hardware();
+    if (++calls == 5) {
+        sim_hw = hardware;
+        flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+        TX_ISR();
+    }
+}
+
 #if FW_DMA_VERSION == 3
 /* The controller's answer to SUSP (and to RESET), for the routes the tests use. */
 static bool suspends = true;
@@ -319,6 +332,16 @@ int main(void)
         CHECK(USART1->CR3 & USART_CR3_DMAT);
         dma_stop(UART_USART1_TX_DMA);
         flags(UART_USART1_TX_DMA, 0);
+        /* The same with the handler running elsewhere in the wait. */
+        CHECK(uart_write_dma(UART_USART1, data, 8u) == FW_OK);
+        sim_hw = finish_in_the_loop;
+        CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+        CHECK(sim_hw == hardware && got_calls == 4u);
+        CHECK(look(UART_USART1_TX_DMA).on);
+        CHECK(USART1->CR3 & USART_CR3_DMAT);
+        dma_stop(UART_USART1_TX_DMA);
+        flags(UART_USART1_TX_DMA, 0);
+
         dma_on_event(UART_USART1_TX_DMA, 2u, on_tx);
         got_calls = 2u;
 

@@ -16,16 +16,23 @@
  * reset can run out with no handler to clear it. */
 static void drop_unhandled_wakeup(void)
 {
+    /* First: on G0, L5 and G5 the RTC's registers have a clock gate, off after a reset. */
+    CHIP_RTC_UNLOCK_BACKUP();
     if (!(RTC->CR & RTC_LL_WAKE_IE) || !RTC_LL_WAKE_EXPIRED() ||
         NVIC_GetEnableIRQ(CHIP_RTC_IRQN)) {
         return;
     }
-    CHIP_RTC_UNLOCK_BACKUP();
+    /* Off altogether: the wake-up timer reloads and would set the flag again. */
+    RTC->WPR = 0xCAu;
+    RTC->WPR = 0x53u;
 #if FW_RTC_VERSION == 1 && !defined(RTC_CR_WUTE)
+    RTC->CR &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
     RTC_LL_CLEAR_ALARM();
 #else
+    RTC->CR &= ~(RTC_CR_WUTE | RTC_CR_WUTIE);
     RTC_LL_CLEAR_WAKEUP();
 #endif
+    RTC->WPR = 0xFFu;
     CHIP_RTC_EXTI_CLEAR();
     NVIC_ClearPendingIRQ(CHIP_RTC_IRQN);
 }

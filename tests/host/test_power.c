@@ -141,7 +141,25 @@ int main(void)
         CHECK(RTC->SCR == RTC_SCR_CWUTF);
         HW(RTC->SR) = 0;
 #endif
+        CHECK(!(RTC->CR & RTC_LL_WAKE_IE)); /* disarmed, not just cleared */
         RTC->CR = 0;
+        /* The RTC is looked at only with its registers' clock on. */
+#if defined(STM32G071xx)
+        RCC->APBENR1 &= ~RCC_APBENR1_RTCAPBEN;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(RCC->APBENR1 & RCC_APBENR1_RTCAPBEN);
+#elif defined(STM32L552xx)
+        RCC->APB1ENR1 &= ~RCC_APB1ENR1_RTCAPBEN;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(RCC->APB1ENR1 & RCC_APB1ENR1_RTCAPBEN);
+#elif defined(STM32G564xx)
+        RCC->APB3ENR &= ~RCC_APB3ENR_RTCAPBEN;
+        clock_inits = 0;
+        pwr_stop();
+        CHECK(RCC->APB3ENR & RCC_APB3ENR_RTCAPBEN);
+#endif
         clock_inits = 0;
     }
 
