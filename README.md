@@ -200,7 +200,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 | `dac.h` | `dac_init`, `dac_write` | analog output; L552, G564 and G071 |
 | `hash.h` | `hash_init`, `sha256`, `hmac_sha256` | on the hash unit; L552 and G564 |
 | `rtc.h` | `rtc_init`, `rtc_set/get`, `rtc_wake_after` | calendar, wake-up from Stop and Standby |
-| `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB on the L552, G564 and F401; not yet run on hardware |
+| `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB on the L552, G564 and F401; tested on the L552 only |
 
 ```c
 spi_init(SPI_SPI1, 1000000u, 0);          /* at most 1 MHz, mode 0 */

@@ -281,7 +281,12 @@ followed by SPI DMA on the F030, `rtc_set` with a wake-up armed on the F030, and
 `rng_read` after a real Stop 2 on the L552 (entered by the test itself:
 `pwr_stop` is not in the non-secure image).
 
-**Not verified:** USB on any chip; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
+**USB on hardware** (2026-12-17): `tests/usb_echo.c` on the L552 with TrustZone,
+gcc and clang, against a Linux host: enumeration, echo from 1 to 1000 bytes and
+of 1 MiB, 30 port reopens, 10 re-enumerations after a reset.
+
+**Not verified:** USB on the G5 and F4, and on the L552 a physical unplug,
+suspend/resume and a host halting an endpoint; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
 real device (only NACK and MISO levels were seen). Check first on the G5:
 `adc_v3` calibration sequence and `spi_v3`, both written from headers only, and
 that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
@@ -298,8 +303,7 @@ that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
   already set at the call (F0/F4 reset instead).
 - G0, L5, G5: `rtc_get` / `rtc_is_set` before `rtc_init` after a reset read the
   RTC with its APB clock off.
-- USB, first connection: enumeration with endpoint 0's VALID/NAK handling, and
-  clear-halt arriving together with a finished bulk packet (a packet can be
+- USB: clear-halt arriving together with a finished bulk packet (a packet can be
   duplicated or lost in that window). After Stop, USB needs `chip_usb_enable()`.
 
 **Known limits, not fixed:** 400 kHz I2C with a kernel clock under 10 MHz (ES0219
@@ -338,9 +342,8 @@ LPUART `BRR_MUL`.
   I2S.
 - **Crypto** (G564 only, not started): `aes.h` (GCM, CTR), then PKA signature
   verification; SAES, CCB and OTFDEC only with a concrete use.
-6. **USB on hardware**: none of the controller drivers has run. L552 first:
-   `tests/usb_echo.c`, a cable from CN1 to the host. Check enumeration,
-   echo of large blocks, unplug and replug. Then the G564RE; the F401RE needs
+6. **USB on hardware**: runs on the L552 (`tests/usb_echo.c`, a cable from CN1
+   to the host); unplug and replug are still to try. Then the G564RE; the F401RE needs
    a connector wired to PA11/PA12.
 7. **F1 support**: `gpio_v1.c` (CRL/CRH), F1 RCC.
 8. Confirm the `probe-rs download` flags against the installed version, and

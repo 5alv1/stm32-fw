@@ -10,7 +10,8 @@
 | F401 | `drivers/usb_otg.c` | none: wire D- to PA11, D+ to PA12 | `CFG_CLK_SRC=CLK_SRC_HSE`, 48 MHz on the PLL's Q |
 | F030, G071 | none | | the chip has no USB |
 
-> None of the controller drivers has run on hardware yet.
+> Tested on the L552 (TrustZone, gcc and clang, a Linux host). The G564's and
+> the F401's have not run on hardware yet.
 
 **L552, voltage range 1.** ST's errata ES0448 2.18.4 says the USB device may
 malfunction (timing violations) in voltage range 1, and the workaround is to
