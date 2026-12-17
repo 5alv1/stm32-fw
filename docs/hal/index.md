@@ -24,6 +24,7 @@ are in [Basics](basics.md#useful-macros).
 | [HASH](hash.md) | SHA-256 and HMAC |
 | [RTC](rtc.md) | Date and time, timed wake-up |
 | [USB serial port](usb.md) | Serial port over USB (L552, G564, F401) |
+| [Writing a USB device](usb-device.md) | Any other USB device: HID, audio, your own protocol, several at once |
 | [How USB works](usb-protocol.md) | The USB protocol itself, explained with this device as the example |
 | [Low power](power.md) | Sleep, Stop and Standby |
 | [Flash storage](flash.md) | Keep data across resets |

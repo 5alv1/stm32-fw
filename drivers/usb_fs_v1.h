@@ -22,6 +22,9 @@
 #define LL_CNTR_SUSPEND_RDY 0u /* no such bit */
 #define LL_ISTR_EP      USB_ISTR_EP_ID
 #define LL_PULL_UP      USB_BCDR_DPPU
+#define LL_CNTR_WAKEUP  USB_CNTR_RESUME
+#define LL_PMA_SIZE     1024u
+#define LL_RX_SMALL     62u /* up to here a receive buffer is counted in 2-byte blocks */
 
 static inline uint32_t usb_ll_ep(uint32_t n)
 {
@@ -39,25 +42,33 @@ static inline volatile uint16_t *usb_ll_pma(uint32_t offset)
     return (volatile uint16_t *)(uintptr_t)(USB_BASE + 0x400u + offset);
 }
 
-/* The buffer table at offset 0: per endpoint ADDR_TX, COUNT_TX, ADDR_RX,
- * COUNT_RX. A receive buffer of 64 bytes is two blocks of 32. */
-static inline void usb_ll_buffers(uint32_t n, uint32_t tx, uint32_t rx)
+/* The buffer table at offset 0: per endpoint register two buffers, each an
+ * address and a count. Slot 0 is the transmit buffer and slot 1 the receive
+ * buffer; an isochronous endpoint uses both in its one direction. `room` is 0
+ * for a buffer that is transmitted from, else a size usb_ll_rx_room() gave. */
+static inline void usb_ll_buffer(uint32_t n, uint32_t slot, uint32_t offset, uint32_t room)
 {
+    uint32_t count = room == 0u            ? 0u
+                     : room <= LL_RX_SMALL ? (room / 2u) << 10
+                                           : 0x8000u | (room / 32u - 1u) << 10;
     USB->BTABLE = 0u;
-    usb_ll_pma(8u * n)[0] = (uint16_t)tx;
-    usb_ll_pma(8u * n)[1] = 0u;
-    usb_ll_pma(8u * n)[2] = (uint16_t)rx;
-    usb_ll_pma(8u * n)[3] = (uint16_t)(USB_COUNT0_RX_BLSIZE | USB_COUNT0_RX_NUM_BLOCK_0);
+    usb_ll_pma(8u * n)[2u * slot] = (uint16_t)offset;
+    usb_ll_pma(8u * n)[2u * slot + 1u] = (uint16_t)count;
 }
 
-static inline void usb_ll_tx_count(uint32_t n, uint32_t len)
+static inline uint32_t usb_ll_buffer_at(uint32_t n, uint32_t slot)
 {
-    usb_ll_pma(8u * n)[1] = (uint16_t)len;
+    return usb_ll_pma(8u * n)[2u * slot];
 }
 
-static inline uint32_t usb_ll_rx_count(uint32_t n)
+static inline void usb_ll_tx_count(uint32_t n, uint32_t slot, uint32_t len)
 {
-    return usb_ll_pma(8u * n)[3] & 0x3FFu;
+    usb_ll_pma(8u * n)[2u * slot + 1u] = (uint16_t)len;
+}
+
+static inline uint32_t usb_ll_rx_count(uint32_t n, uint32_t slot)
+{
+    return usb_ll_pma(8u * n)[2u * slot + 1u] & 0x3FFu;
 }
 
 static inline void usb_ll_write(uint32_t offset, const uint8_t *from, uint32_t len)

@@ -44,7 +44,7 @@ the chip.
 | app | `app/nonsecure/` (also the single image), `app/secure/` | application, `app/config.h` (`CFG_*`) | no register access |
 | board | `boards/<b>/` | `board.mk` (chip, memory, debug target), `board.h` (crystal, `BOARD_CONSOLE`, `BOARD_PINS`), optional `board.c` | facts about the PCB only |
 | chip | `chip/<family>/` | `chip.h` (clock math + limits + `UART_<INST>_*` + `GPIO_CLK_ENABLE`), `rcc.c`, `tz.c` | facts about the silicon family |
-| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`); `usb_core` and `usb_serial` have no registers and sit on `include/usb_dcd.h`, which `usb_fs` (L5, G5) and `usb_otg` (F4) implement | no family `#ifdef`s; family differences go through chip.h macros |
+| drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`); `usb_core` (the device API, `include/usb.h`) has no registers and sits on `include/usb_dcd.h`, `usb_serial` is written on `usb.h` alone. The controller interface is what `usb_fs` (L5, G5) and `usb_otg` (F4) implement | no family `#ifdef`s; family differences go through chip.h macros |
 | core | `core/`, `include/` | startup, linker template, SysTick, runtime helpers, public headers | generic Cortex-M only |
 | libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/<name>.h` (all exposed functions), `src/`, `example/`, `docs/`, `fw.libs`, `fw.boards` (boards it is limited to) | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
 | tools | `tools/`, `fw` | generators, fetch, checks, CLI | Python (external packages only from `.venv`), POSIX sh |
@@ -285,7 +285,11 @@ followed by SPI DMA on the F030, `rtc_set` with a wake-up armed on the F030, and
 gcc and clang, against a Linux host: enumeration, echo from 1 to 1000 bytes and
 of 1 MiB, 30 port reopens, 10 re-enumerations after a reset.
 
-**Not verified:** USB on the G5 and F4, and on the L552 a physical unplug,
+The same day `tests/usb_composite.c` on the L552: HID and UAC1 in one device
+against usbhid and snd-usb-audio (interrupt and isochronous IN, alternate
+settings, class requests with data).
+
+**Not verified:** isochronous OUT and remote wake-up anywhere; USB on the G5 and F4, and on the L552 a physical unplug,
 suspend/resume and a host halting an endpoint; the G5, G0 and F4; the L552 with TZEN=0; SPI and I2C against a
 real device (only NACK and MISO levels were seen). Check first on the G5:
 `adc_v3` calibration sequence and `spi_v3`, both written from headers only, and

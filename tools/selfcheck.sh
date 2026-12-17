@@ -183,9 +183,11 @@ for t in $TOOLCHAINS; do
     done
     for u in "nucleo_l552ze_q 1" "nucleo_l552ze_q 0" "nucleo_g564re 1" "nucleo_g564re 0"; do
         add job_program usb_echo "$t" ${u}
+        add job_program usb_composite "$t" ${u}
         add job_program hash_kat "$t" ${u}
     done
     add job_program usb_echo "$t" nucleo_f401re 0 "$hse"
+    add job_program usb_composite "$t" nucleo_f401re 0 "$hse"
 done
 for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_g564re -DCFG_SYSCLK_HZ=300000000u|above 280 MHz" \

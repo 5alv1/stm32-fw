@@ -200,7 +200,8 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 | `dac.h` | `dac_init`, `dac_write` | analog output; L552, G564 and G071 |
 | `hash.h` | `hash_init`, `sha256`, `hmac_sha256` | on the hash unit; L552 and G564 |
 | `rtc.h` | `rtc_init`, `rtc_set/get`, `rtc_wake_after` | calendar, wake-up from Stop and Standby |
-| `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB on the L552, G564 and F401; tested on the L552 only |
+| `usb.h` | `usb_init`, `usb_write`, `usb_read` | any full-speed USB device: you give descriptors and callbacks ([docs](docs/hal/usb-device.md)); L552, G564 and F401, tested on the L552 only |
+| `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB, written on `usb.h` |
 
 ```c
 spi_init(SPI_SPI1, 1000000u, 0);          /* at most 1 MHz, mode 0 */
@@ -232,7 +233,7 @@ in `CFG_TZ_NS_IRQS` (config.h); the build checks most calls (see
 To use another, add its `_REG` / `_CLK_ENABLE()` / `_CLK_HZ` lines.
 
 Not implemented: interrupt-driven SPI/I2C transfers, I2C DMA, SPI/I2C target
-mode, I2S, CAN, USB host, other USB device classes, RTC alarms
+mode, I2S, CAN, USB host, RTC alarms
 by date, DAC triggers and DMA.
 
 `tests/hal_smoke.c` checks that every call compiles and links on every board,
@@ -596,7 +597,7 @@ What has been checked, so you know what to trust:
   bits cleared: checked that way are F030 Stop and Standby, and L552 Standby.
   Stop on the L552 (secure image only) has not been checked that way.
 - **Not run on hardware:** the G564RE, G071RB and F401RE; the L552 without
-  TrustZone; SPI and I2C against a real device; USB on any chip. Board pin data comes from ST
+  TrustZone; SPI and I2C against a real device; USB on the G564 and F401. Board pin data comes from ST
   user manuals and, for G5, from Zephyr's board port and ST's DFP descriptors.
 - **G5 TrustZone** builds and links, but never ran. `fw provision-tz` for G5
   writes the flash registers directly (keys from ST's LL header): TZEN first,

@@ -12,14 +12,16 @@ static struct endpoint {
     bool open, stalled, pending, armed; /* pending: a packet waits for the host */
     uint16_t len, size;
     uint32_t resets;                    /* data toggle set back to DATA0 */
-    uint8_t data[64];
-} eps[2][4];
+    uint8_t data[1024];
+    uint8_t *buf;                       /* where a receive goes */
+    uint16_t room;
+} eps[2][8];
 static uint8_t address;
 static uint32_t inits;
 
 static struct endpoint *ep_at(uint8_t ep)
 {
-    CHECK((ep & 0x0Fu) < 4u && (ep & 0x70u) == 0u);
+    CHECK((ep & 0x0Fu) < 8u && (ep & 0x70u) == 0u);
     return &eps[ep >> 7][ep & 0x0Fu];
 }
 
@@ -34,6 +36,41 @@ void usb_dcd_set_address(uint8_t a)
     address = a;
 }
 
+static uint32_t reserved;
+static bool no_room, frames_on, connected = true, waking;
+static uint32_t wakeups;
+
+bool usb_dcd_ep_alloc(uint8_t ep, enum usb_ep_type type, uint16_t packet)
+{
+    (void)type;
+    (void)packet;
+    (void)ep_at(ep);
+    reserved++;
+    return !no_room;
+}
+
+void usb_dcd_connect(bool on)
+{
+    connected = on;
+}
+
+void usb_dcd_frames(bool on)
+{
+    frames_on = on;
+}
+
+void usb_dcd_wakeup(bool on)
+{
+    waking = on;
+    wakeups += on;
+}
+
+void usb_dcd_ep_close(uint8_t ep)
+{
+    struct endpoint *e = ep_at(ep);
+    e->open = e->pending = e->armed = false;
+}
+
 void usb_dcd_ep_open(uint8_t ep, enum usb_ep_type type, uint16_t packet)
 {
     (void)type;
@@ -42,6 +79,7 @@ void usb_dcd_ep_open(uint8_t ep, enum usb_ep_type type, uint16_t packet)
 
 void usb_dcd_ep_close_all(void)
 {
+    reserved = 0;
     for (int dir = 0; dir < 2; dir++) {
         memset(&eps[dir][1], 0, sizeof eps[dir] - sizeof eps[dir][0]);
     }
@@ -59,10 +97,12 @@ void usb_dcd_ep_send(uint8_t ep, const void *data, uint16_t len)
     }
 }
 
-void usb_dcd_ep_receive(uint8_t ep)
+void usb_dcd_ep_receive(uint8_t ep, void *buf, uint16_t room)
 {
     struct endpoint *e = ep_at(ep);
     CHECK(!(ep & 0x80u) && e->open && !e->stalled);
+    e->buf = buf;
+    e->room = room;
     e->armed = true;
 }
 
@@ -109,7 +149,10 @@ static bool give(uint8_t ep, const void *data, uint16_t len)
         return false;
     }
     e->armed = false;
-    usb_event_received(ep, data, len);
+    if (len && e->room) {
+        memcpy(e->buf, data, len < e->room ? len : e->room);
+    }
+    usb_event_received(ep, len);
     return true;
 }
 
@@ -126,7 +169,7 @@ static int control_in(uint8_t type, uint8_t request, uint16_t value, uint16_t in
     int got = 0, n;
     packets = 0;
     do {
-        uint8_t packet[64];
+        uint8_t packet[1024];
         n = take(0x80u, packet);
         CHECK(n >= 0 && got + n <= length);
         memcpy(to + got, packet, (size_t)n);
@@ -147,8 +190,11 @@ static bool control_out(uint8_t type, uint8_t request, uint16_t value, uint16_t 
     if (eps[1][0].stalled) {
         return false;
     }
-    if (length && !give(0u, data, length)) {
-        return false;
+    for (uint16_t at = 0; at < length; at += 64u) {
+        uint16_t n = (uint16_t)(length - at < 64 ? length - at : 64);
+        if (eps[1][0].stalled || !give(0u, data + at, n)) {
+            return false;
+        }
     }
     if (eps[1][0].stalled) {
         return false;
@@ -506,6 +552,335 @@ static void test_random(void)
     enumerate();
 }
 
+/* ------------------------------------- a device of our own, on usb.h ----- */
+
+static const uint8_t own_device_desc[] = {
+    USB_DEVICE_DESC(0xFFu, 0u, 0u, 0x1209u, 0x0002u, 0x0100u, 0u, 0u, 0u, 2u),
+};
+static const uint8_t own_config1[] = {
+    9u, 2u, USB_LE16(80u), 2u, 1u, 0u, 0xE0u, 50u, /* self powered, remote wake-up */
+    USB_INTERFACE_DESC(0u, 0u, 2u, 0xFFu, 0u, 0u),
+    USB_ENDPOINT_DESC(0x03u, USB_XFER_BULK, 32u, 0u),
+    USB_ENDPOINT_DESC(0x83u, USB_XFER_INTERRUPT, 16u, 4u),
+    USB_INTERFACE_DESC(1u, 0u, 0u, 0xFFu, 0u, 0u),
+    USB_INTERFACE_DESC(1u, 1u, 2u, 0xFFu, 0u, 0u),
+    USB_ENDPOINT_DESC(0x84u, USB_XFER_ISOCHRONOUS, 100u, 1u),
+    USB_ENDPOINT_DESC(0x05u, USB_XFER_ISOCHRONOUS, 100u, 1u),
+    USB_INTERFACE_DESC(1u, 2u, 1u, 0xFFu, 0u, 0u),
+    USB_ENDPOINT_DESC(0x84u, USB_XFER_ISOCHRONOUS, 300u, 1u),
+};
+_Static_assert(sizeof own_config1 == 80u, "wTotalLength");
+static const uint8_t own_config2[] = {
+    USB_CONFIG_DESC(25u, 1u, 7u, 100u),
+    USB_INTERFACE_DESC(0u, 0u, 1u, 0xFFu, 0u, 0u),
+    USB_ENDPOINT_DESC(0x81u, USB_XFER_BULK, 64u, 0u),
+};
+static const uint8_t *const own_configs[] = {own_config1, own_config2};
+
+static struct {
+    int configured, value, alt_if, alt, sent_ep, sent, received_ep, received, frames, suspends;
+    size_t received_len;
+    uint8_t blob[300];
+    int blobs;
+    enum usb_answer later;
+    bool reject_data;
+} own;
+
+static uint8_t big_reply[200];
+
+static enum usb_answer own_control(struct usb_request *r)
+{
+    if (r->type == 0x81u && r->request == USB_GET_DESCRIPTOR && r->value == 0x2200u) {
+        r->data = big_reply; /* a descriptor asked of an interface, as for HID */
+        r->len = sizeof big_reply;
+        return USB_ACCEPT;
+    }
+    if ((r->type & USB_REQ_TYPE) != USB_REQ_VENDOR) {
+        return USB_DEFAULT;
+    }
+    switch (r->request) {
+    case 1: /* a small answer in the core's own buffer */
+        ((uint8_t *)r->data)[0] = 0x5Au;
+        r->len = 1u;
+        return USB_ACCEPT;
+    case 2: /* a long write */
+        if (!r->received) {
+            r->data = own.blob;
+            r->len = sizeof own.blob;
+            return USB_ACCEPT;
+        }
+        own.blobs++;
+        return own.reject_data ? USB_STALL : own.later;
+    case 3: /* answered from main */
+        return USB_LATER;
+    default:
+        return USB_STALL;
+    }
+}
+
+static void own_configured(uint8_t value)
+{
+    own.configured++;
+    own.value = value;
+}
+
+static void own_alt(uint8_t interface, uint8_t alt)
+{
+    own.alt_if = interface;
+    own.alt = alt;
+}
+
+static void own_sent(uint8_t ep)
+{
+    own.sent++;
+    own.sent_ep = ep;
+}
+
+static void own_received(uint8_t ep, size_t len)
+{
+    own.received++;
+    own.received_ep = ep;
+    own.received_len = len;
+}
+
+static void own_suspended(bool suspended)
+{
+    (void)suspended;
+    own.suspends++;
+}
+
+static void own_frame(void)
+{
+    own.frames++;
+}
+
+static const struct usb_device own_device = {
+    .device = own_device_desc,
+    .configs = own_configs,
+    .control = own_control,
+    .configured = own_configured,
+    .alt_setting = own_alt,
+    .sent = own_sent,
+    .received = own_received,
+    .suspended = own_suspended,
+    .frame = own_frame,
+};
+
+static void test_own_enumeration(void)
+{
+    uint8_t d[256];
+    usb_event_reset();
+    own.configured = 0;
+    own.later = USB_ACCEPT;
+    CHECK(control_in(0x80u, 6u, 0x0100u, 0u, d, 18u) == 18 && d[17] == 2u);
+    CHECK(control_in(0x80u, 6u, 0x0200u, 0u, d, 255u) == 80 && memcmp(d, own_config1, 80u) == 0);
+    CHECK(control_in(0x80u, 6u, 0x0201u, 0u, d, 255u) == 25 && d[5] == 7u);
+    CHECK(control_in(0x80u, 6u, 0x0202u, 0u, d, 255u) == -1);
+    CHECK(!usb_configured() && !usb_write(0x83u, "x", 1u));
+
+    /* No room in the controller: the configuration is refused. */
+    no_room = true;
+    CHECK(!control_out(0x00u, 9u, 1u, 0u, NULL, 0u) && !usb_configured());
+    no_room = false;
+
+    CHECK(control_out(0x00u, 9u, 1u, 0u, NULL, 0u));
+    CHECK(usb_configured() && own.value == 1 && own.configured == 1);
+    /* Space for every endpoint of every setting; open only those of setting 0. */
+    CHECK(reserved == 4u);
+    CHECK(ep_at(0x03u)->open && ep_at(0x03u)->size == 32u && ep_at(0x83u)->open);
+    CHECK(!ep_at(0x84u)->open && !ep_at(0x05u)->open);
+    CHECK(!usb_write(0x84u, "x", 1u));
+    CHECK(frames_on);
+
+    CHECK(control_in(0x80u, 0u, 0u, 0u, d, 2u) == 2 && d[0] == 1u); /* self powered */
+}
+
+static void test_own_control(void)
+{
+    uint8_t d[512], data[300];
+    for (size_t i = 0; i < sizeof big_reply; i++) {
+        big_reply[i] = (uint8_t)(i + 3u);
+    }
+    for (size_t i = 0; i < sizeof data; i++) {
+        data[i] = (uint8_t)(i * 5u);
+    }
+    CHECK(control_in(0xC0u, 1u, 0u, 0u, d, 4u) == 1 && d[0] == 0x5Au);
+    CHECK(control_in(0xC0u, 9u, 0u, 0u, d, 4u) == -1);
+    CHECK(control_in(0x81u, 6u, 0x2200u, 0u, d, 512u) == 200 && memcmp(d, big_reply, 200u) == 0);
+    CHECK(packets == 4u);
+
+    /* Data from the host over several packets, into the device's own buffer. */
+    CHECK(control_out(0x40u, 2u, 0u, 0u, data, 300u));
+    CHECK(own.blobs == 1 && memcmp(own.blob, data, 300u) == 0);
+    CHECK(control_out(0x40u, 2u, 0u, 0u, data, 128u) && own.blobs == 2);
+    setup(0x40u, 2u, 0u, 0u, 301u);
+    CHECK(eps[1][0].stalled); /* more than the room offered */
+    own.reject_data = true;
+    CHECK(!control_out(0x40u, 2u, 0u, 0u, data, 10u) && own.blobs == 3);
+    own.reject_data = false;
+
+    /* Answered later: nothing happens on the bus until the device says so. */
+    setup(0x40u, 3u, 0u, 0u, 0u);
+    CHECK(take(0x80u, d) < 0 && !eps[1][0].stalled);
+    usb_control_finish(true, NULL, 0u);
+    CHECK(take(0x80u, d) == 0);
+    usb_control_finish(true, NULL, 0u); /* no request is waiting any more */
+    CHECK(take(0x80u, d) < 0);
+    setup(0xC0u, 3u, 0u, 0u, 16u);
+    CHECK(take(0x80u, d) < 0);
+    usb_control_finish(true, "slow", 4u);
+    CHECK(take(0x80u, d) == 4 && memcmp(d, "slow", 4u) == 0 && give(0u, NULL, 0u));
+    setup(0x40u, 3u, 0u, 0u, 0u);
+    usb_control_finish(false, NULL, 0u);
+    CHECK(eps[1][0].stalled);
+    /* After the data of a write, too. */
+    own.later = USB_LATER;
+    setup(0x40u, 2u, 0u, 0u, 8u);
+    CHECK(give(0u, data, 8u) && take(0x80u, d) < 0 && !eps[1][0].stalled);
+    usb_control_finish(true, NULL, 0u);
+    CHECK(take(0x80u, d) == 0);
+    own.later = USB_ACCEPT;
+    /* A new SETUP abandons a request that was waiting. */
+    setup(0x40u, 3u, 0u, 0u, 0u);
+    CHECK(control_in(0xC0u, 1u, 0u, 0u, d, 4u) == 1);
+    usb_control_finish(true, NULL, 0u);
+    CHECK(take(0x80u, d) < 0);
+}
+
+static void test_own_transfers(void)
+{
+    static uint8_t out[100], in[100];
+    uint8_t d[1024];
+    for (size_t i = 0; i < sizeof in; i++) {
+        in[i] = (uint8_t)(i + 1u);
+    }
+    /* IN: split into packets of the endpoint's size, one callback at the end. */
+    own.sent = 0;
+    CHECK(usb_write(0x83u, in, 40u) && usb_busy(0x83u));
+    CHECK(!usb_write(0x83u, in, 1u)); /* one at a time */
+    CHECK(take(0x83u, d) == 16 && memcmp(d, in, 16u) == 0 && own.sent == 0);
+    CHECK(take(0x83u, d) == 16 && memcmp(d, in + 16, 16u) == 0);
+    CHECK(take(0x83u, d) == 8 && memcmp(d, in + 32, 8u) == 0);
+    CHECK(own.sent == 1 && own.sent_ep == 0x83 && !usb_busy(0x83u) && take(0x83u, d) < 0);
+    CHECK(usb_write(0x83u, NULL, 0u) && take(0x83u, d) == 0 && own.sent == 2);
+    CHECK(usb_write(0x83u, in, 32u) && take(0x83u, d) == 16 && take(0x83u, d) == 16);
+    CHECK(take(0x83u, d) < 0 && own.sent == 3); /* no empty packet by itself */
+
+    /* OUT: ends when full, or at a short packet. */
+    own.received = 0;
+    CHECK(!ep_at(0x03u)->armed && usb_read(0x03u, out, 96u) && ep_at(0x03u)->armed);
+    CHECK(give(0x03u, in, 32u) && own.received == 0);
+    CHECK(give(0x03u, in + 32, 32u) && give(0x03u, in + 64, 32u));
+    CHECK(own.received == 1 && own.received_len == 96u && memcmp(out, in, 96u) == 0);
+    CHECK(!give(0x03u, in, 32u)); /* nobody is reading: NAK */
+    CHECK(usb_read(0x03u, out, 96u) && give(0x03u, in, 5u));
+    CHECK(own.received == 2 && own.received_len == 5u);
+    /* A packet larger than the room left does not write past it. */
+    memset(out, 0xEE, sizeof out);
+    CHECK(usb_read(0x03u, out, 40u) && give(0x03u, in, 32u) && give(0x03u, in, 32u));
+    CHECK(own.received == 3 && own.received_len == 40u && out[40] == 0xEEu);
+
+    /* The wrong direction, endpoint 0 and numbers that do not exist. */
+    CHECK(!usb_write(0x03u, in, 1u) && !usb_read(0x83u, out, 1u));
+    CHECK(!usb_write(0x80u, in, 1u) && !usb_read(0x00u, out, 1u));
+    CHECK(!usb_write(0x8Fu, in, 1u) && !usb_busy(0x8Fu));
+
+    /* A transfer survives a halt, from either side, and finishes after it. */
+    CHECK(usb_write(0x83u, in, 40u) && take(0x83u, d) == 16);
+    CHECK(control_out(0x02u, 3u, 0u, 0x83u, NULL, 0u) && usb_halted(0x83u));
+    CHECK(take(0x83u, d) < 0 && usb_busy(0x83u));
+    CHECK(control_out(0x02u, 1u, 0u, 0x83u, NULL, 0u) && !usb_halted(0x83u));
+    CHECK(take(0x83u, d) == 16 && memcmp(d, in + 16, 16u) == 0 && take(0x83u, d) == 8);
+    usb_halt(0x03u, true);
+    CHECK(control_in(0x82u, 0u, 0u, 0x03u, d, 2u) == 2 && d[0] == 1u);
+    CHECK(usb_read(0x03u, out, 32u) && !ep_at(0x03u)->armed);
+    usb_halt(0x03u, false);
+    CHECK(ep_at(0x03u)->armed && give(0x03u, in, 7u) && own.received_len == 7u);
+
+    /* Cancelled: no callback, and the endpoint is free again. */
+    int sent = own.sent;
+    CHECK(usb_write(0x83u, in, 40u));
+    usb_cancel(0x83u);
+    CHECK(!usb_busy(0x83u) && take(0x83u, d) < 0 && own.sent == sent);
+    CHECK(usb_write(0x83u, in, 3u) && take(0x83u, d) == 3);
+
+    /* It also survives a suspend; nothing new starts during one. */
+    int suspends = own.suspends;
+    CHECK(usb_write(0x83u, in, 3u));
+    usb_event_suspend(true);
+    CHECK(!usb_configured() && !usb_read(0x03u, out, 32u) && own.suspends == suspends + 1);
+    usb_event_suspend(false);
+    CHECK(take(0x83u, d) == 3 && own.suspends == suspends + 2);
+}
+
+static void test_own_alt_settings(void)
+{
+    static uint8_t out[100], in[300];
+    uint8_t d[1024];
+    CHECK(control_in(0x81u, 10u, 0u, 1u, d, 1u) == 1 && d[0] == 0u);
+    CHECK(!control_out(0x01u, 11u, 3u, 1u, NULL, 0u)); /* no such setting */
+    CHECK(control_out(0x01u, 11u, 1u, 1u, NULL, 0u));
+    CHECK(own.alt_if == 1 && own.alt == 1 && usb_alt(1u) == 1u);
+    CHECK(control_in(0x81u, 10u, 0u, 1u, d, 1u) == 1 && d[0] == 1u);
+    CHECK(ep_at(0x84u)->open && ep_at(0x84u)->size == 100u && ep_at(0x05u)->open);
+    CHECK(ep_at(0x03u)->open); /* the other interface is untouched */
+
+    /* Isochronous: a read is one packet, whatever its length. */
+    own.received = 0;
+    CHECK(usb_read(0x05u, out, sizeof out) && give(0x05u, in, 100u));
+    CHECK(own.received == 1 && own.received_len == 100u);
+    /* A packet that missed its frame is queued again. */
+    CHECK(usb_write(0x84u, in, 90u));
+    ep_at(0x84u)->pending = false;
+    usb_event_missed(0x84u);
+    CHECK(take(0x84u, d) == 90);
+
+    /* Another setting: other endpoints, and what was running is gone. */
+    CHECK(usb_write(0x84u, in, 90u));
+    CHECK(control_out(0x01u, 11u, 2u, 1u, NULL, 0u));
+    CHECK(ep_at(0x84u)->open && ep_at(0x84u)->size == 300u && !ep_at(0x05u)->open);
+    CHECK(!usb_busy(0x84u) && !usb_read(0x05u, out, sizeof out));
+    CHECK(usb_write(0x84u, in, 300u) && take(0x84u, d) == 300);
+    CHECK(control_out(0x01u, 11u, 0u, 1u, NULL, 0u));
+    CHECK(!ep_at(0x84u)->open && usb_alt(1u) == 0u);
+
+    usb_event_frame(1234u);
+    CHECK(usb_frame() == 1234u && own.frames == 1);
+}
+
+static void test_own_device_state(void)
+{
+    uint8_t d[64];
+    /* The second configuration, by its value. */
+    CHECK(!control_out(0x00u, 9u, 2u, 0u, NULL, 0u) && usb_configured());
+    CHECK(control_out(0x00u, 9u, 7u, 0u, NULL, 0u) && own.value == 7);
+    CHECK(control_in(0x80u, 8u, 0u, 0u, d, 1u) == 1 && d[0] == 7u);
+    CHECK(ep_at(0x81u)->open && !ep_at(0x83u)->open);
+    /* It does not offer remote wake-up. */
+    CHECK(!control_out(0x00u, 3u, 1u, 0u, NULL, 0u));
+
+    /* The first one does, but only once the host has allowed it. */
+    CHECK(control_out(0x00u, 9u, 1u, 0u, NULL, 0u));
+    usb_event_suspend(true);
+    CHECK(!usb_wakeup() && wakeups == 0u);
+    usb_event_suspend(false);
+    CHECK(control_out(0x00u, 3u, 1u, 0u, NULL, 0u));
+    CHECK(control_in(0x80u, 0u, 0u, 0u, d, 2u) == 2 && d[0] == 3u);
+    CHECK(!usb_wakeup()); /* not suspended */
+    usb_event_suspend(true);
+    CHECK(usb_wakeup() && wakeups == 1u && !waking && usb_configured());
+    CHECK(control_out(0x00u, 1u, 1u, 0u, NULL, 0u));
+    CHECK(control_in(0x80u, 0u, 0u, 0u, d, 2u) == 2 && d[0] == 1u);
+
+    /* Leaving the bus ends the configuration. */
+    int calls = own.configured;
+    usb_connect(false);
+    CHECK(!connected && !usb_configured() && own.configured == calls + 1 && own.value == 0);
+    CHECK(!ep_at(0x83u)->open);
+    usb_connect(true);
+    CHECK(connected);
+}
+
 int main(void)
 {
     usb_serial_setup(2u);
@@ -520,5 +895,12 @@ int main(void)
     test_halt_holds();
     test_set_interface();
     test_random();
+    usb_event_reset();
+    usb_setup_device(&own_device, 2u);
+    test_own_enumeration();
+    test_own_control();
+    test_own_transfers();
+    test_own_alt_settings();
+    test_own_device_state();
     return 0;
 }

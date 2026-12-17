@@ -324,7 +324,94 @@ enum fw_status uart_read(USART_TypeDef *u, void *data, size_t len)
     return FW_OK;
 }
 
-/* ---- USB serial port: a host that is always there ------------------------ */
+/* ---- USB: a host that is always there ------------------------------------
+ * A device written on usb.h is set up and configured; transfers to the host
+ * finish at once and reads get harness input. */
+
+static const struct usb_device *usb_dev;
+
+void usb_setup_device(const struct usb_device *dev, uint32_t priority)
+{
+    (void)priority;
+    usb_dev = dev;
+    if (dev->configured) {
+        dev->configured(dev->configs[0][5]);
+    }
+}
+
+bool usb_write(uint8_t ep, const void *data, size_t len)
+{
+    (void)ep;
+    touch(data, len);
+    return true;
+}
+
+bool usb_read(uint8_t ep, void *buf, size_t size)
+{
+    (void)ep;
+    (void)buf;
+    (void)size;
+    return true; /* never completes: a harness calls `received` itself */
+}
+
+bool usb_busy(uint8_t ep)
+{
+    (void)ep;
+    return false;
+}
+
+void usb_cancel(uint8_t ep)
+{
+    (void)ep;
+}
+
+void usb_halt(uint8_t ep, bool halt)
+{
+    (void)ep;
+    (void)halt;
+}
+
+bool usb_halted(uint8_t ep)
+{
+    (void)ep;
+    return false;
+}
+
+bool usb_configured(void)
+{
+    return usb_dev != NULL;
+}
+
+uint8_t usb_alt(uint8_t interface)
+{
+    (void)interface;
+    return 0u;
+}
+
+uint16_t usb_frame(void)
+{
+    return 0u;
+}
+
+void usb_control_finish(bool ok, const void *data, uint16_t len)
+{
+    (void)ok;
+    if (data) {
+        touch(data, len);
+    }
+}
+
+bool usb_wakeup(void)
+{
+    return false;
+}
+
+void usb_connect(bool on)
+{
+    (void)on;
+}
+
+/* ---- USB serial port ------------------------------------------------------ */
 
 void usb_serial_setup(uint32_t priority)
 {

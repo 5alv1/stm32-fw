@@ -22,6 +22,7 @@
 #include "spi.h"
 #include "timer.h"
 #include "uart.h"
+#include "usb.h"
 #include "usb_serial.h"
 #include "wdg.h"
 
@@ -147,6 +148,29 @@ int main(void)
     events += usb_serial_flush();
     events += usb_serial_read(buf, sizeof buf);
     events += usb_serial_getc();
+    static const uint8_t usb_descriptor[] = {
+        USB_DEVICE_DESC(0xFFu, 0u, 0u, 0x1209u, 0x0001u, 0x0100u, 0u, 0u, 0u, 1u),
+    };
+    static const uint8_t usb_config[] = {
+        USB_CONFIG_DESC(25u, 1u, 1u, 100u),
+        USB_INTERFACE_DESC(0u, 0u, 1u, 0xFFu, 0u, 0u),
+        USB_ENDPOINT_DESC(0x81u, USB_XFER_BULK, 64u, 0u),
+    };
+    static const uint8_t *const usb_configs[] = {usb_config};
+    static const struct usb_device usb_dev = {.device = usb_descriptor, .configs = usb_configs};
+    usb_init(&usb_dev, 2u);
+    events += usb_write(0x81u, buf, sizeof buf);
+    events += usb_read(0x01u, buf, sizeof buf);
+    events += usb_busy(0x81u);
+    usb_cancel(0x81u);
+    usb_halt(0x81u, true);
+    events += usb_halted(0x81u);
+    events += usb_configured();
+    events += usb_alt(0u);
+    events += usb_frame();
+    usb_control_finish(true, NULL, 0u);
+    events += usb_wakeup();
+    usb_connect(false);
 #endif
 
     events += crc32(buf, sizeof buf);

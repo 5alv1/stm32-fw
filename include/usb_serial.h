@@ -13,9 +13,7 @@
 #ifndef FW_USB_SERIAL_H
 #define FW_USB_SERIAL_H
 
-#include <stddef.h>
-
-#include "status.h"
+#include "usb.h"
 
 #ifndef CFG_USB_SERIAL_RX_BUF
 #define CFG_USB_SERIAL_RX_BUF 256u
@@ -38,27 +36,9 @@
 #define CFG_USB_PRODUCT "stm32-fw USB serial port device"
 #endif
 
-/* chip.h sets this to the version of its controller driver. */
-#ifndef FW_USB_VERSION
-#define FW_USB_VERSION 0
-#endif
-
-#if FW_USB_VERSION == 0
-#define CHIP_USB_IRQN      0
-#define CHIP_USB_CLOCK_OK  1
-#define CHIP_USB_CLOCK_MSG ""
-#elif !defined(CHIP_USB_CLOCK_OK) /* the PC model of fuzz harnesses */
-#define CHIP_USB_IRQN      0
-#define CHIP_USB_CLOCK_OK  1
-#define CHIP_USB_CLOCK_MSG ""
-#endif
-
 #define usb_serial_init(priority)                                     \
     do {                                                              \
-        FW_STATIC_ASSERT(FW_USB_VERSION != 0,                         \
-                         "no USB device driver for this chip");       \
-        FW_STATIC_ASSERT(CHIP_USB_CLOCK_OK, CHIP_USB_CLOCK_MSG);      \
-        FW_CHECK_NS_IRQ(CHIP_USB_IRQN);                               \
+        FW_USB_CHECK();                                               \
         usb_serial_setup(priority);                                   \
     } while (0)
 

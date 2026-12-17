@@ -214,7 +214,7 @@ never travel at 115200 baud; they travel in bulk packets at 12 Mbit/s.
 |---|---|
 | Packets, handshakes, data toggle, registers | `drivers/usb_fs.c` (L552, G564), `drivers/usb_otg.c` (F401), and mostly the hardware itself |
 | The interface between the two halves | `include/usb_dcd.h` |
-| Control transfers, standard requests, enumeration, halt | `drivers/usb_core.c` |
+| Control transfers, standard requests, enumeration, halt, alternate settings | `drivers/usb_core.c`, with its public side in `include/usb.h` |
 | Descriptors, CDC requests, bulk data, the empty packet | `drivers/usb_serial.c` |
 
 A good order for reading the code: `usb_event_setup` in `usb_core.c`, which every

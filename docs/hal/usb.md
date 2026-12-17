@@ -1,7 +1,10 @@
 # USB serial port
 
 `usb_serial.h` makes the board a serial port over its own USB connector
-(CDC-ACM). The host needs no driver: on Linux it is `/dev/ttyACM*`. If USB itself is new to you, there is a
+(CDC-ACM). The host needs no driver: on Linux it is `/dev/ttyACM*`.
+
+For any other kind of device see [Writing a USB device](usb-device.md); this
+serial port is itself written on that API. If USB is new to you, there is a
 short explanation of the protocol in [How USB works](usb-protocol.md).
 
 | Chip | Controller driver | Connector on the Nucleo | Needs |
@@ -294,7 +297,7 @@ Three layers, and only the lowest knows the chip:
 | File | Holds |
 |---|---|
 | `drivers/usb_serial.c` | The serial port class and its buffers |
-| `drivers/usb_core.c` | Enumeration and control transfers |
+| `drivers/usb_core.c` | Enumeration, control transfers, transfers on endpoints: the API in `usb.h` |
 | `drivers/usb_<ip>.c` | The controller: implements `include/usb_dcd.h` |
 
 A controller driver implements the `usb_dcd_*` functions, reports the
@@ -318,7 +321,6 @@ order.
 
 | Macro | Gives |
 |---|---|
-| `USB_PACKET_SIZE` | Largest packet of a full-speed control or bulk endpoint |
 | `FW_USB_VERSION` | The chip's controller driver; 0 when there is none |
 | `CHIP_USB_CLOCK_OK` | Whether the chosen clocks allow USB |
 | `CHIP_USB_IRQN` | The USB interrupt, for `CFG_TZ_NS_IRQS` on a board of your own |
