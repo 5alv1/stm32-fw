@@ -37,6 +37,7 @@ void uart_setup(USART_TypeDef *u, uint32_t brr)
 {
     struct uart_rx *p = port_of(u);
     usart_ll_init(u, brr, false);
+    u->CR3 &= ~USART_CR3_DMAR; /* polled reception: DMA must not take the bytes */
     if (p) {
         p->buf = NULL;
     }

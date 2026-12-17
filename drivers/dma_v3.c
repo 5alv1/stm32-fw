@@ -67,6 +67,14 @@ uint32_t dma_ll_take_events(uint32_t route)
            ((f & ERROR_FLAGS) ? DMA_EV_ERROR : 0u);
 }
 
+uint32_t dma_ll_progress(uint32_t route)
+{
+    /* BNDT counts what was read from the source, which runs ahead by up to a
+     * FIFO: once it is 0, only the FIFO level still moves. */
+    DMA_Channel_TypeDef *ch = CHANNEL(route);
+    return (ch->CBR1 & DMA_CBR1_BNDT) | (ch->CSR & DMA_CSR_FIFOL);
+}
+
 size_t dma_ll_remaining(uint32_t route)
 {
     DMA_Channel_TypeDef *ch = CHANNEL(route);

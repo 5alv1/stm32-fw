@@ -97,7 +97,7 @@ enum fw_status dma_wait(uint32_t route)
     /* A handler may start the next transfer at any point from here on. */
     uint32_t transfer = started[SLOT(route)];
     uint32_t start = millis();
-    size_t left = dma_ll_remaining(route);
+    uint32_t left = dma_ll_progress(route);
     for (;;) {
         uint32_t events = dma_events(route);
         uint32_t primask = __get_PRIMASK();
@@ -121,7 +121,7 @@ enum fw_status dma_wait(uint32_t route)
             __DMB(); /* before the CPU reads what arrived */
             return FW_OK;
         }
-        size_t now = dma_ll_remaining(route);
+        uint32_t now = dma_ll_progress(route);
         if (now != left) {
             left = now;
             start = millis();

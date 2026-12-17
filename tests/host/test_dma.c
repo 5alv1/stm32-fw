@@ -152,6 +152,26 @@ static void finish_in_the_loop(void)
 }
 
 #if FW_DMA_VERSION == 3
+/* A slow UART draining the channel's FIFO, after the last source read. */
+static void draining(void)
+{
+    static int calls;
+    DMA_Channel_TypeDef *c = CH(UART_USART1_TX_DMA);
+    hardware();
+    if (++calls % 50 != 0) {
+        return;
+    }
+    uint32_t level = (c->CSR & DMA_CSR_FIFOL) >> DMA_CSR_FIFOL_Pos;
+    if (level > 1u) {
+        HW(c->CSR) = (c->CSR & ~DMA_CSR_FIFOL) | (level - 1u) << DMA_CSR_FIFOL_Pos;
+    } else {
+        sim_hw = hardware;
+        flags(UART_USART1_TX_DMA, DMA_EV_DONE);
+    }
+}
+#endif
+
+#if FW_DMA_VERSION == 3
 /* The controller's answer to SUSP (and to RESET), for the routes the tests use. */
 static bool suspends = true;
 static uint32_t extra_csr; /* flags the channel sets together with SUSPF */
@@ -287,6 +307,25 @@ int main(void)
     CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
     moving = 0;
     flags(UART_USART1_TX_DMA, 0);
+
+#if FW_DMA_VERSION == 3
+    /* Everything read from memory, 32 bytes still leaving, far longer than the timeout. */
+    CHECK(uart_write_dma(UART_USART1, data, 40u) == FW_OK);
+    CH(UART_USART1_TX_DMA)->CBR1 &= ~DMA_CBR1_BNDT;
+    HW(CH(UART_USART1_TX_DMA)->CSR) = 32u << DMA_CSR_FIFOL_Pos;
+    sim_hw = draining;
+    CHECK(dma_wait(UART_USART1_TX_DMA) == FW_OK);
+    CHECK(sim_hw == hardware);
+    flags(UART_USART1_TX_DMA, 0);
+#endif
+
+    /* uart_init() goes back to polled reception, also from DMA. */
+    CHECK(uart_read_dma(UART_USART1, back, 4u) == FW_OK);
+    CHECK(USART1->CR3 & USART_CR3_DMAR);
+    uart_init(UART_USART1, 115200u);
+    CHECK(!(USART1->CR3 & USART_CR3_DMAR));
+    uart_stop_dma(UART_USART1);
+    flags(UART_USART1_RX_DMA, 0);
 
     CHECK(uart_write_dma(UART_USART1, data, 0u) == FW_ERR_RANGE);
     CHECK(dma_start(UART_USART1_TX_DMA, &TXREG, data, 0x10000u, DMA_TO_PERIPH) == FW_ERR_RANGE);

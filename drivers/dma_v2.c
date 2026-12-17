@@ -63,6 +63,11 @@ size_t dma_ll_remaining(uint32_t route)
     return STREAM(route)->NDTR;
 }
 
+uint32_t dma_ll_progress(uint32_t route)
+{
+    return STREAM(route)->NDTR;
+}
+
 enum fw_status dma_ll_stop(uint32_t route)
 {
     CHIP_DMA_CLK_ENABLE(DMA_ROUTE_CTRL(route));

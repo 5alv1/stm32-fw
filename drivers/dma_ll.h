@@ -11,6 +11,8 @@ enum fw_status dma_ll_start(uint32_t route, volatile void *periph, const void *m
 /* The DMA_EV_* flags that are set, clearing them. */
 uint32_t dma_ll_take_events(uint32_t route);
 size_t dma_ll_remaining(uint32_t route);
+/* A value that changes whenever the transfer moves, for dma_wait()'s timeout. */
+uint32_t dma_ll_progress(uint32_t route);
 /* Disable the channel and wait until it is really off. FW_ERR_TIMEOUT when it
  * never gets there; the channel is then left as it is (and dma_ll_start() must
  * not be called on it). */
