@@ -292,6 +292,12 @@ that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
 - G5: whether `RNG_SR.SECS` reads 1 during the start-up tests (`rng_read` would
   then fail), and seed-error recovery without ST's oscillator masking (ES0656 2.9.1).
 - G5: a previously secured RTC stays secure across resets; `tz.c` does not release it.
+- G5: whether `spi_transfer` can return before the last trailing SCK edge (it
+  waits for RXP, not TXC): look at CS and SCK with an analyser.
+- L5, G5: whether Standby is entered and left again when an RTC wake-up flag is
+  already set at the call (F0/F4 reset instead).
+- G0, L5, G5: `rtc_get` / `rtc_is_set` before `rtc_init` after a reset read the
+  RTC with its APB clock off.
 - USB, first connection: enumeration with endpoint 0's VALID/NAK handling, and
   clear-halt arriving together with a finished bulk packet (a packet can be
   duplicated or lost in that window). After Stop, USB needs `chip_usb_enable()`.
@@ -300,7 +306,13 @@ that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
 2.8.5: always on the F030's I2C1); LPUART at a non-integer clock/baud ratio
 between 3 and 4 (ES0448 2.15.1); `CFG_TICK_HZ` of 10 or less shortens the I/O
 timeouts to one tick; a custom L5 board with an HSE above 26 MHz is accepted in
-voltage range 2.
+voltage range 2; `EXTI` mask and `USART_CR3` updates are read-modify-writes
+without masking, so a handler changing the same register in that window loses
+its change; `uart_rx_start` does not end a running DMA reception (call
+`uart_stop_dma` first).
+
+The HAL review loop ended on 2026-12-17: for every area, the last independent
+comparison with ST's sources, manuals and errata found no bug.
 
 Hardware bring-up of a board that has not run yet (G564RE first): check
 OpenOCD/probe-rs support, flash, expect the banner on `./fw monitor` at 115200,
