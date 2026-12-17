@@ -1,7 +1,8 @@
 # USB serial port
 
 `usb_serial.h` makes the board a serial port over its own USB connector
-(CDC-ACM). The host needs no driver: on Linux it is `/dev/ttyACM*`.
+(CDC-ACM). The host needs no driver: on Linux it is `/dev/ttyACM*`. If USB itself is new to you, there is a
+short explanation of the protocol in [How USB works](usb-protocol.md).
 
 | Chip | Controller driver | Connector on the Nucleo | Needs |
 |---|---|---|---|
