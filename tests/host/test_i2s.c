@@ -123,7 +123,7 @@ int main(void)
 
     /* Streaming, transmit. */
     static int32_t buf[16];
-    i2s_init(STEM, I2S_MASTER_TX, I2S_PHILIPS, I2S_32, 48000u);
+    i2s_init(STEM, I2S_MASTER_TX, I2S_PHILIPS, I2S_32, FW_XCAT(STEM, _CLK_HZ) / 640u); /* divider 10 */
     CHECK(i2s_start(STEM, buf, 0u, 0u) == FW_ERR_RANGE);
     CHECK(i2s_start(STEM, buf, 16u, DMA_CIRCULAR) == FW_OK);
     CHECK(ENABLED(REG) && TXDMA(REG) && !RXDMA(REG));
