@@ -4,6 +4,14 @@
 #   tools/selfcheck.sh            all checks, both toolchains if installed
 #   TOOLCHAINS=clang tools/selfcheck.sh
 #   JOBS=2 tools/selfcheck.sh     how much runs in parallel (default: all cores)
+#   tools/selfcheck.sh --quick    first toolchain only: build, smoke test, host
+#                                 test, vector tables and TrustZone code. Skips
+#                                 clock variants, refused settings, DMA and USB
+#                                 programs, libraries, docs, fuzzing, clangd.
+#                                 For the edit loop: it never prints ALL CHECKS
+#                                 PASSED, so it does not replace a full run.
+#   tools/selfcheck.sh --board nucleo_f030r8 [--board ...]   only these boards
+#                                 (alone it implies --quick; QUICK=1 also works)
 #
 # 1. every board (and TZ variants) builds with no warnings
 # 2. vector tables: console IRQ slot -> its handler, Reset, SysTick, stack
@@ -12,6 +20,19 @@
 # 5. clangd --check: zero diagnostics on every .c/.h (skipped without clangd)
 set -eu
 cd "$(dirname "$0")/.."
+
+quick=${QUICK:-}
+sel=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --quick) quick=1 ;;
+        --board) [ -n "${2:-}" ] && [ -d "boards/$2" ] || { echo "selfcheck: unknown board '${2:-}' (see: ls boards)" >&2; exit 2; }
+                 sel="$sel $2"; quick=1; shift ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        *) break ;; # --job, run by this script itself
+    esac
+    shift
+done
 
 fail=0
 bad() { echo "  FAIL $*"; fail=1; }
@@ -22,8 +43,9 @@ if [ -z "${TOOLCHAINS:-}" ]; then
     command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1 && TOOLCHAINS="$TOOLCHAINS clang"
 fi
 [ -n "$TOOLCHAINS" ] || { echo "no toolchain found"; exit 1; }
+if [ -n "$quick" ]; then TOOLCHAINS=${TOOLCHAINS# }; TOOLCHAINS=${TOOLCHAINS%% *}; fi
 
-boards=$(ls boards)
+boards=${sel:-$(ls boards)}
 
 tc=${TOOLCHAINS##* }
 case $tc in clang) NM=llvm-nm; OBJDUMP=llvm-objdump; OBJCOPY=llvm-objcopy ;;
@@ -146,8 +168,10 @@ if [ "${1:-}" = --job ]; then # internal: run the job queued in directory $2
     status=0
     ( "$@"; exit "$fail" ) >"$dir/out" 2>&1 || status=$?
     [ "$status" = 0 ] || grep -q "FAIL" "$dir/out" || echo "  FAIL $* (exited with $status)" >>"$dir/out"
-    cat "$dir/out"
     echo "$status" >"$dir/status"
+    n=$(ls "$(dirname "$dir")"/*/status 2>/dev/null | wc -l)
+    echo "  [$n/$(ls -d "$(dirname "$dir")"/* | wc -l)]"
+    cat "$dir/out"
     exit 0
 fi
 
@@ -156,7 +180,17 @@ export TOOLCHAINS
 work=build/selfcheck-jobs
 rm -rf "$work"
 njobs=0
+# --quick keeps only the jobs that cover the code in the edit loop, for the
+# selected boards. The queue below is the same list as for a full run.
 add() {
+    if [ -n "$quick" ]; then
+        case $1 in
+            job_host) b=$2 ;;
+            job_build|job_smoke) b=$3 ;;
+            *) return 0 ;;
+        esac
+        case " $boards " in *" $b "*) ;; *) return 0 ;; esac
+    fi
     njobs=$((njobs + 1))
     mkdir -p "$work/$((1000 + njobs))"
     printf '%s\n' "$@" >"$work/$((1000 + njobs))/args"
@@ -238,6 +272,13 @@ for b in $boards; do
     echo "$dis" | grep -q "blxns" && echo "  ok   $b: BLXNS world switch" || bad "$b: no BLXNS"
     [ -f "$d/secure_phys.hex" ] && echo "  ok   $b: secure_phys.hex" || bad "$b: secure_phys.hex missing"
 done
+
+if [ -n "$quick" ]; then
+    rm -rf build/selfcheck-*
+    if [ "$fail" = 0 ]; then echo "QUICK CHECKS PASSED ($TOOLCHAINS; $(echo $boards | wc -w) board(s)); run tools/selfcheck.sh without --quick before you finish"
+    else echo "SOME CHECKS FAILED"; exit 1; fi
+    exit 0
+fi
 
 # Libraries, with local git repositories standing in for the remotes: a new
 # library builds on every board, and a project gets it and its dependency.
