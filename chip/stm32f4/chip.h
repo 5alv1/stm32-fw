@@ -241,10 +241,45 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define SPI_SPI1_REG          SPI1
 #define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB2_HZ
+#define SPI_SPI1_IRQN       SPI1_IRQn
+#define SPI_SPI1_ISR        SPI1_IRQHandler
 
 #define SPI_SPI2_REG          SPI2
 #define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
+#define SPI_SPI2_IRQN       SPI2_IRQn
+#define SPI_SPI2_ISR        SPI2_IRQHandler
+
+/* Every instance above, for spi_irq.c's interrupt handlers. */
+#define SPI_VECTORS(X) X(SPI_SPI1) X(SPI_SPI2)
+
+/* I2S: SPI2 (and SPI3, which has no SPI stem here yet) have an I2S mode. Its
+ * clock comes from PLLI2S, which has the main PLL's input and PLLM:
+ *   I2S clock = (source / CFG_PLL_M) * CFG_I2S_PLL_N / CFG_I2S_PLL_R.
+ * The default, 2 MHz * 192 / 5 = 76.8 MHz, is exact for the 48 kHz family
+ * (8, 16, 32, 48, 96 kHz) and within 1 % of 44.1 kHz. i2s.h refuses a rate
+ * the clock cannot make. DMA routes are SPI2's: the I2S shares them. */
+#define FW_I2S_VERSION 1
+#define CHIP_HAS_I2S   1
+#ifndef CFG_I2S_PLL_N
+#define CFG_I2S_PLL_N 192u
+#endif
+#ifndef CFG_I2S_PLL_R
+#define CFG_I2S_PLL_R 5u
+#endif
+#define CHIP_I2S_CLK_HZ ((CLK_PLL_REF_HZ * CFG_I2S_PLL_N) / CFG_I2S_PLL_R)
+FW_STATIC_ASSERT(CFG_I2S_PLL_N >= 50u && CFG_I2S_PLL_N <= 432u, "CFG_I2S_PLL_N out of range 50..432");
+FW_STATIC_ASSERT(CFG_I2S_PLL_R >= 2u && CFG_I2S_PLL_R <= 7u, "CFG_I2S_PLL_R out of range 2..7");
+FW_STATIC_ASSERT(CLK_PLL_REF_HZ * CFG_I2S_PLL_N >= CHIP_VCO_MIN &&
+                     CLK_PLL_REF_HZ * CFG_I2S_PLL_N <= CHIP_VCO_MAX,
+                 "PLLI2S VCO out of range: adjust CFG_I2S_PLL_N");
+void chip_i2s_pll_start(void); /* rcc.c */
+
+#define I2S_I2S2_REG          SPI2
+#define I2S_I2S2_CLK_ENABLE() (CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_SPI2EN), chip_i2s_pll_start())
+#define I2S_I2S2_CLK_HZ       CHIP_I2S_CLK_HZ
+#define I2S_I2S2_TX_DMA       SPI_SPI2_TX_DMA
+#define I2S_I2S2_RX_DMA       SPI_SPI2_RX_DMA
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1

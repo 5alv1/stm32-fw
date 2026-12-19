@@ -18,6 +18,23 @@ void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
     s->CR1 |= SPI_CR1_CSTART;
 }
 
+/* Target (as HAL_SPI_SetConfig / LL_SPI_MODE_SLAVE of stm32g5xx_hal_spi.c; ST sets
+ * TSIZE to the count there, 0 here is unverified): no MASTER, so no divider
+ * (CFG1.MBR is not used) and no MODF. Hardware NSS is SSM = 0; software NSS selects the
+ * device for good with SSM = 1, SSI = 0. TSIZE = 0 as for a controller. A
+ * target that is late sends UDRDR, set to the 0xFF that an idle line reads. */
+void spi_target_setup(SPI_TypeDef *s, uint32_t mode, uint32_t nss)
+{
+    s->CR1 = 0;
+    s->IFCR = SPI_IFCR_MODFC | SPI_IFCR_OVRC | SPI_IFCR_UDRC;
+    s->CFG1 = 7u << SPI_CFG1_DSIZE_Pos;
+    s->CFG2 = ((nss == SPI_NSS_SOFT) ? SPI_CFG2_SSM : 0u) |
+              ((mode & 2u) ? SPI_CFG2_CPOL : 0u) | ((mode & 1u) ? SPI_CFG2_CPHA : 0u);
+    s->CR2 = 0;
+    s->UDRDR = 0xFFu;
+    s->CR1 = SPI_CR1_SPE; /* SSI = 0: selected, with software NSS */
+}
+
 /* Read out what is left in the receive FIFO (RM0514 55.4.13 step 2): a byte
  * left by a timed-out call would otherwise answer the next transfer. The FIFO
  * holds at most 16 bytes, so the loop is bounded even if SR reads stuck. */
@@ -60,7 +77,8 @@ enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len
  * never comes the peripheral is switched off anyway and the status says so. */
 static enum fw_status restart(SPI_TypeDef *s, uint32_t dma_bits)
 {
-    enum fw_status st = fw_wait_set(&s->SR, SPI_SR_TXC);
+    /* A target has no last frame of its own to wait for: the controller ends it. */
+    enum fw_status st = (s->CFG2 & SPI_CFG2_MASTER) ? fw_wait_set(&s->SR, SPI_SR_TXC) : FW_OK;
     drain_rx(s);
     s->CR1 &= ~SPI_CR1_SPE;
     s->CFG1 = (s->CFG1 & ~(SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN)) | dma_bits;
@@ -70,7 +88,9 @@ static enum fw_status restart(SPI_TypeDef *s, uint32_t dma_bits)
 static void go(SPI_TypeDef *s)
 {
     s->CR1 |= SPI_CR1_SPE;
-    s->CR1 |= SPI_CR1_CSTART;
+    if (s->CFG2 & SPI_CFG2_MASTER) { /* CSTART starts a master only */
+        s->CR1 |= SPI_CR1_CSTART;
+    }
 }
 
 enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,

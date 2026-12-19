@@ -217,10 +217,17 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
 #define SPI_SPI1_REG          SPI1
 #define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB2_HZ
+#define SPI_SPI1_IRQN       SPI1_IRQn
+#define SPI_SPI1_ISR        SPI1_IRQHandler
 
 #define SPI_SPI2_REG          SPI2
 #define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
+#define SPI_SPI2_IRQN       SPI2_IRQn
+#define SPI_SPI2_ISR        SPI2_IRQHandler
+
+/* Every instance above, for spi_irq.c's interrupt handlers. */
+#define SPI_VECTORS(X) X(SPI_SPI1) X(SPI_SPI2)
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1

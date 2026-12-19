@@ -243,10 +243,29 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define SPI_SPI1_REG          SPI1
 #define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB1_HZ
+#define SPI_SPI1_IRQN       SPI1_IRQn
+#define SPI_SPI1_ISR        SPI1_IRQHandler
 
 #define SPI_SPI2_REG          SPI2
 #define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
+#define SPI_SPI2_IRQN       SPI2_IRQn
+#define SPI_SPI2_ISR        SPI2_IRQHandler
+
+/* Every instance above, for spi_irq.c's interrupt handlers. */
+#define SPI_VECTORS(X) X(SPI_SPI1) X(SPI_SPI2)
+
+/* I2S1 is SPI1's I2S mode. Its kernel clock is RCC_CCIPR.I2S1SEL: SYSCLK
+ * after reset, and the enable below makes sure of it. DMA routes are SPI1's:
+ * the I2S shares the requests. */
+#define FW_I2S_VERSION 1
+#define CHIP_HAS_I2S   1
+#define I2S_I2S1_REG          SPI1
+#define I2S_I2S1_CLK_ENABLE() (CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_SPI1EN), \
+                               (void)(RCC->CCIPR &= ~RCC_CCIPR_I2S1SEL))
+#define I2S_I2S1_CLK_HZ       SYSCLK_HZ
+#define I2S_I2S1_TX_DMA       SPI_SPI1_TX_DMA
+#define I2S_I2S1_RX_DMA       SPI_SPI1_RX_DMA
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1

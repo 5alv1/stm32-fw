@@ -48,7 +48,7 @@ Declared in `status.h`.
 | `FW_ERR_ENTROPY` | RNG only: the generator reported a fault |
 | `FW_ERR_ARG` | AES only: a key or tag length, or a counter, the unit cannot take |
 | `FW_ERR_AUTH` | AES-GCM only: the tag does not match |
-| `FW_ERR_BUSY` | I2C only: a transfer in the background is running, or the bus is in use |
+| `FW_ERR_BUSY` | I2C or SPI: a transfer in the background (`i2c_*_it`/`_dma`, `spi_transfer_irq`) is running, or the I2C bus is in use |
 
 ```c
 if (i2c_write(I2C1, 0x50, buf, sizeof buf) != FW_OK) {

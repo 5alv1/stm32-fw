@@ -10,6 +10,7 @@
 #include "dma.h"
 #include "gpio_irq.h"
 #include "i2c.h"
+#include "spi.h"
 #include "timer.h"
 #include "uart.h"
 
@@ -48,6 +49,8 @@ int main(void)
     i2c_irq_enable(I2C_I2C1, 1u);
 #elif CASE == 7
     i2c_target_listen(I2C_I2C1, 0x42, on_target, 1u);
+#elif CASE == 8
+    spi_irq_enable(SPI_SPI1, 1u);
 #endif
     for (;;) {
     }

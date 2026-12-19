@@ -434,6 +434,7 @@ int main(void)
 #endif
 
     /* ---- SPI: two channels, receive armed as well as transmit ---------- */
+    spi_init(SPI_SPI1, 1000000u, 0); /* a master: CSTART and TXC are for it */
     CHECK(spi_transfer_dma(SPI_SPI1, data, back, sizeof data) == FW_OK);
     x = look(SPI_SPI1_TX_DMA);
     CHECK(x.on && x.out && x.inc && x.mem == ADDR(data) && x.count == sizeof data);

@@ -11,6 +11,24 @@ void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
     s->CR1 |= SPI_CR1_SPE;
 }
 
+/* Target (as HAL_SPI_Init of stm32f0xx_hal_spi.c with SPI_MODE_SLAVE): MSTR = 0.
+ * Hardware NSS (SSM = 0) frames the
+ * transaction; software NSS selects the device for good with SSI = 0. */
+void spi_target_setup(SPI_TypeDef *s, uint32_t mode, uint32_t nss)
+{
+    s->CR1 = 0;
+    s->CR2 = (7u << SPI_CR2_DS_Pos) | SPI_CR2_FRXTH;
+    s->CR1 = ((nss == SPI_NSS_SOFT) ? SPI_CR1_SSM : 0u) |
+             ((mode & 2u) ? SPI_CR1_CPOL : 0u) | ((mode & 1u) ? SPI_CR1_CPHA : 0u);
+    s->CR1 |= SPI_CR1_SPE;
+}
+
+/* A target is not done while NSS stays low: BSY is the controller's business. */
+static enum fw_status finish_bus(SPI_TypeDef *s)
+{
+    return (s->CR1 & SPI_CR1_MSTR) ? fw_wait_clear(&s->SR, SPI_SR_BSY) : FW_OK;
+}
+
 /* A byte left by a timed-out call would answer the next transfer. The receive
  * FIFO holds four bytes at most, so the loop is bounded. */
 static void drain_rx(SPI_TypeDef *s)
@@ -41,7 +59,7 @@ enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len
             in[i] = b;
         }
     }
-    return fw_wait_clear(&s->SR, SPI_SR_BSY);
+    return finish_bus(s);
 }
 
 enum fw_status spi_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, const void *tx,
@@ -62,5 +80,5 @@ enum fw_status spi_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_rou
 {
     enum fw_status st = spi_dma_complete(tx_route, rx_route);
     s->CR2 &= ~(SPI_CR2_TXDMAEN | SPI_CR2_RXDMAEN);
-    return st != FW_OK ? st : fw_wait_clear(&s->SR, SPI_SR_BSY);
+    return st != FW_OK ? st : finish_bus(s);
 }
