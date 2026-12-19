@@ -248,10 +248,33 @@ static inline void chip_flash_for_hsi(void)
 #define SPI_SPI1_REG          SPI1
 #define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB2_HZ
+#define SPI_SPI1_IRQN       SPI1_IRQn
+#define SPI_SPI1_ISR        SPI1_IRQHandler
 
 #define SPI_SPI2_REG          SPI2
 #define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
+#define SPI_SPI2_IRQN       SPI2_IRQn
+#define SPI_SPI2_ISR        SPI2_IRQHandler
+
+/* Every instance above, for spi_irq.c's interrupt handlers. */
+#define SPI_VECTORS(X) X(SPI_SPI1) X(SPI_SPI2)
+
+/* I2S1 and I2S2 are the I2S mode of SPI1 and SPI2 (IS_I2S_ALL_INSTANCE in the
+ * device header). The kernel clock is the SPI's: the bus clock until
+ * RCC_CCIPR3 selects another one. DMA routes are the SPI's. */
+#define FW_I2S_VERSION 2
+#define CHIP_HAS_I2S   1
+#define I2S_I2S1_REG          SPI_SPI1_REG
+#define I2S_I2S1_CLK_ENABLE() SPI_SPI1_CLK_ENABLE()
+#define I2S_I2S1_CLK_HZ       SPI_SPI1_CLK_HZ
+#define I2S_I2S1_TX_DMA       SPI_SPI1_TX_DMA
+#define I2S_I2S1_RX_DMA       SPI_SPI1_RX_DMA
+#define I2S_I2S2_REG          SPI_SPI2_REG
+#define I2S_I2S2_CLK_ENABLE() SPI_SPI2_CLK_ENABLE()
+#define I2S_I2S2_CLK_HZ       SPI_SPI2_CLK_HZ
+#define I2S_I2S2_TX_DMA       SPI_SPI2_TX_DMA
+#define I2S_I2S2_RX_DMA       SPI_SPI2_RX_DMA
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1

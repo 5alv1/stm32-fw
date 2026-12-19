@@ -11,6 +11,7 @@ else. Use it through the peripheral calls:
 | `uart_stop_dma(stem)` | Stops both directions |
 | `spi_transfer_dma(stem, tx, rx, len)` | Full duplex; `tx` or `rx` may be `NULL` |
 | `spi_dma_wait(stem)` | Ends it, required after every `spi_transfer_dma` |
+| `i2s_start(stem, buf, nsamples, flags)` | An audio stream, one pass or circular ([I2S](i2s.md)); `i2s_wait`, `i2s_stop` end it |
 | `adc_start_dma(stem, channel, buf, count)` | Converts over and over into a ring of `uint16_t` |
 | `adc_stop_dma(stem)` | Stops |
 

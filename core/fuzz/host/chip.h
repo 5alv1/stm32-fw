@@ -81,6 +81,17 @@
 #define SPI_SPI2_CLK_ENABLE() ((void)0)
 #define SPI_SPI2_CLK_HZ SYSCLK_HZ
 
+#define SPI_SPI1_IRQN 25
+#define SPI_SPI2_IRQN 26
+
+/* The SPI's I2S mode (include/i2s.h). */
+#define CHIP_HAS_I2S 1
+#define I2S_I2S1_REG SPI1
+#define I2S_I2S1_CLK_ENABLE() ((void)0)
+#define I2S_I2S1_CLK_HZ SYSCLK_HZ
+#define I2S_I2S1_TX_DMA SPI_SPI1_TX_DMA
+#define I2S_I2S1_RX_DMA SPI_SPI1_RX_DMA
+
 #define I2C_I2C1_REG I2C1
 #define I2C_I2C1_CLK_ENABLE() ((void)0)
 #define I2C_I2C1_CLK_HZ SYSCLK_HZ

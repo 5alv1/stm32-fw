@@ -5,6 +5,7 @@
 #define CFG_TZ_NS_IRQS_FROM_BUILD /* build test only: never flashed */
 #define CFG_TZ_NS_IRQS(X) X(CHIP_RTC_IRQN)                                                     \
     X(TIM_TIM1_IRQN) X(TIM_TIM3_IRQN) X(UART_USART1_IRQN) X(EXTI13_IRQn)      \
+    X(SPI_SPI1_IRQN)                                                           \
     X(CHIP_DMA_IRQN(DMA_ROUTE_CTRL(ADC_ADC1_DMA), DMA_ROUTE_CH(ADC_ADC1_DMA)))
 
 #include "adc.h"
@@ -15,6 +16,9 @@
 #include "flash.h"
 #include "gpio_irq.h"
 #include "i2c.h"
+#if defined(CHIP_HAS_I2S) || defined(SMOKE_I2S_NONE) || defined(SMOKE_I2S_RATE)
+#include "i2s.h"
+#endif
 #include "power.h"
 #include "hash.h"
 #include "rng.h"
@@ -61,6 +65,18 @@ static void on_tick(void)
     events++;
 }
 
+static void on_spi(enum fw_status st)
+{
+    events += st;
+}
+
+/* The chip's I2S instance: F4 has I2S2, G0 and G5 start at I2S1. */
+#ifdef I2S_I2S1_REG
+#define SMOKE_I2S I2S_I2S1
+#else
+#define SMOKE_I2S I2S_I2S2
+#endif
+
 int main(void)
 {
     uint8_t buf[4] = {0};
@@ -95,6 +111,31 @@ int main(void)
 
     spi_init(SPI_SPI1, 1000000u, 0);
     events += spi_transfer(SPI1, buf, buf, sizeof buf);
+    spi_irq_enable(SPI_SPI1, 2u);
+    events += spi_transfer_irq(SPI1, buf, buf, sizeof buf, on_spi);
+    events += spi_transfer_irq(SPI1, NULL, buf, sizeof buf, NULL);
+    events += spi_irq_status(SPI1);
+    spi_irq_abort(SPI1);
+    spi_target_init(SPI_SPI1, 0, SPI_NSS_PIN);
+    spi_target_init(SPI_SPI2, 3, SPI_NSS_SOFT);
+    events += spi_transfer(SPI1, buf, buf, sizeof buf);
+    events += spi_transfer_irq(SPI1, buf, buf, sizeof buf, on_spi);
+#if defined(CHIP_HAS_I2S) && !defined(SMOKE_I2S_NONE)
+    static int32_t audio[8];
+    i2s_init(SMOKE_I2S, I2S_MASTER_TX, I2S_PHILIPS, I2S_16, 48000u);
+    i2s_init(SMOKE_I2S, I2S_MASTER_RX | I2S_MCLK_OUT | I2S_CK_HIGH, I2S_MSB, I2S_32,
+             FW_XCAT(SMOKE_I2S, _CLK_HZ) / 1024u); /* MCK = clock / 4 */
+    i2s_init(SMOKE_I2S, I2S_SLAVE_TX, I2S_LSB, I2S_24, 0u);
+    i2s_init(SMOKE_I2S, I2S_SLAVE_RX, I2S_PHILIPS, I2S_16_EXT, 0u);
+    events += i2s_start(SMOKE_I2S, audio, FW_ARRAY_LEN(audio), DMA_CIRCULAR);
+    events += i2s_remaining(SMOKE_I2S);
+    i2s_stop(SMOKE_I2S);
+    events += i2s_start(SMOKE_I2S, audio, FW_ARRAY_LEN(audio), 0u);
+    events += i2s_wait(SMOKE_I2S);
+#endif
+#ifdef SMOKE_I2S_RATE /* selfcheck: a rate that must be refused */
+    i2s_init(SMOKE_I2S, I2S_MASTER_TX, I2S_PHILIPS, I2S_16, SMOKE_I2S_RATE);
+#endif
 
     i2c_init(I2C_I2C1, 100000u);
     i2c_init(I2C_I2C2, 400000u);

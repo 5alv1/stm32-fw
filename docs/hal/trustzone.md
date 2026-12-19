@@ -23,7 +23,7 @@ one. List those it handles in `app/config.h` (`board.h` uses
 #define CFG_TZ_NS_IRQS(X) X(TIM3_IRQn) X(EXTI13_IRQn) X(DMA1_Channel1_IRQn)
 ```
 
-In the application, `timer_start`, `uart_rx_start` and `console_init` stop the
+In the application, `timer_start`, `uart_rx_start`, `spi_irq_enable` and `console_init` stop the
 build when their interrupt is missing. So do `gpio_irq_enable` and
 `dma_on_event` when the pin or route is a constant at the call (a `BOARD_PINS`
 name, a `*_DMA` macro). Not checked, so that the handler silently never runs: a

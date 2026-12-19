@@ -16,6 +16,7 @@
 #include "fuzz.h"
 #include "gpio_irq.h"
 #include "i2c.h"
+#include "i2s.h"
 #include "power.h"
 #include "spi.h"
 #include "timer.h"
@@ -589,6 +590,80 @@ void dac_write(DAC_TypeDef *d, unsigned channel, uint16_t value)
 void spi_setup(SPI_TypeDef *s, uint32_t div_bits, uint32_t mode)
 {
     (void)s, (void)div_bits, (void)mode;
+}
+
+void spi_target_setup(SPI_TypeDef *s, uint32_t mode, uint32_t nss)
+{
+    (void)s, (void)mode, (void)nss;
+}
+
+/* A transfer in the background is over at once, like a DMA one: the
+ * completion function runs before the call returns, which a real interrupt
+ * never does but a harness has to cope with anyway (it may start the next). */
+static enum fw_status spi_irq_result = FW_OK;
+
+enum fw_status spi_transfer_irq(SPI_TypeDef *s, const void *tx, void *rx, size_t len,
+                                spi_done_fn done)
+{
+    if (len == 0u) {
+        return FW_ERR_RANGE;
+    }
+    spi_irq_result = spi_transfer(s, tx, rx, len);
+    if (done) {
+        done(spi_irq_result);
+    }
+    return FW_OK;
+}
+
+enum fw_status spi_irq_status(SPI_TypeDef *s)
+{
+    (void)s;
+    return spi_irq_result;
+}
+
+void spi_irq_abort(SPI_TypeDef *s)
+{
+    (void)s;
+    spi_irq_result = FW_ERR_BUS;
+}
+
+/* I2S: a stream is one DMA transfer; the direction is the mode set up last. */
+static uint32_t i2s_mode_seen, i2s_format_seen;
+
+void i2s_setup(SPI_TypeDef *s, uint32_t mode, uint32_t standard, uint32_t format, uint32_t div,
+               uint32_t odd)
+{
+    (void)s, (void)standard, (void)div, (void)odd;
+    i2s_mode_seen = mode;
+    i2s_format_seen = format;
+}
+
+enum fw_status i2s_dma_start(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route, void *buf,
+                             size_t nsamples, uint32_t flags)
+{
+    (void)s;
+    bool tx = !(i2s_mode_seen & 1u);
+    return dma_start(tx ? tx_route : rx_route, NULL, buf, nsamples,
+                     (tx ? DMA_TO_PERIPH : DMA_FROM_PERIPH) | DMA_MEM_INC |
+                         (i2s_format_seen >= I2S_24 ? DMA_32BIT : DMA_16BIT) |
+                         (flags & DMA_CIRCULAR));
+}
+
+enum fw_status i2s_dma_finish(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
+{
+    (void)s;
+    return dma_wait(!(i2s_mode_seen & 1u) ? tx_route : rx_route);
+}
+
+void i2s_dma_stop(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
+{
+    (void)s, (void)tx_route, (void)rx_route;
+}
+
+size_t i2s_dma_remaining(SPI_TypeDef *s, uint32_t tx_route, uint32_t rx_route)
+{
+    (void)s, (void)tx_route, (void)rx_route;
+    return 0;
 }
 
 enum fw_status spi_transfer(SPI_TypeDef *s, const void *tx, void *rx, size_t len)

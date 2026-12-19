@@ -81,6 +81,9 @@ static void hardware(int sig)
     follow(&RCC->CR, T_PLLON, T_PLLRDY);
     follow(&RCC->CR, RCC_CR_HSEON, RCC_CR_HSERDY);
     follow(&RCC->CR, RCC_CR_HSION, RCC_CR_HSIRDY);
+#ifdef CFG_I2S_PLL_N
+    follow(&RCC->CR, RCC_CR_PLLI2SON, RCC_CR_PLLI2SRDY);
+#endif
 #ifdef STM32G564xx
     RCC->CR |= RCC_CR_HSIDIVF;
     HW(PWR->VOSSR) = PWR_VOSSR_VOSRDY | PWR_VOSSR_ACTVOSRDY;
@@ -168,5 +171,24 @@ int main(void)
     T_CFGR &= ~(T_SW | T_SWS);
     RCC->CR &= ~(T_PLLON | T_PLLRDY);
     run_clock_init();
+
+#ifdef CFG_I2S_PLL_N
+    /* PLLI2S (F4): off, programmed, on; the divider of i2s.h assumes its output.
+     * Asked again with the same setting it is left running. */
+    struct itimerval every = {.it_interval = {0, 200}, .it_value = {0, 200}};
+    ticks = 0;
+    setitimer(ITIMER_REAL, &every, NULL);
+    chip_i2s_pll_start();
+    setitimer(ITIMER_REAL, &(struct itimerval){0}, NULL);
+    CHECK(RCC->CR & RCC_CR_PLLI2SON);
+    CHECK(FIELD(RCC->PLLI2SCFGR, RCC_PLLI2SCFGR_PLLI2SN) == CFG_I2S_PLL_N);
+    CHECK(FIELD(RCC->PLLI2SCFGR, RCC_PLLI2SCFGR_PLLI2SR) == CFG_I2S_PLL_R);
+    CHECK(!(RCC->CFGR & RCC_CFGR_I2SSRC));
+#if !CLK_USE_PLL
+    CHECK(FIELD(RCC->PLLCFGR, RCC_PLLCFGR_PLLM) == CFG_PLL_M); /* the divider PLLI2S shares */
+#endif
+    CHECK(CHIP_I2S_CLK_HZ == CLK_PLL_REF_HZ * CFG_I2S_PLL_N / CFG_I2S_PLL_R);
+    chip_i2s_pll_start();
+#endif
     return 0;
 }

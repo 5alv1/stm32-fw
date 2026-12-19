@@ -9,6 +9,7 @@
 
 #include "dma.h"
 #include "gpio_irq.h"
+#include "spi.h"
 #include "timer.h"
 #include "uart.h"
 
@@ -36,6 +37,8 @@ int main(void)
     dma_on_event(ADC_ADC1_DMA, 1u, on_dma);
 #elif CASE == 5 /* NULL goes back to polling: allowed without the list */
     dma_on_event(ADC_ADC1_DMA, 1u, NULL);
+#elif CASE == 6
+    spi_irq_enable(SPI_SPI1, 1u);
 #endif
     for (;;) {
     }
