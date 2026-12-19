@@ -1,6 +1,6 @@
 build/
 vendor/
-libs/
+/libs/
 .venv/
 docs/html/
 fuzz/crashes/
