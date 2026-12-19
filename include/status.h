@@ -21,7 +21,9 @@ enum fw_status {
     FW_ERR_RANGE,   /* flash: bad address, or the running program is there */
     FW_ERR_FLASH,   /* flash: the controller reported an error, or verify failed */
     FW_ERR_NO_HOST, /* USB: no host has set the device up */
-    FW_ERR_ENTROPY  /* RNG: the generator reported a fault */
+    FW_ERR_ENTROPY, /* RNG: the generator reported a fault */
+    FW_ERR_ARG,     /* AES: a key or tag length, or a counter, the unit cannot take */
+    FW_ERR_AUTH     /* AES-GCM: the tag does not match; no plaintext is released */
 };
 
 /* Wait until any bit of `mask` is set in *reg. */

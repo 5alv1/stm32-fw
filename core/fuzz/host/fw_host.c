@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "adc.h"
+#include "aes.h"
 #include "clock.h"
 #include "console.h"
 #include "crc.h"
@@ -554,6 +555,112 @@ enum fw_status hmac_sha256(const void *key, size_t key_len, const void *data, si
     mix_in(key, key_len);
     mix_in(data, len);
     return mix_out(mac);
+}
+
+/* ---- AES ----------------------------------------------------------------- */
+
+/* NOT AES: a keystream from the key, and a tag from everything that goes in,
+ * so a round trip gives back the data and a changed byte fails the tag check.
+ * The argument checks are the real ones. */
+static uint32_t stream_word(uint32_t x)
+{
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
+}
+
+static void aes_mix(uint32_t seed, const void *in, size_t len, void *out)
+{
+    const uint8_t *p = in;
+    uint8_t *q = out;
+    uint32_t x = seed | 1u;
+    for (size_t i = 0; i < len; i++) {
+        x = stream_word(x);
+        q[i] = (uint8_t)(p[i] ^ (x >> 24));
+    }
+}
+
+static uint32_t aes_seed(const void *key, size_t key_len, const uint8_t *iv, size_t iv_len)
+{
+    uint32_t x = 2166136261u;
+    const uint8_t *k = key;
+    for (size_t i = 0; i < key_len; i++) {
+        x = (x ^ k[i]) * 16777619u;
+    }
+    for (size_t i = 0; i < iv_len; i++) {
+        x = (x ^ iv[i]) * 16777619u;
+    }
+    return x;
+}
+
+static void aes_tag_of(const struct aes_gcm *g, const void *ct, size_t len, uint8_t tag[AES_GCM_TAG_MAX])
+{
+    uint32_t x = aes_seed(g->key, g->key_len, g->iv, AES_GCM_IV_SIZE);
+    const uint8_t *a = g->aad, *c = ct;
+    for (size_t i = 0; i < g->aad_len; i++) {
+        x = (x ^ a[i]) * 16777619u;
+    }
+    x = (x ^ 0xA5u) * 16777619u;
+    for (size_t i = 0; i < len; i++) {
+        x = (x ^ c[i]) * 16777619u;
+    }
+    for (unsigned i = 0; i < AES_GCM_TAG_MAX; i++) {
+        x = (x ^ i) * 16777619u;
+        tag[i] = (uint8_t)(x >> 24);
+    }
+}
+
+static bool aes_args_ok(size_t key_len)
+{
+    return key_len == 16u || key_len == 32u;
+}
+
+void aes_setup(void)
+{
+}
+
+enum fw_status aes_gcm_encrypt(const struct aes_gcm *g, const void *in, size_t len, void *out)
+{
+    if (!aes_args_ok(g->key_len) || g->tag_len < 4u || g->tag_len > AES_GCM_TAG_MAX) {
+        return FW_ERR_ARG;
+    }
+    aes_mix(aes_seed(g->key, g->key_len, g->iv, AES_GCM_IV_SIZE), in, len, out);
+    uint8_t tag[AES_GCM_TAG_MAX];
+    aes_tag_of(g, out, len, tag);
+    memcpy(g->tag, tag, g->tag_len);
+    return FW_OK;
+}
+
+enum fw_status aes_gcm_decrypt(const struct aes_gcm *g, const void *in, size_t len, void *out)
+{
+    if (!aes_args_ok(g->key_len) || g->tag_len < 4u || g->tag_len > AES_GCM_TAG_MAX) {
+        return FW_ERR_ARG;
+    }
+    uint8_t tag[AES_GCM_TAG_MAX];
+    aes_tag_of(g, in, len, tag);
+    if (memcmp(tag, g->tag, g->tag_len) != 0) {
+        memset(out, 0, len);
+        return FW_ERR_AUTH;
+    }
+    aes_mix(aes_seed(g->key, g->key_len, g->iv, AES_GCM_IV_SIZE), in, len, out);
+    return FW_OK;
+}
+
+enum fw_status aes_ctr(const void *key, size_t key_len, const uint8_t counter[AES_BLOCK_SIZE],
+                       const void *in, size_t len, void *out)
+{
+    if (!aes_args_ok(key_len)) {
+        return FW_ERR_ARG;
+    }
+    uint32_t low = (uint32_t)counter[12] << 24 | (uint32_t)counter[13] << 16 |
+                   (uint32_t)counter[14] << 8 | counter[15];
+    uint32_t blocks = (uint32_t)((len + AES_BLOCK_SIZE - 1u) / AES_BLOCK_SIZE);
+    if (blocks != 0u && low + (blocks - 1u) < low) {
+        return FW_ERR_ARG;
+    }
+    aes_mix(aes_seed(key, key_len, counter, AES_BLOCK_SIZE), in, len, out);
+    return FW_OK;
 }
 
 /* ---- RNG, DAC ------------------------------------------------------------ */

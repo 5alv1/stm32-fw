@@ -411,4 +411,10 @@ static inline void chip_usb_enable(void)
 /* Word i of the result. */
 #define CHIP_HASH_DIGEST(i) (HASH->HR[i])
 
+/* ------------------------------------------------------------------- AES -- */
+/* The AES unit (not SAES: that one is for secure keys and has its own clock
+ * bit). Same register layout as the U5's, which ST's HAL drives. */
+#define FW_AES_VERSION 1
+#define AES_CLK_ENABLE() CHIP_RCC_ENABLE(AHB4ENR, RCC_AHB4ENR_AESEN)
+
 #endif

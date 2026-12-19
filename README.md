@@ -199,6 +199,7 @@ The full reference, with types and examples, is in [`docs/hal/`](docs/hal/index.
 | `rng.h` | `rng_init`, `rng_read` | random numbers; L552 and G564 |
 | `dac.h` | `dac_init`, `dac_write` | analog output; L552, G564 and G071 |
 | `hash.h` | `hash_init`, `sha256`, `hmac_sha256` | on the hash unit; L552 and G564 |
+| `aes.h` | `aes_init`, `aes_gcm_encrypt/decrypt`, `aes_ctr` | AES-GCM and CTR; G564, not yet run on a board |
 | `rtc.h` | `rtc_init`, `rtc_set/get`, `rtc_wake_after` | calendar, wake-up from Stop and Standby |
 | `usb.h` | `usb_init`, `usb_write`, `usb_read` | any full-speed USB device: you give descriptors and callbacks ([docs](docs/hal/usb-device.md)); L552, G564 and F401, tested on the L552 only |
 | `usb_serial.h` | `usb_serial_init`, `usb_serial_write/read/getc` | serial port over USB, written on `usb.h` |

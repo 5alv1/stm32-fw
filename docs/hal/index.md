@@ -22,6 +22,7 @@ are in [Basics](basics.md#useful-macros).
 | [Random numbers](rng.md) | True random number generator |
 | [DAC](dac.md) | Analog output |
 | [HASH](hash.md) | SHA-256 and HMAC |
+| [AES](aes.md) | AES-GCM and AES-CTR (G564) |
 | [RTC](rtc.md) | Date and time, timed wake-up |
 | [USB serial port](usb.md) | Serial port over USB (L552, G564, F401) |
 | [Writing a USB device](usb-device.md) | Any other USB device: HID, audio, your own protocol, several at once |
@@ -65,4 +66,4 @@ int main(void)
 ## Not implemented
 
 DMA for I2C, interrupt-driven SPI and I2C transfers, SPI and I2C target mode,
-I2S, CAN, AES and public-key crypto.
+I2S, CAN, AES modes other than GCM and CTR, and public-key crypto.

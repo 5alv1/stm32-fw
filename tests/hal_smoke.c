@@ -8,6 +8,7 @@
     X(CHIP_DMA_IRQN(DMA_ROUTE_CTRL(ADC_ADC1_DMA), DMA_ROUTE_CH(ADC_ADC1_DMA)))
 
 #include "adc.h"
+#include "aes.h"
 #include "clock.h"
 #include "console.h"
 #include "crc.h"
@@ -66,6 +67,9 @@ int main(void)
     uint8_t buf[4] = {0};
 #if FW_HASH_VERSION || defined(SMOKE_HASH)
     uint8_t digest[SHA256_SIZE];
+#endif
+#if FW_AES_VERSION || defined(SMOKE_AES)
+    uint8_t aes_key[16] = {0}, aes_iv[AES_GCM_IV_SIZE] = {0}, aes_tag[AES_GCM_TAG_MAX];
 #endif
     uint16_t raw = 0;
 
@@ -189,6 +193,14 @@ int main(void)
     events += sha256_finish(digest);
     events += sha256(buf, sizeof buf, digest);
     events += hmac_sha256(digest, sizeof digest, buf, sizeof buf, digest);
+#endif
+#if FW_AES_VERSION || defined(SMOKE_AES)
+    aes_init();
+    struct aes_gcm gcm = {.key = aes_key, .key_len = sizeof aes_key, .iv = aes_iv, .aad = buf,
+                          .aad_len = sizeof buf, .tag = aes_tag, .tag_len = sizeof aes_tag};
+    events += aes_gcm_encrypt(&gcm, buf, sizeof buf, buf);
+    events += aes_gcm_decrypt(&gcm, buf, sizeof buf, buf);
+    events += aes_ctr(aes_key, sizeof aes_key, aes_tag, buf, sizeof buf, buf);
 #endif
 #if (FW_RNG_VERSION && CHIP_RNG_CLOCK_OK) || defined(SMOKE_RNG)
     rng_init();
