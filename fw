@@ -55,6 +55,9 @@ DEFAULTS = {
     "FW_TZ": "0",
     "FW_TOOLCHAIN": "gcc",
     "FW_PROBE": "openocd",            # openocd | stlink | probe-rs
+    # OpenOCD executable (name or path), e.g. ST's fork for the G5 (it has target/stm32g5x.cfg):
+    #   FW_OPENOCD=openocd-st FW_OPENOCD_INTERFACE=interface/stlink-dap.cfg (its stlink.cfg is HLA)
+    "FW_OPENOCD": "openocd",
     "FW_OPENOCD_INTERFACE": "interface/stlink.cfg",
     # Debugger: any GDB-compatible front end. It is started as
     #   $FW_GDB $FW_GDB_FLAGS <elf> -x build/<board>/fw-debug.gdb
@@ -193,7 +196,7 @@ class Ctx:
         target = self.info.get("OPENOCD_TARGET")
         if not target:
             die(f"board {self.board} has no OPENOCD_TARGET in board.mk")
-        return ["openocd", "-f", setting("FW_OPENOCD_INTERFACE"), "-f", target]
+        return [setting("FW_OPENOCD"), "-f", setting("FW_OPENOCD_INTERFACE"), "-f", target]
 
     def gdb(self):
         return setting("FW_GDB")
@@ -972,7 +975,7 @@ def cmd_flash(a):
         c.make("all")
     files = c.flash_files()
     if c.probe == "openocd":
-        need("openocd", "Install it (apt install openocd) or use --probe stlink/probe-rs.")
+        need(setting("FW_OPENOCD"), "Install it (apt install openocd), set FW_OPENOCD, or use --probe stlink/probe-rs.")
         if c.is_tz and c.info["CHIP_FAMILY"] == "stm32l5":
             cmds = _l5_tz_flash(c)
         else:
@@ -1017,7 +1020,7 @@ def gdbserver_cmd(c):
     port = setting("FW_GDB_PORT")
     listen = setting("FW_GDB_LISTEN")
     if c.probe == "openocd":
-        need("openocd", "Install it (apt install openocd).")
+        need(setting("FW_OPENOCD"), "Install it (apt install openocd) or set FW_OPENOCD.")
         return c.openocd_base() + ["-c", f"bindto {listen}", "-c", f"gdb_port {port}",
                                    "-c", "tcl_port disabled", "-c", "telnet_port disabled"]
     if c.probe == "probe-rs":
@@ -1278,7 +1281,7 @@ def cmd_provision_tz(a):
     if not a.yes:
         print("\nDry run. Re-run with --yes to execute.")
         return
-    need("openocd", hint)
+    need(setting("FW_OPENOCD"), hint)
     run(cmd)
 
 
@@ -1411,10 +1414,12 @@ def cmd_vscode(a):
         common["loadFiles"] = elfs
     if svd:
         common["svdFile"] = svd
+    ocd = {"serverpath": shutil.which(setting("FW_OPENOCD")) or setting("FW_OPENOCD")} \
+        if setting("FW_OPENOCD") != "openocd" else {}
     configs = [
-        dict(common, name=f"{c.board}: debug (OpenOCD)", request="launch", servertype="openocd",
+        dict(common, **ocd, name=f"{c.board}: debug (OpenOCD)", request="launch", servertype="openocd",
              configFiles=[setting("FW_OPENOCD_INTERFACE"), target], preLaunchTask="fw: build"),
-        dict(common, name=f"{c.board}: attach (OpenOCD)", request="attach", servertype="openocd",
+        dict(common, **ocd, name=f"{c.board}: attach (OpenOCD)", request="attach", servertype="openocd",
              configFiles=[setting("FW_OPENOCD_INTERFACE"), target]),
         dict(common, name=f"{c.board}: debug via './fw gdbserver' (any probe, any host)",
              request="attach", servertype="external",
@@ -1463,8 +1468,8 @@ def cmd_doctor(a):
         check("clang", shutil.which("clang"), "apt install clang lld llvm")
         check("ld.lld", shutil.which("ld.lld"), "apt install lld")
         check("llvm-objcopy", shutil.which("llvm-objcopy"), "apt install llvm")
-    tool = {"openocd": "openocd", "stlink": "st-flash", "probe-rs": "probe-rs"}.get(c._probe, c._probe)
-    check(tool, shutil.which(tool), {"openocd": "apt install openocd",
+    tool = {"openocd": setting("FW_OPENOCD"), "stlink": "st-flash", "probe-rs": "probe-rs"}.get(c._probe, c._probe)
+    check(tool, shutil.which(tool), {setting("FW_OPENOCD"): "apt install openocd, or set FW_OPENOCD",
                                      "st-flash": "apt install stlink-tools",
                                      "probe-rs": "https://probe.rs"}.get(tool, ""))
     g = c.gdb()

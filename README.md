@@ -100,6 +100,7 @@ variable, then `fw.env`, then the default.
 | `FW_GDB_PORT` | `3333` | GDB server port |
 | `FW_GDB_LISTEN` | `localhost` | `0.0.0.0` lets other machines attach |
 | `FW_GDB_REMOTE` | (empty) | `host:port` of a GDB server elsewhere; `fw debug` then starts none |
+| `FW_OPENOCD` | `openocd` | OpenOCD executable (name or path). The G5 needs ST's fork (`target/stm32g5x.cfg`): build it, point this at it and set `FW_OPENOCD_INTERFACE=interface/stlink-dap.cfg` |
 | `FW_OPENOCD_INTERFACE` | `interface/stlink.cfg` | OpenOCD adapter config |
 | `FW_PORT`, `FW_BAUD` | auto, `115200` | serial console |
 | `FW_DOCS_HOST` | `127.0.0.1` | address `fw docs serve` binds; `0.0.0.0` lets other machines read |
