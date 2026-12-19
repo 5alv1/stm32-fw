@@ -278,6 +278,11 @@ Without `--ref`, `lib add` pins the commit it fetched. A branch name follows the
 branch at each `lib sync`. If two libraries need different versions of a third,
 the build asks you to choose with a line in your own `fw.libs`.
 
+A ref that is a full commit id needs no network once it is checked out. Git
+submodules of a library are fetched by `lib sync` too. If a library's own
+`fw.libs` asks for another version of something your `fw.libs` lists, yours wins
+and `lib sync` warns.
+
 Library code runs on your board like your own, so add only repositories you
 trust, including the ones they pull in.
 
@@ -314,7 +319,8 @@ checkout that has uncommitted or unpushed work to another one.
   under `src/`.
 - Use the driver headers, not registers, so it works on every chip.
 - Name settings `CFG_<LIB>_*` and give defaults in the public header.
-- Header names must not clash with the template's or another library's.
+- Header names must not clash with the template's (`include/`, `chip/`, `boards/`,
+  `drivers/`, `app/`, the CMSIS headers) or another library's.
 - With TrustZone, libraries go into the non-secure image only.
 
 ---

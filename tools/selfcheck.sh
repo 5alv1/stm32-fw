@@ -324,6 +324,9 @@ else bad "fw.boards: refused without the reason"; echo "$log" | tail -5; fi
 board_build nucleo_l552ze_q >/dev/null && echo "  ok   listed board builds" || bad "fw.boards: listed board does not build"
 rm -rf build/libcheck/demo
 
+python3 -I -m unittest discover -s tests/libs >build/selfcheck-libtests.log 2>&1 &&
+    echo "  ok   tests/libs (library manager)" || { bad "tests/libs"; tail -15 build/selfcheck-libtests.log; }
+
 # The docs server must refuse requests without the password, when it has one.
 echo "== docs server"
 python3 - <<'PY' && echo "  ok   password required, wrong one refused" || bad "docs server password"

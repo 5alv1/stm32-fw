@@ -19,14 +19,18 @@ board fails. No file, or no names: any board.
 usage: libs.py [--root DIR] [--file fw.libs] [--dir libs] [--board B] {make-vars|check|sync}
 """
 import argparse
+import glob
 import os
 import re
 import subprocess
 import sys
 
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
-# Headers in these directories are on the include path; a library must not shadow them.
-PROJECT_INCLUDES = ("include", "drivers", "app")
+# Headers in these directories are on the include path (see INCLUDES in the
+# Makefile, for every board and chip); a library must not shadow them.
+PROJECT_INCLUDES = ("include", "chip/*", "boards/*", "drivers", "app",
+                    "vendor/CMSIS_6/CMSIS/Core/Include", "vendor/*/Include")
+SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 
 
 class LibError(Exception):
@@ -89,6 +93,7 @@ class Tree:
         self.manifest = os.path.join(root, manifest)
         self.rel_dir = libs_dir
         self.dir = os.path.join(root, libs_dir)
+        self.notes = []  # warnings found by the last walk()
 
     def path(self, lib):
         return os.path.join(self.dir, lib.name)
@@ -96,6 +101,7 @@ class Tree:
     def walk(self, fetch=None):
         """Every library the project needs, direct ones first. `fetch(lib)` runs
         before the library's own manifest is read."""
+        self.notes = []
         top = parse(self.manifest)
         seen = {l.name: l for l in top}
         direct = set(seen)
@@ -108,10 +114,16 @@ class Tree:
                 if old is None:
                     seen[dep.name] = dep
                     queue.append(dep)
-                elif dep.name not in direct and not old.same(dep):
-                    raise LibError(
-                        f"two versions of '{dep.name}': {old.origin} wants {old.url} {old.ref}, "
-                        f"{dep.origin} wants {dep.url} {dep.ref}. Choose one in {self.manifest}.")
+                elif not old.same(dep):
+                    if dep.name not in direct:
+                        raise LibError(
+                            f"two versions of '{dep.name}': {old.origin} wants {old.url} {old.ref}, "
+                            f"{dep.origin} wants {dep.url} {dep.ref}. Choose one in {self.manifest}.")
+                    note = (f"{dep.origin} wants '{dep.name}' at {dep.url} {dep.ref or 'default branch'}, "
+                            f"but {old.origin} says {old.url} {old.ref or 'default branch'}: "
+                            "the project's line wins")
+                    if note not in self.notes:
+                        self.notes.append(note)
         return queue
 
     # ------------------------------------------------------------ build side --
@@ -147,10 +159,11 @@ class Tree:
 
     def check(self, board=None):
         headers = {}
-        for d in PROJECT_INCLUDES:
-            top = os.path.join(self.root, d)
-            if os.path.isdir(top):
-                headers.update({n: d for n in os.listdir(top) if n.endswith(".h")})
+        for pattern in PROJECT_INCLUDES:
+            for top in sorted(glob.glob(os.path.join(self.root, pattern))):
+                if os.path.isdir(top):
+                    headers.update({n: os.path.relpath(top, self.root)
+                                    for n in os.listdir(top) if n.endswith(".h")})
         for lib in self.walk():
             path = self.path(lib)
             if not os.path.isdir(path):
@@ -159,6 +172,11 @@ class Tree:
                 raise LibError(f"library '{lib.name}': {lib.origin} asks for "
                                f"'{lib.ref or 'the default branch'}', which is not what was "
                                "fetched: run './fw lib sync'")
+            if os.path.isfile(os.path.join(path, ".gitmodules")) and any(
+                    l.startswith("-") for l in git(path, "submodule", "status", "--recursive",
+                                                   check=False).splitlines()):
+                raise LibError(f"library '{lib.name}' has submodules that are not fetched: "
+                               "run './fw lib sync'")
             inc = os.path.join(path, "include")
             if not os.path.isfile(os.path.join(inc, lib.name + ".h")):
                 raise LibError(f"library '{lib.name}' has no include/{lib.name}.h, the file "
@@ -210,8 +228,10 @@ class Tree:
         elif git(path, "remote", "get-url", "origin") != lib.url:
             raise LibError(f"{path} was cloned from another URL than {lib.url}; "
                            "move it away and sync again")
-        else:
-            git(path, "fetch", "--quiet", "--tags", "origin", capture=False)
+        elif not (SHA_RE.match(lib.ref) and git(path, "rev-parse", "--verify", "--quiet",
+                                                lib.ref + "^{commit}", check=False)):
+            # A full commit id that is already here needs no network.
+            git(path, "fetch", "--quiet", "--tags", "origin")
 
         # A branch name means the remote's branch, not a stale local one.
         names = [f"origin/{lib.ref}", lib.ref] if lib.ref else ["origin/HEAD"]
@@ -236,6 +256,8 @@ class Tree:
                     raise LibError(f"{path} has commits that are not pushed; not touching it")
             git(path, "checkout", "--quiet", "--detach", target)
             print(f"  {lib.name}: {target[:12]} ({lib.ref or 'default branch'})")
+        if os.path.isfile(os.path.join(path, ".gitmodules")):
+            git(path, "submodule", "update", "--init", "--recursive", "--quiet")
         git(path, "config", "fw.ref", lib.ref)
 
     def sync(self):
@@ -250,6 +272,8 @@ class Tree:
         libs = self.walk(fetch)
         if failed:
             raise LibError("\n".join(failed))
+        for note in self.notes:
+            print(f"  warning: {note}", file=sys.stderr)
         return libs
 
 
