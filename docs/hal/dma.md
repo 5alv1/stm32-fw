@@ -98,7 +98,7 @@ adc_start_dma(ADC_ADC1, 4u, samples, 64u);
 | `dma_on_event(route, priority, handler)` | Calls `handler(events)` from the interrupt; `NULL` goes back to polling, even mid-transfer |
 | `dma_start(route, periph, mem, count, flags)` | A transfer of your own |
 
-`route` is `<stem>_TX_DMA`, `<stem>_RX_DMA` or `ADC_ADC1_DMA`.
+`route` is `<stem>_TX_DMA`, `<stem>_RX_DMA`, `ADC_ADC1_DMA` or, on the G071, L552 and G564, `DAC_DAC1_CH1_DMA` (`DAC_DAC1_CH2_DMA` on the first two; see [DAC](dac.md)).
 
 ## Routes
 
@@ -128,7 +128,7 @@ is the route's name without `_DMA`:
 #define CFG_DMA_USES(X) \
     X(UART_USART1_TX)   \
     X(UART_USART1_RX)   \
-    X(ADC_ADC1)
+    X(ADC_ADC1)        /* X(DAC_DAC1_CH1) for the DAC */
 ```
 
 The calls do not change. At build time:

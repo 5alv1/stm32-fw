@@ -1,6 +1,7 @@
 /* DMA (drivers/dma*.c) and the UART, SPI and ADC calls on top of it. The first
  * part is the view of each controller version; the tests below it are shared. */
 #include "adc.h"
+#include "dac.h"
 #include "../../drivers/dma_ll.h"
 #include "dma.h"
 #include "sim.h"
@@ -8,6 +9,15 @@
 #include "uart.h"
 
 #define ADDR(p) ((uint32_t)(uintptr_t)(p))
+#ifdef DAC_SWTRGR_SWTRIG1 /* the G5 header's spelling */
+#define SWTRIGR_REG SWTRGR
+#define SWTRIG1_BIT DAC_SWTRGR_SWTRIG1
+#define SWTRIG2_BIT DAC_SWTRGR_SWTRIG2
+#else
+#define SWTRIGR_REG SWTRIGR
+#define SWTRIG1_BIT DAC_SWTRIGR_SWTRIG1
+#define SWTRIG2_BIT DAC_SWTRIGR_SWTRIG2
+#endif
 
 struct xfer {
     uint32_t mem, periph, count, request;
@@ -197,6 +207,9 @@ static void hardware(void)
     gpdma_model(SPI_SPI1_TX_DMA);
     gpdma_model(SPI_SPI1_RX_DMA);
     gpdma_model(ADC_ADC1_DMA);
+#if FW_DAC_VERSION
+    gpdma_model(DAC_DAC1_CH1_DMA);
+#endif
 #endif
     if (moving && moves > 0) {
         progress(moving);
@@ -557,5 +570,62 @@ int main(void)
     flags(ADC_ADC1_DMA, DMA_EV_HALF);
     CHECK(dma_events(ADC_ADC1_DMA) == DMA_EV_HALF); /* polled again */
     flags(ADC_ADC1_DMA, 0);
+
+#if FW_DAC_VERSION
+    /* ---- DAC: triggered, from memory ---------------------------------- */
+#ifdef DAC_TRIG_TIM_TIM6
+#define DAC_TRIG_TIM_TIM6_OR_2 DAC_TRIG_TIM_TIM6
+#else
+#define DAC_TRIG_TIM_TIM6_OR_2 DAC_TRIG_TIM_TIM2
+#endif
+    static const uint16_t wave[16] = {0, 100, 200, 4095};
+    dac_init(DAC_DAC1, 1u);
+    /* No trigger: every write would ask for a sample. */
+    CHECK(dac_start_dma(DAC_DAC1, 1, wave, 16u, DAC_DMA_CIRCULAR) == FW_ERR_RANGE);
+    CHECK(!look(DAC_DAC1_CH1_DMA).on && !(DAC1->CR & DAC_CR_DMAEN1));
+    CHECK(dac_trigger_now(DAC1, 1u) == FW_ERR_RANGE);
+    dac_trigger(DAC_DAC1, 1u, DAC_TRIG_TIM_TIM6_OR_2);
+    CHECK((DAC1->CR & DAC_CR_EN1) && (DAC1->CR & DAC_CR_TEN1));
+    CHECK(((DAC1->CR & DAC_CR_TSEL1) >> DAC_CR_TSEL1_Pos) == DAC_TRIG_TIM_TIM6_OR_2);
+    CHECK(dac_trigger_now(DAC1, 1u) == FW_ERR_RANGE); /* a timer's, not software */
+    HW(DAC1->SR) = DAC_SR_DMAUDR1; /* left from before */
+    CHECK(dac_start_dma(DAC_DAC1, 1, wave, 16u, DAC_DMA_CIRCULAR) == FW_OK);
+    x = look(DAC_DAC1_CH1_DMA);
+    CHECK(x.on && x.out && x.inc && x.circular);
+    CHECK(x.mem == ADDR(wave) && x.periph == ADDR(&DAC1->DHR12R1) && x.count == 16u);
+    CHECK(x.request == DMA_ROUTE_REQ(DAC_DAC1_CH1_DMA));
+    CHECK(DAC1->CR & DAC_CR_DMAEN1);
+    HW(DAC1->SR) = DAC_SR_DMAUDR1;
+    CHECK(dac_dma_underrun(DAC1, 1u));
+    dac_stop_dma(DAC_DAC1, 1);
+    CHECK(!(DAC1->CR & DAC_CR_DMAEN1) && !look(DAC_DAC1_CH1_DMA).on);
+    CHECK(DAC1->SR & DAC_SR_DMAUDR1); /* written 1 to clear it */
+    CHECK(dac_start_dma(DAC_DAC1, 1, wave, 4u, DAC_DMA_ONCE) == FW_OK);
+    CHECK(!look(DAC_DAC1_CH1_DMA).circular);
+    dac_stop_dma(DAC_DAC1, 1);
+    /* Software trigger. */
+    dac_trigger(DAC_DAC1, 1u, DAC_TRIG_SOFTWARE);
+    CHECK((DAC1->CR & (DAC_CR_TEN1 | DAC_CR_TSEL1)) == DAC_CR_TEN1);
+    CHECK(dac_trigger_now(DAC1, 1u) == FW_OK);
+    CHECK(DAC1->SWTRIGR_REG == SWTRIG1_BIT);
+    /* No trigger again, and channel 2's fields are not touched. */
+    HW(DAC1->CR) |= DAC_CR_TEN1 << 16;
+    dac_trigger(DAC_DAC1, 1u, DAC_TRIG_NONE);
+    CHECK(!(DAC1->CR & (DAC_CR_TEN1 | DAC_CR_TSEL1)) && (DAC1->CR & DAC_CR_EN1));
+    CHECK(DAC1->CR & (DAC_CR_TEN1 << 16));
+#if DAC_DAC1_CHANNELS == 2
+    dac_init(DAC_DAC1, 2u);
+    dac_trigger(DAC_DAC1, 2u, DAC_TRIG_SOFTWARE);
+    CHECK((DAC1->CR & (DAC_CR_TEN2 | DAC_CR_TSEL2)) == DAC_CR_TEN2);
+    CHECK(dac_trigger_now(DAC1, 2u) == FW_OK);
+    CHECK(DAC1->SWTRIGR_REG == SWTRIG2_BIT);
+    CHECK(dac_start_dma(DAC_DAC1, 2, wave, 16u, DAC_DMA_ONCE) == FW_OK);
+    x = look(DAC_DAC1_CH2_DMA);
+    CHECK(x.on && x.periph == ADDR(&DAC1->DHR12R2) && DAC1->CR & DAC_CR_DMAEN2);
+    CHECK(x.request == DMA_ROUTE_REQ(DAC_DAC1_CH2_DMA));
+    dac_stop_dma(DAC_DAC1, 2);
+    CHECK(!(DAC1->CR & DAC_CR_DMAEN2));
+#endif
+#endif
     return 0;
 }

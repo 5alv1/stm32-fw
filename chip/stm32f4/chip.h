@@ -331,5 +331,10 @@ static inline void chip_usb_enable(void)
     } while (0)
 #define CHIP_RTC_EXTI_ENABLE() (EXTI->RTSR |= 1u << 22, EXTI->IMR |= 1u << 22)
 #define CHIP_RTC_EXTI_CLEAR()  (EXTI->PR = 1u << 22)
+/* Alarm A has its own vector and EXTI line 17 (RM0368 EXTI table: RTC Alarm). */
+#define CHIP_RTC_ALARM_IRQN          RTC_Alarm_IRQn
+#define CHIP_RTC_ALARM_ISR           RTC_Alarm_IRQHandler
+#define CHIP_RTC_ALARM_EXTI_ENABLE() (EXTI->RTSR |= 1u << 17, EXTI->IMR |= 1u << 17)
+#define CHIP_RTC_ALARM_EXTI_CLEAR()  (EXTI->PR = 1u << 17)
 
 #endif

@@ -3,6 +3,7 @@
 #include "power.h"
 
 #include "clock.h"
+#include "rtc.h"
 
 #if FW_WORLD != FW_WORLD_NS
 #if FW_RTC_VERSION == 1
@@ -18,8 +19,16 @@ static void drop_unhandled_wakeup(void)
 {
     /* First: on G0, L5 and G5 the RTC's registers have a clock gate, off after a reset. */
     CHIP_RTC_UNLOCK_BACKUP();
-    if (!(RTC->CR & RTC_LL_WAKE_IE) || !RTC_LL_WAKE_EXPIRED() ||
-        NVIC_GetEnableIRQ(CHIP_RTC_IRQN)) {
+    bool wake = (RTC->CR & RTC_LL_WAKE_IE) && RTC_LL_WAKE_EXPIRED() &&
+                !NVIC_GetEnableIRQ(CHIP_RTC_IRQN);
+#ifdef RTC_CR_WUTE
+    /* Alarm A (rtc_alarm_at) is a source of its own where there is a wake-up timer. */
+    bool alarm = (RTC->CR & RTC_CR_ALRAIE) && RTC_LL_ALARM_FLAG() &&
+                 !NVIC_GetEnableIRQ(CHIP_RTC_ALARM_IRQN);
+#else
+    const bool alarm = false;
+#endif
+    if (!wake && !alarm) {
         return;
     }
     /* Off altogether: the wake-up timer reloads and would set the flag again. */
@@ -29,12 +38,22 @@ static void drop_unhandled_wakeup(void)
     RTC->CR &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
     RTC_LL_CLEAR_ALARM();
 #else
-    RTC->CR &= ~(RTC_CR_WUTE | RTC_CR_WUTIE);
-    RTC_LL_CLEAR_WAKEUP();
+    if (wake) {
+        RTC->CR &= ~(RTC_CR_WUTE | RTC_CR_WUTIE);
+        RTC_LL_CLEAR_WAKEUP();
+    }
+    if (alarm) {
+        RTC->CR &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
+        RTC_LL_CLEAR_ALARM();
+    }
 #endif
     RTC->WPR = 0xFFu;
     CHIP_RTC_EXTI_CLEAR();
+#ifdef CHIP_RTC_ALARM_EXTI_CLEAR
+    CHIP_RTC_ALARM_EXTI_CLEAR();
+#endif
     NVIC_ClearPendingIRQ(CHIP_RTC_IRQN);
+    NVIC_ClearPendingIRQ(CHIP_RTC_ALARM_IRQN);
 }
 
 #ifdef CHIP_PWR_STOP_FROM_RAM
@@ -116,7 +135,7 @@ void pwr_standby_enter(uint32_t pins)
     /* F0, F4 (errata): sources off, flags cleared, sources on. A source that
      * is high while the flag is cleared would mask later edges. The RTC is a
      * source too, for as long as its flag and interrupt enable are both set. */
-    uint32_t rtc_ie = RTC->CR & RTC_LL_WAKE_IE;
+    uint32_t rtc_ie = RTC->CR & RTC_LL_IE_ALL;
     if (rtc_ie) {
         rtc_wake_ie(rtc_ie, 0u);
     }
@@ -124,9 +143,9 @@ void pwr_standby_enter(uint32_t pins)
     CHIP_PWR_CLEAR_WAKEUP();
     CHIP_PWR_WAKEUP_ENABLE(pins);
     if (rtc_ie) {
-        if (RTC->ISR & RTC_LL_WAKE_FLAG) {
+        if (RTC_LL_FIRED(rtc_ie)) {
             /* It ran out before we got here: waking is a reset, so reset. */
-            rtc_ll_clear(RTC_LL_WAKE_FLAG);
+            RTC_LL_CLEAR_FIRED();
             NVIC_SystemReset();
         }
         rtc_wake_ie(0u, rtc_ie);

@@ -200,11 +200,19 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 5))
 #endif
+/* DAC1 requests: LL_DMAMUX_REQ_DAC1_CH1/2 = 8, 9 (stm32g0xx_ll_dmamux.h). */
+#ifndef DAC_DAC1_CH1_DMA
+#define DAC_DAC1_CH1_DMA       FW_DMA_PICK(DAC_DAC1_CH1, DMA_ROUTE(1, 6, 8))
+#endif
+#ifndef DAC_DAC1_CH2_DMA
+#define DAC_DAC1_CH2_DMA       FW_DMA_PICK(DAC_DAC1_CH2, DMA_ROUTE(1, 7, 9))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) \
-    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1)
+    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1) \
+    X(DAC_DAC1_CH1) X(DAC_DAC1_CH2)
 #define CHIP_DMA_COUNT        7u
 #define CHIP_DMA_AUTO_CTRL(k) (1u)
 #define CHIP_DMA_AUTO_CH(k)   ((k) + 1u)
@@ -286,6 +294,10 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         RCC->APBENR1 |= RCC_APBENR1_DAC1EN;      \
         (void)RCC->APBENR1;                      \
     } while (0)
+/* CR.TSEL codes of the timers' TRGO (LL_DAC_TRIG_EXT_*_TRGO, stm32g0xx_ll_dac.h). */
+#define DAC_TRIG_TIM_TIM1 1u
+#define DAC_TRIG_TIM_TIM2 2u
+#define DAC_TRIG_TIM_TIM3 3u
 #endif
 
 /* ------------------------------------------------------------------- RTC --

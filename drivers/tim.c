@@ -15,6 +15,22 @@ void timer_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr)
     t->CR1 = TIM_CR1_URS | TIM_CR1_CEN;
 }
 
+/* CR2.MMS = 0b010: TRGO is the update event (RM0438 TIMx_CR2; ST: LL_TIM_TRGO_UPDATE). */
+#define MMS_UPDATE 2u
+
+void timer_trigger_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr)
+{
+    t->CR1 = TIM_CR1_URS;
+    t->CR2 &= ~TIM_CR2_MMS; /* the UG below must not pulse TRGO */
+    t->PSC = psc;
+    t->ARR = arr;
+    t->EGR = TIM_EGR_UG; /* load PSC now */
+    t->SR = 0;
+    t->DIER = 0;
+    t->CR2 |= MMS_UPDATE << TIM_CR2_MMS_Pos;
+    t->CR1 = TIM_CR1_URS | TIM_CR1_CEN;
+}
+
 void timer_stop(TIM_TypeDef *t)
 {
     t->CR1 &= ~TIM_CR1_CEN;

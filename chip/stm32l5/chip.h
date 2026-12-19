@@ -283,13 +283,20 @@ static inline void chip_flash_prepare(void)
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 5))
 #endif
+/* DAC1 requests: LL_DMAMUX_REQ_DAC1_CH1/2 = 7, 8 (stm32l5xx_ll_dmamux.h). */
+#ifndef DAC_DAC1_CH1_DMA
+#define DAC_DAC1_CH1_DMA       FW_DMA_PICK(DAC_DAC1_CH1, DMA_ROUTE(2, 7, 7))
+#endif
+#ifndef DAC_DAC1_CH2_DMA
+#define DAC_DAC1_CH2_DMA       FW_DMA_PICK(DAC_DAC1_CH2, DMA_ROUTE(2, 8, 8))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(UART_USART3_TX) X(UART_USART3_RX) \
     X(UART_LPUART1_TX) X(UART_LPUART1_RX) X(SPI_SPI1_TX) \
     X(SPI_SPI1_RX) X(SPI_SPI2_TX) X(SPI_SPI2_RX) \
-    X(ADC_ADC1)
+    X(ADC_ADC1) X(DAC_DAC1_CH1) X(DAC_DAC1_CH2)
 #define CHIP_DMA_COUNT        16u
 #define CHIP_DMA_AUTO_CTRL(k) (1u + (k) / 8u)
 #define CHIP_DMA_AUTO_CH(k)   (1u + (k) % 8u)
@@ -443,6 +450,10 @@ static inline void chip_usb_enable(void)
         RCC->APB1ENR1 |= RCC_APB1ENR1_DAC1EN;   \
         (void)RCC->APB1ENR1;                    \
     } while (0)
+/* CR.TSEL codes of the timers' TRGO (LL_DAC_TRIG_EXT_*_TRGO, stm32l5xx_ll_dac.h). */
+#define DAC_TRIG_TIM_TIM1 1u
+#define DAC_TRIG_TIM_TIM2 2u
+#define DAC_TRIG_TIM_TIM6 5u
 
 /* ------------------------------------------------------------------- RTC --
  * Its EXTI line (17) is direct and unmasked from reset. */

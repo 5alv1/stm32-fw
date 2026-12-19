@@ -170,6 +170,12 @@ void timer_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr)
     tim_enabled[t - fw_host_tim] = true;
 }
 
+void timer_trigger_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr)
+{
+    (void)psc, (void)arr;
+    (void)t;
+}
+
 void timer_stop(TIM_TypeDef *t)
 {
     tim_enabled[t - fw_host_tim] = false;
@@ -498,6 +504,25 @@ void rtc_wake_cancel(void)
 {
 }
 
+/* The model keeps the real limits (a valid date, 2 s to 27 days ahead is not
+ * modelled: any valid date is accepted) and never fires. */
+enum fw_status rtc_alarm_setup(const struct rtc_time *when, uint32_t priority,
+                               void (*handler)(void))
+{
+    (void)priority;
+    (void)handler;
+    if (when->year < 2001u || when->year > 2099u || when->month < 1u || when->month > 12u ||
+        when->day < 1u || when->day > 31u || when->hour > 23u || when->minute > 59u ||
+        when->second > 59u) {
+        return FW_ERR_RANGE;
+    }
+    return take_byte() & 1 ? FW_OK : FW_ERR_RANGE;
+}
+
+void rtc_alarm_cancel(void)
+{
+}
+
 /* ---- HASH ---------------------------------------------------------------- */
 
 /* NOT SHA-256: a cheap mix, so that equal input still gives an equal digest and
@@ -690,6 +715,42 @@ void dac_write(DAC_TypeDef *d, unsigned channel, uint16_t value)
     (void)d;
     (void)channel;
     (void)value;
+}
+
+void dac_set_trigger(DAC_TypeDef *d, unsigned channel, unsigned source)
+{
+    (void)d;
+    (void)channel;
+    (void)source;
+}
+
+enum fw_status dac_trigger_now(DAC_TypeDef *d, unsigned channel)
+{
+    (void)d;
+    return channel == 1u || channel == 2u ? (take_byte() & 1 ? FW_OK : FW_ERR_RANGE) : FW_ERR_RANGE;
+}
+
+/* The samples are read by the DAC, so a harness sees them as consumed. */
+enum fw_status dac_dma_start(DAC_TypeDef *d, uint32_t route, unsigned channel,
+                             const uint16_t *buf, size_t count, unsigned mode)
+{
+    (void)d, (void)route, (void)channel, (void)mode;
+    if (count == 0u || count > 65535u) {
+        return FW_ERR_RANGE;
+    }
+    touch(buf, count * sizeof *buf);
+    return take_byte() & 1 ? FW_OK : FW_ERR_RANGE;
+}
+
+void dac_dma_stop(DAC_TypeDef *d, uint32_t route, unsigned channel)
+{
+    (void)d, (void)route, (void)channel;
+}
+
+bool dac_dma_underrun(DAC_TypeDef *d, unsigned channel)
+{
+    (void)d, (void)channel;
+    return take_byte() & 1;
 }
 
 /* ---- SPI, I2C, ADC, watchdog -------------------------------------------- */
