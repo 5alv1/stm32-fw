@@ -40,6 +40,20 @@ static inline void rtc_ll_clear(uint32_t flag)
 #endif
 
 #define RTC_LL_CLEAR_ALARM() rtc_ll_clear(RTC_ISR_ALRAF)
+#define RTC_LL_ALARM_FLAG()  (RTC->ISR & RTC_ISR_ALRAF)
+/* ALRMAR may be written once ALRAE reads 0 here (RM0368/RM0360 ALRAWF). */
+#define RTC_LL_ALARM_WRITABLE RTC_ISR_ALRAWF
+#define RTC_LL_IE_ALL         (RTC_LL_WAKE_IE | RTC_CR_ALRAIE)
+/* An interrupt source in `ie` whose flag is set: what ends Standby. */
+#ifdef RTC_CR_WUTE
+#define RTC_LL_FIRED(ie)                                                         \
+    ((((ie) & RTC_CR_WUTIE) && (RTC->ISR & RTC_ISR_WUTF)) ||                     \
+     (((ie) & RTC_CR_ALRAIE) && (RTC->ISR & RTC_ISR_ALRAF)))
+#define RTC_LL_CLEAR_FIRED() rtc_ll_clear(RTC_ISR_WUTF | RTC_ISR_ALRAF)
+#else
+#define RTC_LL_FIRED(ie)     (((ie) & RTC_CR_ALRAIE) && (RTC->ISR & RTC_ISR_ALRAF))
+#define RTC_LL_CLEAR_FIRED() rtc_ll_clear(RTC_ISR_ALRAF)
+#endif
 #ifdef RTC_CR_WUTE
 #define RTC_LL_CLEAR_WAKEUP() rtc_ll_clear(RTC_ISR_WUTF)
 #define RTC_LL_WUT_WRITABLE   RTC_ISR_WUTWF

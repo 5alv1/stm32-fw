@@ -200,11 +200,33 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 5))
 #endif
+/* DAC1 requests: LL_DMAMUX_REQ_DAC1_CH1/2 = 8, 9 (stm32g0xx_ll_dmamux.h). */
+#ifndef DAC_DAC1_CH1_DMA
+#define DAC_DAC1_CH1_DMA       FW_DMA_PICK(DAC_DAC1_CH1, DMA_ROUTE(1, 6, 8))
+#endif
+#ifndef DAC_DAC1_CH2_DMA
+#define DAC_DAC1_CH2_DMA       FW_DMA_PICK(DAC_DAC1_CH2, DMA_ROUTE(1, 7, 9))
+#endif
+/* I2C routes: request numbers from ST's stm32g0xx_ll_dmamux.h (LL_DMAMUX_REQ_I2Cx_RX/TX =
+ * 10, 11, 12, 13). The channels are free to choose with CFG_DMA_USES. */
+#ifndef I2C_I2C1_TX_DMA
+#define I2C_I2C1_TX_DMA FW_DMA_PICK(I2C_I2C1_TX, DMA_ROUTE(1, 6, 11))
+#endif
+#ifndef I2C_I2C1_RX_DMA
+#define I2C_I2C1_RX_DMA FW_DMA_PICK(I2C_I2C1_RX, DMA_ROUTE(1, 7, 10))
+#endif
+#ifndef I2C_I2C2_TX_DMA
+#define I2C_I2C2_TX_DMA FW_DMA_PICK(I2C_I2C2_TX, DMA_ROUTE(1, 3, 13))
+#endif
+#ifndef I2C_I2C2_RX_DMA
+#define I2C_I2C2_RX_DMA FW_DMA_PICK(I2C_I2C2_RX, DMA_ROUTE(1, 2, 12))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) \
-    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1)
+    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1) \
+    X(DAC_DAC1_CH1) X(DAC_DAC1_CH2) X(I2C_I2C1_TX) X(I2C_I2C1_RX) X(I2C_I2C2_TX) X(I2C_I2C2_RX)
 #define CHIP_DMA_COUNT        7u
 #define CHIP_DMA_AUTO_CTRL(k) (1u)
 #define CHIP_DMA_AUTO_CH(k)   ((k) + 1u)
@@ -221,19 +243,46 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define SPI_SPI1_REG          SPI1
 #define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB1_HZ
+#define SPI_SPI1_IRQN       SPI1_IRQn
+#define SPI_SPI1_ISR        SPI1_IRQHandler
 
 #define SPI_SPI2_REG          SPI2
 #define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
+#define SPI_SPI2_IRQN       SPI2_IRQn
+#define SPI_SPI2_ISR        SPI2_IRQHandler
+
+/* Every instance above, for spi_irq.c's interrupt handlers. */
+#define SPI_VECTORS(X) X(SPI_SPI1) X(SPI_SPI2)
+
+/* I2S1 is SPI1's I2S mode. Its kernel clock is RCC_CCIPR.I2S1SEL: SYSCLK
+ * after reset, and the enable below makes sure of it. DMA routes are SPI1's:
+ * the I2S shares the requests. */
+#define FW_I2S_VERSION 1
+#define CHIP_HAS_I2S   1
+#define I2S_I2S1_REG          SPI1
+#define I2S_I2S1_CLK_ENABLE() (CHIP_RCC_ENABLE(APBENR2, RCC_APBENR2_SPI1EN), \
+                               (void)(RCC->CCIPR &= ~RCC_CCIPR_I2S1SEL))
+#define I2S_I2S1_CLK_HZ       SYSCLK_HZ
+#define I2S_I2S1_TX_DMA       SPI_SPI1_TX_DMA
+#define I2S_I2S1_RX_DMA       SPI_SPI1_RX_DMA
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1
 #define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
+#define I2C_I2C1_IRQN         I2C1_IRQn
+#define I2C_I2C1_ISR          I2C1_IRQHandler
+#define I2C_I2C1_ER_IRQN      I2C1_IRQn /* one line for both */
 
 #define I2C_I2C2_REG          I2C2
 #define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
+#define I2C_I2C2_IRQN         I2C2_IRQn
+#define I2C_I2C2_ISR          I2C2_IRQHandler
+#define I2C_I2C2_ER_IRQN      I2C2_IRQn
+
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
 
 /* timer instances ------------------------------------------------------- */
 /* Every timer below, for the driver's interrupt handlers. */
@@ -286,6 +335,10 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
         RCC->APBENR1 |= RCC_APBENR1_DAC1EN;      \
         (void)RCC->APBENR1;                      \
     } while (0)
+/* CR.TSEL codes of the timers' TRGO (LL_DAC_TRIG_EXT_*_TRGO, stm32g0xx_ll_dac.h). */
+#define DAC_TRIG_TIM_TIM1 1u
+#define DAC_TRIG_TIM_TIM2 2u
+#define DAC_TRIG_TIM_TIM3 3u
 #endif
 
 /* ------------------------------------------------------------------- RTC --

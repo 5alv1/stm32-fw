@@ -347,12 +347,14 @@ LPUART `BRR_MUL`.
 3. **SVD files** for Cortex-Debug's peripheral view: G5's ship in the DFP and
    `fw vscode` picks them up automatically. For F0/L5, find a source (ST
    website, cmsis-svd project) and set `FW_SVD`.
-4. **More DMA**: I2C transfers.
+4. **Hardware test of the new drivers**: I2C interrupt/DMA/target, SPI interrupt/target,
+   I2S, DAC triggers/DMA, RTC date alarms are written but never ran: see README
+   "To test on hardware" and `tests/to-test/`.
 5. **Pin validation**: a tool that checks `BOARD_PINS` AF numbers against ST's
    pin data (`STM32_open_pin_data` XML, or DFP `Descriptors/pinout/*.json`).
 - **TODO, needs a second device or wiring**: CAN/FDCAN (its internal loopback
-  would allow a first test without a transceiver), SPI and I2C target mode,
-  I2S.
+  would allow a first test without a transceiver), (target mode and I2S are written,
+  untested, see item 4).
 - **Crypto** (G564 only): `aes.h` (GCM, CTR) is written from ST's U5 HAL and
   checked in the host test, but **never ran**: run `tests/aes_kat.c` on the
   G564RE first (see its open questions below). Then PKA signature verification;

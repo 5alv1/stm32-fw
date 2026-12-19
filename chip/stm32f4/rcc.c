@@ -75,3 +75,27 @@ void clock_init(void)
 
     SystemCoreClock = HCLK_HZ;
 }
+
+/* PLLI2S for the I2S kernel clock (chip.h: CFG_I2S_PLL_N/R). It shares the
+ * main PLL's source and PLLM; clock_init() has set them when it uses the PLL,
+ * otherwise they are written here, with the main PLL off. As in HAL_RCCEx_
+ * PeriphCLKConfig: PLLI2S off, PLLI2SCFGR, on, wait for PLLI2SRDY; RCC_CFGR
+ * I2SSRC = 0 selects PLLI2S (and not the external I2S_CKIN). */
+void chip_i2s_pll_start(void)
+{
+#define I2S_PLL_REG ((CFG_I2S_PLL_N << RCC_PLLI2SCFGR_PLLI2SN_Pos) | (CFG_I2S_PLL_R << RCC_PLLI2SCFGR_PLLI2SR_Pos))
+    if ((RCC->CR & RCC_CR_PLLI2SRDY) && RCC->PLLI2SCFGR == I2S_PLL_REG) {
+        return; /* already running as asked */
+    }
+#if !CLK_USE_PLL
+    RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLLM | RCC_PLLCFGR_PLLSRC)) |
+                   (CFG_PLL_M << RCC_PLLCFGR_PLLM_Pos) |
+                   (CFG_CLK_SRC == CLK_SRC_HSE ? RCC_PLLCFGR_PLLSRC_HSE : RCC_PLLCFGR_PLLSRC_HSI);
+#endif
+    RCC->CR &= ~RCC_CR_PLLI2SON;
+    WAIT(!(RCC->CR & RCC_CR_PLLI2SRDY));
+    RCC->PLLI2SCFGR = I2S_PLL_REG;
+    RCC->CFGR &= ~RCC_CFGR_I2SSRC;
+    RCC->CR |= RCC_CR_PLLI2SON;
+    WAIT(RCC->CR & RCC_CR_PLLI2SRDY);
+}

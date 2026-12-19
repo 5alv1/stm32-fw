@@ -48,6 +48,16 @@
         NVIC_EnableIRQ(FW_XCAT(inst, _IRQN));                                     \
     } while (0)
 
+/* timer_trigger_start(inst, hz): no interrupt; TRGO pulses at `hz` (update
+ * event), for a DAC or ADC trigger source. Stop it with timer_stop(). */
+#define timer_trigger_start(inst, hz)                                             \
+    do {                                                                          \
+        TIM_CHECK(FW_XCAT(inst, _CLK_HZ), hz);                                    \
+        FW_XCAT(inst, _CLK_ENABLE)();                                             \
+        timer_trigger_setup(FW_XCAT(inst, _REG), TIM_PSC(FW_XCAT(inst, _CLK_HZ), hz), \
+                            TIM_ARR(FW_XCAT(inst, _CLK_HZ), hz));                 \
+    } while (0)
+
 /* channel: 1..4 (check the datasheet for how many the timer really has). */
 #define pwm_init(inst, channel, hz)                                               \
     do {                                                                          \
@@ -59,6 +69,7 @@
     } while (0)
 
 void timer_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr);
+void timer_trigger_setup(TIM_TypeDef *t, uint32_t psc, uint32_t arr); /* timer_trigger_start() */
 void timer_stop(TIM_TypeDef *t);
 /* What the driver's handler for `t` calls; timer_start() sets it. */
 void timer_set_handler(TIM_TypeDef *t, void (*handler)(void));

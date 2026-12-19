@@ -81,13 +81,35 @@
 #define SPI_SPI2_CLK_ENABLE() ((void)0)
 #define SPI_SPI2_CLK_HZ SYSCLK_HZ
 
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
+#define SPI_SPI1_IRQN 25
+#define SPI_SPI2_IRQN 26
+
+/* The SPI's I2S mode (include/i2s.h). */
+#define CHIP_HAS_I2S 1
+#define I2S_I2S1_REG SPI1
+#define I2S_I2S1_CLK_ENABLE() ((void)0)
+#define I2S_I2S1_CLK_HZ SYSCLK_HZ
+#define I2S_I2S1_TX_DMA SPI_SPI1_TX_DMA
+#define I2S_I2S1_RX_DMA SPI_SPI1_RX_DMA
+
 #define I2C_I2C1_REG I2C1
 #define I2C_I2C1_CLK_ENABLE() ((void)0)
 #define I2C_I2C1_CLK_HZ SYSCLK_HZ
+#define I2C_I2C1_IRQN (30 + 1)
+#define I2C_I2C1_ISR I2C1_IRQHandler
+#define I2C_I2C1_ER_IRQN (30 + 1)
+#define I2C_I2C1_TX_DMA 0u /* a route is only passed on, never used */
+#define I2C_I2C1_RX_DMA 0u
 
 #define I2C_I2C2_REG I2C2
 #define I2C_I2C2_CLK_ENABLE() ((void)0)
 #define I2C_I2C2_CLK_HZ SYSCLK_HZ
+#define I2C_I2C2_IRQN (30 + 2)
+#define I2C_I2C2_ISR I2C2_IRQHandler
+#define I2C_I2C2_ER_IRQN (30 + 2)
+#define I2C_I2C2_TX_DMA 0u /* a route is only passed on, never used */
+#define I2C_I2C2_RX_DMA 0u
 
 #define ADC_ADC1_REG ADC1
 #define ADC_ADC1_CLK_ENABLE() ((void)0)

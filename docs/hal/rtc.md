@@ -11,6 +11,8 @@ after a number of seconds. All five boards' chips have it.
 | `void rtc_get(struct rtc_time *t)` | Reads them |
 | `rtc_wake_after(seconds, priority[, handler])` | One interrupt in 1 to 86399 s; ends Stop and Standby |
 | `void rtc_wake_cancel(void)` | Forgets it |
+| `rtc_alarm_at(&when, priority[, handler])` | One interrupt when the calendar reaches `when`; ends Stop and Standby |
+| `void rtc_alarm_cancel(void)` | Forgets it |
 
 ```c
 static void on_wake(void) { /* ... */ }
@@ -22,6 +24,38 @@ pwr_stop();                      /* back after 10 s */
 rtc_wake_after(3600u, 2u);
 pwr_standby(0u);                 /* a reset in an hour */
 ```
+
+## Alarm by date
+
+`rtc_alarm_at` waits for a date and time of day instead of a number of seconds:
+
+```c
+struct rtc_time when = {2027, 1, 5, 8, 30, 15};   /* 5 January 2027, 08:30:15 */
+rtc_alarm_at(&when, 2u, on_alarm);
+pwr_stop();                                       /* back at that second */
+```
+
+It uses alarm A, which compares the day of the month, hours, minutes and
+seconds, but not month and year. To keep that match unique the date must lie
+within `RTC_ALARM_MAX_DAYS` (27) calendar days after today, and at least 2
+seconds ahead of the clock; otherwise `FW_ERR_RANGE`, as for a date that does
+not exist. Set the clock first. A longer wait is two steps: wake up with
+`rtc_wake_after` or an alarm on the way and arm the next one.
+
+- One alarm at a time; a new call replaces the pending one. It fires once.
+- It follows the calendar: `rtc_set` does not move it (unlike the F030's
+  wake-up, below).
+- Chips with a wake-up timer (L5, G5, G0, F4) keep alarm and `rtc_wake_after`
+  side by side, each with its own handler. The F030 has one alarm for both:
+  each call replaces the other, and `rtc_wake_cancel` cancels either.
+- On the F4 the alarm is the `RTC_Alarm` vector (`CHIP_RTC_ALARM_IRQN`), not
+  `RTC_WKUP`.
+- An alarm that goes off while nothing listens (the one that ended Standby) is
+  dropped by `rtc_init`, like a wake-up; `pwr_stop` drops it too.
+- With TrustZone the L5 hands over alarm A with the rest of the RTC; list
+  `CHIP_RTC_ALARM_IRQN` in `CFG_TZ_NS_IRQS`.
+
+## Accuracy
 
 `rtc_wake_after(N, ...)` is not exact to the second, even with a perfect clock.
 Chips with a wake-up timer (L5, G5, G0, F4) load it with N - 1 and the first
@@ -75,5 +109,7 @@ debugger's keep-clocks bits cleared.
 | Macro | Gives |
 |---|---|
 | `RTC_WAKE_MAX` | Longest wake-up time in seconds |
+| `RTC_ALARM_MAX_DAYS` | How far ahead `rtc_alarm_at` may be, in calendar days |
 | `CHIP_RTC_IRQN` | The wake-up interrupt |
+| `CHIP_RTC_ALARM_IRQN` | The alarm's interrupt (the same on all chips but the F4) |
 | `CHIP_LSI_HZ` | Nominal frequency of the internal oscillator |

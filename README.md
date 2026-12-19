@@ -233,9 +233,11 @@ in `CFG_TZ_NS_IRQS` (config.h); the build checks most calls (see
 `chip.h` lists only common instances (for example `SPI1/2`, `I2C1/2`, `ADC1`).
 To use another, add its `_REG` / `_CLK_ENABLE()` / `_CLK_HZ` lines.
 
-Not implemented: interrupt-driven SPI/I2C transfers, I2C DMA, SPI/I2C target
-mode, I2S, CAN, USB host, RTC alarms
-by date, DAC triggers and DMA.
+Written but **never run on a chip** (see "To test on hardware" below):
+interrupt-driven SPI and I2C transfers, I2C DMA, SPI and I2C target mode, I2S,
+RTC alarms by date, DAC triggers and DMA.
+
+Not implemented: CAN, USB host.
 
 `tests/hal_smoke.c` checks that every call compiles and links on every board,
 and `tests/host/` checks driver logic on the PC. What has run on a chip is listed
@@ -593,6 +595,47 @@ run the full script before you merge.
 `.github/workflows/selfcheck.yml` runs `tools/selfcheck.sh` with both
 toolchains and clangd on every push to `master` and on every pull request. It
 fetches the latest CMSIS headers, so an upstream change can also turn it red.
+
+## To test on hardware
+
+These drivers were written against ST's HAL/LL sources and pass the build, host
+and fuzz checks, but **no register of them has run on a chip**. Each list below
+has wiring, steps and the expected result; the "unverified assumptions" at the
+end of each file are what to suspect first when a test fails.
+
+| Feature | Boards to use | Needs | Details |
+|---|---|---|---|
+| DAC triggers and DMA (`dac_trigger`, `dac_start_dma`, `timer_trigger_start`) | L552, G564, G071 | a scope on PA4 | [tests/to-test/dac-rtc.md](tests/to-test/dac-rtc.md) |
+| RTC date alarm (`rtc_alarm_at`) | F030R8 and L552 first, then G564, F401 | nothing; mind the L552 backup-domain trap | same file |
+| I2C background transfers, DMA, target mode | F030R8, L552 (TZEN=1), G564; F401 last | I2C1 wired to I2C2 on one board, 4.7 kOhm pull-ups; a real device for NACK | [tests/to-test/i2c.md](tests/to-test/i2c.md) |
+| SPI interrupt transfers | F030R8, L552, G564 | MOSI to MISO loopback, an analyser for CS timing | [tests/to-test/spi-i2s.md](tests/to-test/spi-i2s.md) |
+| SPI target mode | two boards (F030R8 as controller) | SCK, MISO, MOSI, NSS, ground | same file |
+| I2S | F401 (SPI2), G071 (SPI1), G564 | analyser with I2S decoder, or a PCM5102-style DAC | same file |
+
+Check first, because they decide whether more is wrong:
+
+1. **I2C DMA above 255 bytes**: one DMA transfer spans the `RELOAD` chunks, where
+   ST's HAL re-arms per chunk. **F030 reads above 255 bytes** use the HAL's
+   1-byte-reload workaround.
+2. **I2C target NACK bit**: written from memory of the manual.
+3. **G5 SPI target mode with `TSIZE = 0`**, and the **G5 I2S stop sequence**
+   (`CSUSP` / `SUSP`).
+4. **F4/G0 I2S 24 and 32-bit samples**: the half-word order (`I2S_WORD`) and where
+   the 24 bits sit; the I2S pin and AF numbers are in no `BOARD_PINS` yet.
+5. **DAC**: whether the output glitches when `dac_trigger` switches the channel
+   off, and the G5 DAC request 2 on GPDMA2 channel 4.
+6. **RTC alarm**: the F4 alarm vector and EXTI line 17 (from memory), G5
+   `RTC_SECCFGR.ALRASEC`, and the F030's shared alarm A (`rtc_wake_after` and
+   `rtc_alarm_at` replace each other there).
+7. **Default DMA channels** for the new routes are not from ST sources. On G0 and
+   L5 the DAC and I2C1 defaults share channels, so name them in `CFG_DMA_USES`.
+8. **Not compared with the reference manuals or errata** (only with ST's HAL/LL):
+   all of the above. Errata for the F4 I2S slave, F0 SPI slave TXE, and the
+   per-chip I2C and SPI sheets are open.
+9. The clang and clangd parts of `tools/selfcheck.sh` were not run on this
+   code; run the full script on a machine that has them.
+
+When a test passes, move it to "Verification status" and delete it from its file.
 
 ## Verification status
 

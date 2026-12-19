@@ -11,6 +11,7 @@ else. Use it through the peripheral calls:
 | `uart_stop_dma(stem)` | Stops both directions |
 | `spi_transfer_dma(stem, tx, rx, len)` | Full duplex; `tx` or `rx` may be `NULL` |
 | `spi_dma_wait(stem)` | Ends it, required after every `spi_transfer_dma` |
+| `i2s_start(stem, buf, nsamples, flags)` | An audio stream, one pass or circular ([I2S](i2s.md)); `i2s_wait`, `i2s_stop` end it |
 | `adc_start_dma(stem, channel, buf, count)` | Converts over and over into a ring of `uint16_t` |
 | `adc_stop_dma(stem)` | Stops |
 
@@ -98,7 +99,7 @@ adc_start_dma(ADC_ADC1, 4u, samples, 64u);
 | `dma_on_event(route, priority, handler)` | Calls `handler(events)` from the interrupt; `NULL` goes back to polling, even mid-transfer |
 | `dma_start(route, periph, mem, count, flags)` | A transfer of your own |
 
-`route` is `<stem>_TX_DMA`, `<stem>_RX_DMA` or `ADC_ADC1_DMA`.
+`route` is `<stem>_TX_DMA`, `<stem>_RX_DMA`, `ADC_ADC1_DMA` or, on the G071, L552 and G564, `DAC_DAC1_CH1_DMA` (`DAC_DAC1_CH2_DMA` on the first two; see [DAC](dac.md)).
 
 ## Routes
 
@@ -109,10 +110,15 @@ transfers cannot use one channel at a time:
 
 | Family | Shared by default |
 |---|---|
-| F0 | fixed wiring: USART1 with SPI1 (channels 2 and 3), USART2 with SPI2 (channels 4 and 5) |
-| G0 | USART1 with SPI2 |
+| F0 | fixed wiring: USART1 with SPI1 and I2C1 (channels 2 and 3), USART2 with SPI2 (channels 4 and 5) |
+| G0 | USART1 with SPI2; I2C1 with USART2; I2C2 with SPI1 |
 | F4 | USART1 TX with USART6 TX |
-| L5, G5 | none |
+| L5 | I2C2 RX with I2C1 RX |
+| G5 | none |
+
+The I2C routes are `I2C_I2C1_TX_DMA` and `I2C_I2C1_RX_DMA` (and `I2C_I2C2_...`
+on G0, L5 and G5). F0 and F4 have only I2C1: the channels of I2C2 are not from
+an ST example, so define them yourself. Their sources are in `chip.h`.
 
 To move one, define it in `board.h` or with `EXTRA_CFLAGS`, for example
 `#define UART_USART1_TX_DMA DMA_ROUTE(1, 2, 51)`. G0, L5 and G5 route any
@@ -128,7 +134,7 @@ is the route's name without `_DMA`:
 #define CFG_DMA_USES(X) \
     X(UART_USART1_TX)   \
     X(UART_USART1_RX)   \
-    X(ADC_ADC1)
+    X(ADC_ADC1)        /* X(DAC_DAC1_CH1) for the DAC */
 ```
 
 The calls do not change. At build time:

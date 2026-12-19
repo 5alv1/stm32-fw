@@ -61,4 +61,36 @@ void rtc_get(struct rtc_time *t);
 enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handler)(void));
 void rtc_wake_cancel(void);
 
+/* rtc_alarm_at(&when, priority[, handler]): one interrupt when the calendar
+ * reaches `when` (a date and time of day, to the second), which also ends Stop
+ * and Standby. An enum fw_status.
+ *   FW_ERR_RANGE: no such date, not at least 2 s ahead of the clock, or later
+ *   than the end of the day RTC_ALARM_MAX_DAYS after today. The RTC's alarm
+ *   compares the day of the month, not the month and the year; the limit keeps
+ *   that match unique. Set the clock first (rtc_is_set()).
+ * One alarm at a time: a new call replaces the pending one. On the F030 the
+ * alarm is the one rtc_wake_after() uses, so each call replaces the other
+ * kind and rtc_wake_cancel() also cancels this. The alarm follows the calendar,
+ * not a count of seconds: rtc_set() does not move it (the F030's wake-up does
+ * move, see above). The interrupt is on the RTC's second tick, so it comes at
+ * `when` to within the oscillator's error. */
+#define RTC_ALARM_MAX_DAYS 27u
+
+/* chip.h gives the alarm its own vector where the chip has one (F4). */
+#ifndef CHIP_RTC_ALARM_IRQN
+#define CHIP_RTC_ALARM_IRQN CHIP_RTC_IRQN
+#endif
+
+#define rtc_alarm_at(when, ...) \
+    FW_PICK2(__VA_ARGS__, FW_RTC_ALARM_FN, FW_RTC_ALARM, )(when, __VA_ARGS__)
+#define FW_RTC_ALARM(when, priority) FW_RTC_ALARM_FN(when, priority, NULL)
+#define FW_RTC_ALARM_FN(when, priority, handler)         \
+    __extension__({                                      \
+        FW_CHECK_NS_IRQ(CHIP_RTC_ALARM_IRQN);            \
+        rtc_alarm_setup((when), (priority), (handler));  \
+    })
+enum fw_status rtc_alarm_setup(const struct rtc_time *when, uint32_t priority,
+                               void (*handler)(void));
+void rtc_alarm_cancel(void);
+
 #endif

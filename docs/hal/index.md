@@ -13,7 +13,8 @@ are in [Basics](basics.md#useful-macros).
 | [GPIO](gpio.md) | Pins and the board's pin table |
 | [Interrupts](interrupts.md) | Pin interrupts, handlers, priorities |
 | [UART and console](uart.md) | Debug console and other serial ports |
-| [SPI](spi.md) | SPI controller |
+| [SPI](spi.md) | SPI controller and target, transfers in the background |
+| [I2S](i2s.md) | Audio streams on the SPI's I2S mode (F401, G071, G564) |
 | [I2C](i2c.md) | I2C controller |
 | [Timers and PWM](timer.md) | Periodic interrupts and PWM outputs |
 | [ADC](adc.md) | Analog input |
@@ -65,5 +66,5 @@ int main(void)
 
 ## Not implemented
 
-DMA for I2C, interrupt-driven SPI and I2C transfers, SPI and I2C target mode,
-I2S, CAN, AES modes other than GCM and CTR, and public-key crypto.
+Interrupt-driven SPI transfers, SPI target mode, I2S, CAN, AES modes other than GCM and CTR,
+and public-key crypto.

@@ -283,13 +283,34 @@ static inline void chip_flash_prepare(void)
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 5))
 #endif
+/* DAC1 requests: LL_DMAMUX_REQ_DAC1_CH1/2 = 7, 8 (stm32l5xx_ll_dmamux.h). */
+#ifndef DAC_DAC1_CH1_DMA
+#define DAC_DAC1_CH1_DMA       FW_DMA_PICK(DAC_DAC1_CH1, DMA_ROUTE(2, 7, 7))
+#endif
+#ifndef DAC_DAC1_CH2_DMA
+#define DAC_DAC1_CH2_DMA       FW_DMA_PICK(DAC_DAC1_CH2, DMA_ROUTE(2, 8, 8))
+#endif
+/* I2C routes: request numbers from ST's stm32l5xx_ll_dmamux.h (LL_DMAMUX_REQ_I2Cx_RX/TX =
+ * 17, 18, 19, 20). The channels are free to choose with CFG_DMA_USES. */
+#ifndef I2C_I2C1_TX_DMA
+#define I2C_I2C1_TX_DMA FW_DMA_PICK(I2C_I2C1_TX, DMA_ROUTE(2, 7, 18))
+#endif
+#ifndef I2C_I2C1_RX_DMA
+#define I2C_I2C1_RX_DMA FW_DMA_PICK(I2C_I2C1_RX, DMA_ROUTE(2, 8, 17))
+#endif
+#ifndef I2C_I2C2_TX_DMA
+#define I2C_I2C2_TX_DMA FW_DMA_PICK(I2C_I2C2_TX, DMA_ROUTE(1, 8, 20))
+#endif
+#ifndef I2C_I2C2_RX_DMA
+#define I2C_I2C2_RX_DMA FW_DMA_PICK(I2C_I2C2_RX, DMA_ROUTE(2, 8, 19))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(UART_USART3_TX) X(UART_USART3_RX) \
     X(UART_LPUART1_TX) X(UART_LPUART1_RX) X(SPI_SPI1_TX) \
     X(SPI_SPI1_RX) X(SPI_SPI2_TX) X(SPI_SPI2_RX) \
-    X(ADC_ADC1)
+    X(ADC_ADC1) X(DAC_DAC1_CH1) X(DAC_DAC1_CH2) X(I2C_I2C1_TX) X(I2C_I2C1_RX) X(I2C_I2C2_TX) X(I2C_I2C2_RX)
 #define CHIP_DMA_COUNT        16u
 #define CHIP_DMA_AUTO_CTRL(k) (1u + (k) / 8u)
 #define CHIP_DMA_AUTO_CH(k)   (1u + (k) % 8u)
@@ -310,19 +331,37 @@ static inline void chip_flash_prepare(void)
 #define SPI_SPI1_REG          SPI1
 #define SPI_SPI1_CLK_ENABLE() CHIP_RCC_ENABLE(APB2ENR, RCC_APB2ENR_SPI1EN)
 #define SPI_SPI1_CLK_HZ       APB2_HZ
+#define SPI_SPI1_IRQN       SPI1_IRQn
+#define SPI_SPI1_ISR        SPI1_IRQHandler
 
 #define SPI_SPI2_REG          SPI2
 #define SPI_SPI2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_SPI2EN)
 #define SPI_SPI2_CLK_HZ       APB1_HZ
+#define SPI_SPI2_IRQN       SPI2_IRQn
+#define SPI_SPI2_ISR        SPI2_IRQHandler
+
+/* Every instance above, for spi_irq.c's interrupt handlers. */
+#define SPI_VECTORS(X) X(SPI_SPI1) X(SPI_SPI2)
 
 /* I2C instances --------------------------------------------------------- */
 #define I2C_I2C1_REG          I2C1
 #define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
+#define I2C_I2C1_IRQN         I2C1_EV_IRQn
+#define I2C_I2C1_ISR          I2C1_EV_IRQHandler
+#define I2C_I2C1_ER_IRQN      I2C1_ER_IRQn
+#define I2C_I2C1_ER_ISR       I2C1_ER_IRQHandler
 
 #define I2C_I2C2_REG          I2C2
 #define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR1, RCC_APB1ENR1_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
+#define I2C_I2C2_IRQN         I2C2_EV_IRQn
+#define I2C_I2C2_ISR          I2C2_EV_IRQHandler
+#define I2C_I2C2_ER_IRQN      I2C2_ER_IRQn
+#define I2C_I2C2_ER_ISR       I2C2_ER_IRQHandler
+
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
+#define CHIP_I2C_SPLIT_IRQ 1 /* separate event and error interrupt lines */
 
 /* timer instances ------------------------------------------------------- */
 /* Every timer below, for the driver's interrupt handlers. */
@@ -443,6 +482,10 @@ static inline void chip_usb_enable(void)
         RCC->APB1ENR1 |= RCC_APB1ENR1_DAC1EN;   \
         (void)RCC->APB1ENR1;                    \
     } while (0)
+/* CR.TSEL codes of the timers' TRGO (LL_DAC_TRIG_EXT_*_TRGO, stm32l5xx_ll_dac.h). */
+#define DAC_TRIG_TIM_TIM1 1u
+#define DAC_TRIG_TIM_TIM2 2u
+#define DAC_TRIG_TIM_TIM6 5u
 
 /* ------------------------------------------------------------------- RTC --
  * Its EXTI line (17) is direct and unmasked from reset. */

@@ -124,7 +124,7 @@ tz_irq() { # toolchain board case flags expected-message ("" = must build)
     else bad "$1 $2 TZ interrupt case $3 not refused"; fi
 }
 job_tz() { # toolchain board
-    for c in 1 2 3 4; do
+    for c in 1 2 3 4 6 7 8; do
         tz_irq "$1" "$2" "$c" "" "this interrupt is secure"
         tz_irq "$1" "$2" "$c" "-include tests/tz_irq_list.h" ""
     done
@@ -237,6 +237,11 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC" \
             "nucleo_f030r8 -DSMOKE_HASH|this chip has no hash unit" \
             "nucleo_l552ze_q -DSMOKE_AES|this chip has no AES unit" \
+            "nucleo_f030r8 -DSMOKE_I2S_NONE|has no I2S mode" \
+            "nucleo_l552ze_q -DSMOKE_I2S_NONE|has no I2S mode" \
+            "nucleo_f401re -DSMOKE_I2S_RATE=1000u|I2S rate not reachable" \
+            "nucleo_g071rb -DSMOKE_I2S_RATE=1000u|I2S rate not reachable" \
+            "nucleo_g564re -DSMOKE_I2S_RATE=1000u|I2S rate not reachable" \
             "nucleo_f401re -DSMOKE_BAUD=1200u|baud rate not reachable" \
             "nucleo_f030r8 -DCFG_CONSOLE_BAUD=600u|console baud rate not reachable" \
             "nucleo_l552ze_q -DCFG_CONSOLE_BAUD=30000000u|console baud rate not reachable"; do
@@ -248,6 +253,12 @@ add job_dma nucleo_f401re 3 "DMA clash: UART_USART6_TX"
 add job_dma nucleo_g071rb 2
 add job_dma nucleo_l552ze_q 2
 add job_dma nucleo_g564re 2
+add job_dma nucleo_g071rb 5
+add job_dma nucleo_l552ze_q 5
+add job_dma nucleo_g564re 5
+add job_dma nucleo_f030r8 5 "DAC_DAC1_CH1"
+for b in $boards; do add job_dma "$b" 6; done
+add job_dma nucleo_f030r8 7 "DMA clash: I2C_I2C1_TX"
 add job_dma nucleo_g071rb 4 "more transfers than the chip has DMA channels"
 
 echo "== builds and host tests (${TOOLCHAINS# }; $njobs jobs, $JOBS at a time)"

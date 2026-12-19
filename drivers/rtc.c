@@ -31,6 +31,16 @@ FW_STATIC_ASSERT(CHIP_LSI_HZ % (PREDIV_A + 1u) == 0u, "no 1 Hz from this LSI");
 #endif
 
 static void (*wake_handler)(void);
+static void (*alarm_handler)(void);
+
+/* Alarm A's interrupt: the wake-up's where the chip has one vector for both. */
+#ifdef CHIP_RTC_ALARM_ISR
+#define ALARM_EXTI_ENABLE() CHIP_RTC_ALARM_EXTI_ENABLE()
+#define ALARM_EXTI_CLEAR()  CHIP_RTC_ALARM_EXTI_CLEAR()
+#else
+#define ALARM_EXTI_ENABLE() CHIP_RTC_EXTI_ENABLE()
+#define ALARM_EXTI_CLEAR()  CHIP_RTC_EXTI_CLEAR()
+#endif
 static volatile uint32_t unlocked; /* calls of unlock() without their lock() */
 
 /* These nest: the interrupt handler may run while the code it interrupted has
@@ -155,6 +165,23 @@ static void disarm(void)
     NVIC_ClearPendingIRQ(CHIP_RTC_IRQN);
 }
 
+#ifdef RTC_CR_WUTE
+/* Alarm A, with the registers already unlocked. */
+static void alarm_disarm(void)
+{
+    RTC->CR &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
+    RTC_LL_CLEAR_ALARM();
+    ALARM_EXTI_CLEAR();
+    NVIC_ClearPendingIRQ(CHIP_RTC_ALARM_IRQN);
+}
+#else
+/* Without a wake-up timer the wake-up is alarm A. */
+static void alarm_disarm(void)
+{
+    disarm();
+}
+#endif
+
 enum fw_status rtc_init(void)
 {
     CHIP_RTC_UNLOCK_BACKUP();
@@ -173,6 +200,12 @@ enum fw_status rtc_init(void)
     if (RTC_LL_WAKE_EXPIRED() && !NVIC_GetEnableIRQ(CHIP_RTC_IRQN)) {
         disarm();
     }
+#ifdef RTC_CR_WUTE
+    /* The same for an alarm that went off while nobody listened. */
+    if (RTC_LL_ALARM_FLAG() && !NVIC_GetEnableIRQ(CHIP_RTC_ALARM_IRQN)) {
+        alarm_disarm();
+    }
+#endif
     if (RTC->PRER != PRER_VALUE) {
         status = enter_init();
         if (status == FW_OK) {
@@ -214,7 +247,9 @@ static uint32_t time_register(uint32_t hour, uint32_t minute, uint32_t second)
  * ALRAIE stays on and marks the wake-up as armed. */
 static bool move_alarm(const struct rtc_time *t)
 {
-    if (!(RTC->CR & RTC_CR_ALRAIE) || (RTC_LL_STATE & RTC_ISR_ALRAF)) {
+    /* A date alarm (MSK4 clear, see rtc_alarm_setup) follows the calendar. */
+    if (!(RTC->CR & RTC_CR_ALRAIE) || (RTC_LL_STATE & RTC_ISR_ALRAF) ||
+        !(RTC->ALRMAR & RTC_ALRMAR_MSK4)) {
         return false;
     }
     struct rtc_time now;
@@ -375,12 +410,112 @@ enum fw_status rtc_wake_setup(uint32_t seconds, uint32_t priority, void (*handle
     return status;
 }
 
+/* Days since 2000-01-01 (year 2000..2099, month and day valid). No divides. */
+static uint32_t day_number(uint32_t year, uint32_t month, uint32_t day)
+{
+    static const uint16_t before[12] = {0u,   31u,  59u,  90u,  120u, 151u,
+                                        181u, 212u, 243u, 273u, 304u, 334u};
+    uint32_t y = year - 2000u;
+    /* Leap years from 2000 up to the year before this one: 2000 is one. */
+    uint32_t days = y * 365u + ((y + 3u) >> 2) + before[month - 1u] + day - 1u;
+    if (month > 2u && (y & 3u) == 0u) {
+        days++;
+    }
+    return days;
+}
+
+enum fw_status rtc_alarm_setup(const struct rtc_time *t, uint32_t priority, void (*handler)(void))
+{
+    if (!valid(t)) {
+        return FW_ERR_RANGE;
+    }
+    unlock();
+    alarm_disarm();
+    alarm_handler = handler;
+    enum fw_status status = FW_OK;
+#ifdef RTC_LL_ALARM_WRITABLE
+    status = fw_wait_set(&RTC_LL_STATE, RTC_LL_ALARM_WRITABLE);
+#endif
+    if (status == FW_OK) {
+        /* From the clock reading to ALRAE no interrupt may take long: the 2 s
+         * margin below is what makes the alarm safe against the clock ticking
+         * in between. */
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        struct rtc_time now;
+        rtc_get(&now);
+        int32_t days = (int32_t)day_number(t->year, t->month, t->day) -
+                       (int32_t)day_number(now.year, now.month, now.day);
+        int32_t left = days * 86400 +
+                       ((int32_t)(t->hour * 3600u + t->minute * 60u + t->second) -
+                        (int32_t)(now.hour * 3600u + now.minute * 60u + now.second));
+        if (days < 0 || days > (int32_t)RTC_ALARM_MAX_DAYS || left < 2) {
+            status = FW_ERR_RANGE;
+        } else {
+            /* Day of the month, hours, minutes and seconds all compared: MSKx
+             * clear, WDSEL clear (date), PM clear (24 h). */
+            RTC->ALRMAR = to_bcd(t->day) << RTC_ALRMAR_DU_Pos |
+                          time_register(t->hour, t->minute, t->second);
+            RTC->ALRMASSR = 0u; /* whole seconds */
+            RTC->CR |= RTC_CR_ALRAE | RTC_CR_ALRAIE;
+        }
+        __set_PRIMASK(primask);
+    }
+    lock();
+    if (status == FW_OK) {
+        ALARM_EXTI_ENABLE();
+        NVIC_SetPriority(CHIP_RTC_ALARM_IRQN, priority);
+        NVIC_EnableIRQ(CHIP_RTC_ALARM_IRQN);
+    }
+    return status;
+}
+
+void rtc_alarm_cancel(void)
+{
+    unlock();
+    alarm_disarm();
+    lock();
+}
+
+/* Alarm A went off: once only. */
+static void alarm_fired(void)
+{
+    rtc_alarm_cancel();
+    if (alarm_handler) {
+        alarm_handler();
+    }
+}
+
 /* Weak, like the other drivers' handlers; see tim.c. */
 void CHIP_RTC_ISR(void);
 __attribute__((weak)) void CHIP_RTC_ISR(void)
 {
+#ifndef RTC_CR_WUTE
+    /* One alarm for both: a date alarm has MSK4 clear. */
+    if (!(RTC->ALRMAR & RTC_ALRMAR_MSK4)) {
+        alarm_fired();
+        return;
+    }
+#elif !defined(CHIP_RTC_ALARM_ISR)
+    bool alarm_hit = (RTC->CR & RTC_CR_ALRAIE) && RTC_LL_ALARM_FLAG();
+    bool wake_hit = (RTC->CR & RTC_CR_WUTIE) && RTC_LL_WAKE_EXPIRED();
+    if (alarm_hit) {
+        alarm_fired();
+        if (!wake_hit) {
+            return;
+        }
+    }
+#endif
     rtc_wake_cancel(); /* once only */
     if (wake_handler) {
         wake_handler();
     }
 }
+
+#ifdef CHIP_RTC_ALARM_ISR
+void CHIP_RTC_ALARM_ISR(void);
+__attribute__((weak)) void CHIP_RTC_ALARM_ISR(void)
+{
+    alarm_fired();
+}
+#endif
