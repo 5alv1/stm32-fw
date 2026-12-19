@@ -222,12 +222,16 @@ static inline void chip_flash_for_hsi(void)
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 0, 0))
 #endif
+/* DAC1 channel 1: LL_GPDMA1_REQUEST_DAC1_CH1 = 2 (stm32g5xx_ll_dma.h). */
+#ifndef DAC_DAC1_CH1_DMA
+#define DAC_DAC1_CH1_DMA       FW_DMA_PICK(DAC_DAC1_CH1, DMA_ROUTE(2, 4, 2))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(UART_LPUART1_TX) X(UART_LPUART1_RX) \
     X(SPI_SPI1_TX) X(SPI_SPI1_RX) X(SPI_SPI2_TX) \
-    X(SPI_SPI2_RX) X(ADC_ADC1)
+    X(SPI_SPI2_RX) X(ADC_ADC1) X(DAC_DAC1_CH1)
 #define CHIP_DMA_COUNT        16u
 #define CHIP_DMA_AUTO_CTRL(k) (1u + (k) / 8u)
 #define CHIP_DMA_AUTO_CH(k)   ((k) % 8u)
@@ -372,6 +376,9 @@ static inline void chip_usb_enable(void)
 #define CHIP_DAC_HFSEL_FOR(hz) \
     (((hz) >= 160000000u ? 2u : (hz) >= 80000000u ? 1u : 0u) << DAC_MCR_HFSEL_Pos)
 #define CHIP_DAC_HFSEL CHIP_DAC_HFSEL_FOR(HCLK_HZ)
+/* CR.TSEL codes of the timers' TRGO (LL_DAC_TRIGGER_*_TRGO, stm32g5xx_ll_dac.h). */
+#define DAC_TRIG_TIM_TIM1 1u
+#define DAC_TRIG_TIM_TIM6 2u
 
 /* ------------------------------------------------------------------- RTC --
  * Oscillators and selection are all in RCC_RTCCR. Direct EXTI line. */

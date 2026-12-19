@@ -36,6 +36,11 @@ Use one style per timer. If `TIM_TIM3_ISR` is defined, a handler passed for
 |---|---|
 | `void timer_stop(TIM_TypeDef *t)` | Stops the counter and its interrupt (PWM on it stops too) |
 | `void timer_ack(TIM_TypeDef *t)` | Clears the update flag |
+| `timer_trigger_start(stem, hz)` | No interrupt; the update event goes out on TRGO at `hz`, to trigger a DAC ([DAC](dac.md)). `timer_stop` ends it |
+
+`timer_trigger_start` sets `CR2.MMS` to 010 (update) after the first update
+event, so the prescaler load does not make a trigger of its own. The other
+timer outputs (reset, enable, compare) are not offered.
 
 ## PWM
 

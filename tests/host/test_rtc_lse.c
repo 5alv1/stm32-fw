@@ -15,6 +15,12 @@ static int can_reset = 1;
 #define rtc_get         lse_get
 #define rtc_wake_setup  lse_wake_setup
 #define rtc_wake_cancel lse_wake_cancel
+#define rtc_alarm_setup lse_alarm_setup
+#define rtc_alarm_cancel lse_alarm_cancel
+#ifdef CHIP_RTC_ALARM_ISR
+#undef CHIP_RTC_ALARM_ISR
+#define CHIP_RTC_ALARM_ISR lse_alarm_isr
+#endif
 #undef CHIP_RTC_ISR
 #define CHIP_RTC_ISR    lse_isr
 #include "rtc.c"

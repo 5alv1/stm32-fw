@@ -25,6 +25,10 @@
 #define RTC_LL_WAKE_IE        RTC_CR_WUTIE
 #define RTC_LL_CLEAR_WAKEUP() (RTC->SCR = RTC_SCR_CWUTF)
 #define RTC_LL_WUT_WRITABLE   RTC_ICSR_WUTWF
+/* Alarm A: ALRMAR is written with ALRAE clear, and this RTC has no write flag
+ * for it (ST's stm32l5xx_hal_rtc.c does not wait either). */
+#define RTC_LL_CLEAR_ALARM() (RTC->SCR = RTC_SCR_CALRAF)
+#define RTC_LL_ALARM_FLAG()  (RTC->SR & RTC_SR_ALRAF)
 #define RTC_LL_WAKE_EXPIRED() (RTC->SR & RTC_SR_WUTF)
 
 #endif

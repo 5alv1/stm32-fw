@@ -11,7 +11,18 @@
 #endif
 
 void CHIP_RTC_ISR(void);
-static uint32_t fired;
+#ifdef CHIP_RTC_ALARM_ISR
+void CHIP_RTC_ALARM_ISR(void);
+#define ALARM_ISR CHIP_RTC_ALARM_ISR /* F4: a vector of its own */
+#else
+#define ALARM_ISR CHIP_RTC_ISR
+#endif
+static uint32_t fired, alarm_fired_count;
+
+static void on_alarm(void)
+{
+    alarm_fired_count++;
+}
 
 static void on_wake(void)
 {
@@ -214,6 +225,140 @@ int main(void)
     CHECK(rtc_set(&t) == FW_OK);
     CHECK(RTC->ALRMAR == (RTC_ALRMAR_MSK4 | 0x000040u));
     CHECK(!(RTC->CR & ARMED));
+#endif
+
+    /* ---- alarm by date ------------------------------------------------- */
+    sim_hw = ready;
+    rtc_alarm_cancel();
+    rtc_wake_cancel();
+#if FW_RTC_VERSION == 1
+#define ALARM_FLAG(on) (HW(RTC->ISR) = (on) ? RTC_ISR_ALRAF : 0u)
+#else
+#define ALARM_FLAG(on) (HW(RTC->SR) = (on) ? RTC_SR_ALRAF : 0u)
+#endif
+#define ALARM_CR (RTC_CR_ALRAE | RTC_CR_ALRAIE)
+    struct rtc_time now_t = {2026u, 12u, 31u, 23u, 59u, 0u};
+    struct rtc_time at = {2027u, 1u, 5u, 8u, 30u, 15u};
+    CHECK(rtc_set(&now_t) == FW_OK);
+    CHECK(rtc_alarm_at(&at, 3u, on_alarm) == FW_OK);
+    /* Day of the month in DT/DU, then BCD time; every field compared. */
+    CHECK(RTC->ALRMAR == (0x05u << RTC_ALRMAR_DU_Pos | 0x083015u));
+    CHECK(!(RTC->ALRMAR & (RTC_ALRMAR_MSK4 | RTC_ALRMAR_WDSEL)));
+    CHECK(RTC->ALRMASSR == 0u);
+    CHECK((RTC->CR & ALARM_CR) == ALARM_CR);
+    CHECK(RTC->WPR == 0xFFu);
+    CHECK((NVIC->ISER[(uint32_t)CHIP_RTC_ALARM_IRQN / 32u] >>
+           ((uint32_t)CHIP_RTC_ALARM_IRQN % 32u)) & 1u);
+    ALARM_FLAG(1);
+    ALARM_ISR(); /* fires once, and disarms */
+    CHECK(alarm_fired_count == 1u);
+    CHECK(!(RTC->CR & ALARM_CR));
+    /* rtc_set() does not move an alarm that follows the calendar. */
+    CHECK(rtc_alarm_at(&at, 3u, on_alarm) == FW_OK);
+    now_t.hour = 1u;
+    CHECK(rtc_set(&now_t) == FW_OK);
+    CHECK(RTC->ALRMAR == (0x05u << RTC_ALRMAR_DU_Pos | 0x083015u));
+    CHECK((RTC->CR & ALARM_CR) == ALARM_CR);
+    rtc_alarm_cancel();
+    CHECK(!(RTC->CR & ALARM_CR));
+    /* Refused: no such date, in the past, under 2 s ahead, too far. */
+    CHECK(rtc_set(&now_t) == FW_OK); /* 2026-12-31 01:59:00 */
+    struct rtc_time bad = at;
+    bad.month = 2u;
+    bad.day = 30u;
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_ERR_RANGE);
+    bad = (struct rtc_time){2026u, 12u, 31u, 1u, 58u, 59u};
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_ERR_RANGE); /* a minute ago */
+    bad = (struct rtc_time){2026u, 12u, 30u, 23u, 0u, 0u};
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_ERR_RANGE); /* yesterday */
+    bad = (struct rtc_time){2026u, 12u, 31u, 1u, 59u, 1u};
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_ERR_RANGE); /* one second ahead */
+    bad.second = 2u;
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_OK);        /* two */
+    CHECK(RTC->ALRMAR == (0x31u << RTC_ALRMAR_DU_Pos | 0x015902u));
+    rtc_alarm_cancel();
+    bad = (struct rtc_time){2027u, 1u, 27u, 23u, 59u, 59u};
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_OK);
+    CHECK(RTC->ALRMAR == (0x27u << RTC_ALRMAR_DU_Pos | 0x235959u));
+    bad = (struct rtc_time){2027u, 1u, 28u, 0u, 0u, 0u};
+    CHECK(rtc_alarm_at(&bad, 3u) == FW_ERR_RANGE);
+    CHECK(!(RTC->CR & ALARM_CR)); /* a refused call leaves nothing armed */
+    /* Month lengths and leap years in the day count. */
+    static const struct {
+        struct rtc_time now, at;
+        bool ok;
+    } span[] = {
+        {{2028u, 2u, 10u, 12u, 0u, 0u}, {2028u, 3u, 8u, 12u, 0u, 0u}, true},   /* 27 days */
+        {{2028u, 2u, 10u, 12u, 0u, 0u}, {2028u, 3u, 9u, 12u, 0u, 0u}, false},  /* 28 */
+        {{2027u, 2u, 10u, 12u, 0u, 0u}, {2027u, 3u, 9u, 12u, 0u, 0u}, true},   /* 27 */
+        {{2027u, 2u, 10u, 12u, 0u, 0u}, {2027u, 3u, 10u, 12u, 0u, 0u}, false}, /* 28 */
+        {{2027u, 12u, 31u, 12u, 0u, 0u}, {2028u, 1u, 27u, 0u, 0u, 0u}, true},
+        {{2028u, 2u, 28u, 12u, 0u, 0u}, {2028u, 2u, 29u, 0u, 0u, 0u}, true},  /* leap day */
+        {{2099u, 12u, 31u, 12u, 0u, 0u}, {2099u, 12u, 31u, 12u, 0u, 5u}, true},
+        {{2026u, 1u, 1u, 12u, 0u, 0u}, {2025u, 12u, 31u, 12u, 0u, 5u}, false}, /* year 2025: past */
+    };
+    for (uint32_t i = 0; i < FW_ARRAY_LEN(span); i++) {
+        CHECK(rtc_set(&span[i].now) == FW_OK);
+        CHECK((rtc_alarm_at(&span[i].at, 3u) == FW_OK) == span[i].ok);
+        rtc_alarm_cancel();
+    }
+    uint32_t wakes = fired, alarms = alarm_fired_count;
+#ifdef RTC_CR_WUTE
+    /* With a wake-up timer, both run side by side, each with its own handler. */
+    CHECK(rtc_set(&now_t) == FW_OK);
+    CHECK(rtc_alarm_at(&at, 3u, on_alarm) == FW_OK);
+    CHECK(rtc_wake_after(10u, 3u, on_wake) == FW_OK);
+    CHECK((RTC->CR & (ALARM_CR | RTC_CR_WUTE | RTC_CR_WUTIE)) ==
+          (ALARM_CR | RTC_CR_WUTE | RTC_CR_WUTIE));
+#if FW_RTC_VERSION == 1
+    HW(RTC->ISR) = RTC_ISR_ALRAF;
+#else
+    HW(RTC->SR) = RTC_SR_ALRAF;
+#endif
+    ALARM_ISR(); /* only the alarm: the wake-up stays */
+    CHECK(alarm_fired_count == alarms + 1u && fired == wakes);
+    CHECK((RTC->CR & (RTC_CR_WUTE | RTC_CR_WUTIE)) == (RTC_CR_WUTE | RTC_CR_WUTIE));
+    CHECK(!(RTC->CR & ALARM_CR));
+    /* A wake-up replaced by another call leaves an armed alarm alone. */
+    CHECK(rtc_alarm_at(&at, 3u, on_alarm) == FW_OK);
+    CHECK(rtc_wake_after(20u, 3u, on_wake) == FW_OK);
+    CHECK((RTC->CR & ALARM_CR) == ALARM_CR);
+    rtc_wake_cancel();
+    CHECK((RTC->CR & ALARM_CR) == ALARM_CR);
+    rtc_alarm_cancel();
+#else
+    /* The F030's alarm is the wake-up's: each call replaces the other. */
+    CHECK(rtc_set(&now_t) == FW_OK);
+    CHECK(rtc_wake_after(30u, 3u, on_wake) == FW_OK);
+    CHECK(rtc_alarm_at(&at, 3u, on_alarm) == FW_OK);
+    CHECK(!(RTC->ALRMAR & RTC_ALRMAR_MSK4));
+    CHECK(rtc_wake_after(30u, 3u, on_wake) == FW_OK);
+    CHECK(RTC->ALRMAR & RTC_ALRMAR_MSK4);
+    /* The ISR tells them apart by MSK4: a date alarm goes to its handler. */
+    CHECK(rtc_alarm_at(&at, 3u, on_alarm) == FW_OK);
+    alarms = alarm_fired_count;
+    wakes = fired;
+    ALARM_ISR();
+    CHECK(alarm_fired_count == alarms + 1u && fired == wakes);
+    CHECK(!(RTC->CR & ALARM_CR));
+#endif
+#if FW_RTC_VERSION == 1
+    /* rtc_init() drops an alarm that went off while nobody listened. */
+    NVIC->ISER[(uint32_t)CHIP_RTC_ALARM_IRQN / 32u] = 0u;
+    CHECK(rtc_set(&now_t) == FW_OK);
+    CHECK(rtc_alarm_at(&at, 3u) == FW_OK);
+    NVIC->ISER[(uint32_t)CHIP_RTC_ALARM_IRQN / 32u] = 0u;
+    ALARM_FLAG(1);
+    CHECK(rtc_init() == FW_OK);
+    CHECK(!(RTC->CR & ALARM_CR));
+#else
+    NVIC->ISER[(uint32_t)CHIP_RTC_ALARM_IRQN / 32u] = 0u;
+    CHECK(rtc_set(&now_t) == FW_OK);
+    CHECK(rtc_alarm_at(&at, 3u) == FW_OK);
+    NVIC->ISER[(uint32_t)CHIP_RTC_ALARM_IRQN / 32u] = 0u;
+    ALARM_FLAG(1);
+    CHECK(rtc_init() == FW_OK);
+    CHECK(!(RTC->CR & ALARM_CR));
 #endif
     return 0;
 }

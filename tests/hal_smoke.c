@@ -182,6 +182,9 @@ int main(void)
     events += rtc_wake_after(10u, 2u);
     events += rtc_wake_after(10u, 2u, on_tick);
     rtc_wake_cancel();
+    events += rtc_alarm_at(&when, 2u);
+    events += rtc_alarm_at(&when, 2u, on_tick);
+    rtc_alarm_cancel();
 #if FW_HASH_VERSION || defined(SMOKE_HASH)
     hash_init();
     sha256_start();
@@ -197,6 +200,17 @@ int main(void)
 #if FW_DAC_VERSION || defined(SMOKE_DAC)
     dac_init(DAC_DAC1, 1u);
     dac_write(DAC1, 1u, 100u);
+#endif
+#if FW_DAC_VERSION
+    static const uint16_t wave[8] = {0, 1000, 2000, 4095};
+    dac_trigger(DAC_DAC1, 1u, DAC_TRIG_SOFTWARE);
+    events += dac_trigger_now(DAC1, 1u);
+    dac_trigger(DAC_DAC1, 1u, DAC_TRIG_TIM_TIM1);
+    timer_trigger_start(TIM_TIM1, 8000u);
+    events += dac_start_dma(DAC_DAC1, 1, wave, 8u, DAC_DMA_CIRCULAR);
+    events += dac_dma_underrun(DAC1, 1u);
+    dac_stop_dma(DAC_DAC1, 1);
+    dac_trigger(DAC_DAC1, 1u, DAC_TRIG_NONE);
 #endif
 
     wdg_start(500u);

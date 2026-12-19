@@ -212,6 +212,10 @@ add job_dma nucleo_f401re 3 "DMA clash: UART_USART6_TX"
 add job_dma nucleo_g071rb 2
 add job_dma nucleo_l552ze_q 2
 add job_dma nucleo_g564re 2
+add job_dma nucleo_g071rb 5
+add job_dma nucleo_l552ze_q 5
+add job_dma nucleo_g564re 5
+add job_dma nucleo_f030r8 5 "DAC_DAC1_CH1"
 add job_dma nucleo_g071rb 4 "more transfers than the chip has DMA channels"
 
 echo "== builds and host tests (${TOOLCHAINS# }; $njobs jobs, $JOBS at a time)"

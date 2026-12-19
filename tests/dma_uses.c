@@ -15,6 +15,8 @@
 #define CFG_DMA_USES(X) X(UART_USART1_TX) X(SPI_SPI1_RX)
 #elif CASE == 3 /* one stream on F4 */
 #define CFG_DMA_USES(X) X(UART_USART1_TX) X(UART_USART6_TX)
+#elif CASE == 5 /* the DAC's request, with a UART's */
+#define CFG_DMA_USES(X) X(DAC_DAC1_CH1) X(UART_USART1_TX)
 #else /* nine transfers, seven channels on G071 */
 #define CFG_DMA_USES(X)                                                  \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX)                \
@@ -26,7 +28,9 @@
 
 int main(void)
 {
-#if CASE == 1
+#if CASE == 5
+    return (int)dma_remaining(DAC_DAC1_CH1_DMA) + (int)dma_remaining(UART_USART1_TX_DMA);
+#elif CASE == 1
     return (int)dma_remaining(UART_USART1_RX_DMA);
 #else
     return (int)dma_remaining(UART_USART1_TX_DMA);
