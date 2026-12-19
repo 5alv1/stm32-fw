@@ -140,7 +140,7 @@ job_tz() { # toolchain board
     else echo "  ok   $1 $2: secure image hands the listed interrupts over"; fi
 }
 
-# The USB echo program and the hash known-answer program must build.
+# The USB echo program and the hash and AES known-answer programs must build.
 job_program() { # name toolchain board tz [flags]
     log=$(make -s -B BOARD="$3" TOOLCHAIN="$2" TZ="$4" APP_SRCS="tests/$1.c" EXTRA_CFLAGS="${5:-}" BUILD_DIR="$dir/build" 2>&1) || { bad "$2 $3 TZ=$4 $1"; echo "$log" | grep -m5 -i error || true; return; }
     if echo "$log" | grep -q "warning:"; then bad "$2 $3 TZ=$4 $1 has warnings"; else echo "  ok   $1: $2 $3 TZ=$4"; fi
@@ -219,6 +219,7 @@ for t in $TOOLCHAINS; do
         add job_program usb_echo "$t" ${u}
         add job_program usb_composite "$t" ${u}
         add job_program hash_kat "$t" ${u}
+        add job_program aes_kat "$t" ${u}
     done
     add job_program usb_echo "$t" nucleo_f401re 0 "$hse"
     add job_program usb_composite "$t" nucleo_f401re 0 "$hse"
@@ -235,6 +236,7 @@ for case in "nucleo_l552ze_q -DCFG_SYSCLK_HZ=120000000u|above 110 MHz" \
             "nucleo_l552ze_q -DSMOKE_USB -DCFG_SYSCLK_HZ=16000000u|USB needs HCLK above 26 MHz" \
             "nucleo_f030r8 -DSMOKE_DAC|this chip has no DAC" \
             "nucleo_f030r8 -DSMOKE_HASH|this chip has no hash unit" \
+            "nucleo_l552ze_q -DSMOKE_AES|this chip has no AES unit" \
             "nucleo_f401re -DSMOKE_BAUD=1200u|baud rate not reachable" \
             "nucleo_f030r8 -DCFG_CONSOLE_BAUD=600u|console baud rate not reachable" \
             "nucleo_l552ze_q -DCFG_CONSOLE_BAUD=30000000u|console baud rate not reachable"; do

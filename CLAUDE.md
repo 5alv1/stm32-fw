@@ -221,6 +221,10 @@ host-test`): extend it with every driver change.
   dispatcher returns when RX is not armed, instead of `Default_Handler`.
 - The host simulation (plain memory) cannot show the order of register writes:
   tests that need it compile the driver a second time with wrapped macros.
+- G5 AES (from ST's U5 HAL, same registers): `DATATYPE` swaps data only; key and
+  IV registers take the number most significant byte first (`KEYR7`/`KEYR3` hold
+  the first four key bytes). GCM's IV block is the 96-bit IV and the counter 2.
+  `NPBLB` is set for a partial last block in GCM *encryption* only.
 - G5 headers aren't in a `cmsis-device-g5` repo: ST ships C5/G5/H7P only in
   `STMicroelectronics/stm32g5xx-dfp` (same `Include/` layout, plus `SVD/`,
   `Descriptors/pinout`, `Descriptors/clock` JSON with clock-mux defaults).
@@ -297,6 +301,10 @@ real device (only NACK and MISO levels were seen). Check first on the G5:
 that non-secure code can read the factory data (`CHIP_TZ_NS_FACTORY_BASE`).
 
 **Open questions that need hardware**, from the reviews:
+- G5 AES (`drivers/aes.c`, unrun): ST has no G5 HAL, so the sequence is the U5's
+  (`stm32u5xx_hal_cryp.c`). Check `IPRST` clears the key and IV registers, that
+  `CCF` and the final phase behave with `MODE` left as set for decryption, and
+  that the unit is happy with a header phase entered and left with no header.
 - G5: whether `RCC_RTCCR.RTCDRST` erases SRAM1/2 (RM0514 Table 35 reads that
   way). Test before `rtc_init` ever changes the RTC clock source on a G564.
 - G5: whether `RNG_SR.SECS` reads 1 during the start-up tests (`rng_read` would
@@ -345,8 +353,10 @@ LPUART `BRR_MUL`.
 - **TODO, needs a second device or wiring**: CAN/FDCAN (its internal loopback
   would allow a first test without a transceiver), SPI and I2C target mode,
   I2S.
-- **Crypto** (G564 only, not started): `aes.h` (GCM, CTR), then PKA signature
-  verification; SAES, CCB and OTFDEC only with a concrete use.
+- **Crypto** (G564 only): `aes.h` (GCM, CTR) is written from ST's U5 HAL and
+  checked in the host test, but **never ran**: run `tests/aes_kat.c` on the
+  G564RE first (see its open questions below). Then PKA signature verification;
+  SAES, CCB and OTFDEC only with a concrete use.
 6. **USB on hardware**: runs on the L552 (`tests/usb_echo.c`, a cable from CN1
    to the host); unplug and replug are still to try. Then the G564RE; the F401RE needs
    a connector wired to PA11/PA12.
