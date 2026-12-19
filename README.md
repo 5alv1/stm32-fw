@@ -577,6 +577,11 @@ checks what the driver does. This tests driver logic, not the hardware: it needs
 a host C compiler, and says nothing about timing or real register behaviour.
 `tools/selfcheck.sh` runs them for every board.
 
+While editing, `tools/selfcheck.sh --quick` (or `--board <name>`, repeatable) runs only
+the builds, smoke tests, host tests, vector tables and TrustZone code with the
+first toolchain. It ends with `QUICK CHECKS PASSED`, never `ALL CHECKS PASSED`:
+run the full script before you merge.
+
 ## Continuous integration
 
 `.github/workflows/selfcheck.yml` runs `tools/selfcheck.sh` with both

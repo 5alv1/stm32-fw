@@ -23,6 +23,7 @@ prove the layering. Keep them building, but the owner's boards come first.
 ./fw use <board> [--tz]        # select board; regenerates compile_commands.json + .vscode/launch.json
 ./fw build [-t clang]          # build (gcc default, clang + lld also supported)
 tools/selfcheck.sh             # ALL verification that does not need hardware; run after every change
+tools/selfcheck.sh --quick     # edit loop: build + host test + vectors, first toolchain; --board <b> limits it; never a substitute for the full run
 make BOARD=<b> TZ=1 V=1        # raw build with full command lines
 ```
 
