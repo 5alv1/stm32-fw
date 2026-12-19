@@ -207,12 +207,26 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #ifndef DAC_DAC1_CH2_DMA
 #define DAC_DAC1_CH2_DMA       FW_DMA_PICK(DAC_DAC1_CH2, DMA_ROUTE(1, 7, 9))
 #endif
+/* I2C routes: request numbers from ST's stm32g0xx_ll_dmamux.h (LL_DMAMUX_REQ_I2Cx_RX/TX =
+ * 10, 11, 12, 13). The channels are free to choose with CFG_DMA_USES. */
+#ifndef I2C_I2C1_TX_DMA
+#define I2C_I2C1_TX_DMA FW_DMA_PICK(I2C_I2C1_TX, DMA_ROUTE(1, 6, 11))
+#endif
+#ifndef I2C_I2C1_RX_DMA
+#define I2C_I2C1_RX_DMA FW_DMA_PICK(I2C_I2C1_RX, DMA_ROUTE(1, 7, 10))
+#endif
+#ifndef I2C_I2C2_TX_DMA
+#define I2C_I2C2_TX_DMA FW_DMA_PICK(I2C_I2C2_TX, DMA_ROUTE(1, 3, 13))
+#endif
+#ifndef I2C_I2C2_RX_DMA
+#define I2C_I2C2_RX_DMA FW_DMA_PICK(I2C_I2C2_RX, DMA_ROUTE(1, 2, 12))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) \
     X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1) \
-    X(DAC_DAC1_CH1) X(DAC_DAC1_CH2)
+    X(DAC_DAC1_CH1) X(DAC_DAC1_CH2) X(I2C_I2C1_TX) X(I2C_I2C1_RX) X(I2C_I2C2_TX) X(I2C_I2C2_RX)
 #define CHIP_DMA_COUNT        7u
 #define CHIP_DMA_AUTO_CTRL(k) (1u)
 #define CHIP_DMA_AUTO_CH(k)   ((k) + 1u)
@@ -238,10 +252,18 @@ FW_STATIC_ASSERT(CLK_VCO_HZ / CFG_PLL_R == CFG_SYSCLK_HZ, "CFG_SYSCLK_HZ not rea
 #define I2C_I2C1_REG          I2C1
 #define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
+#define I2C_I2C1_IRQN         I2C1_IRQn
+#define I2C_I2C1_ISR          I2C1_IRQHandler
+#define I2C_I2C1_ER_IRQN      I2C1_IRQn /* one line for both */
 
 #define I2C_I2C2_REG          I2C2
 #define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APBENR1, RCC_APBENR1_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
+#define I2C_I2C2_IRQN         I2C2_IRQn
+#define I2C_I2C2_ISR          I2C2_IRQHandler
+#define I2C_I2C2_ER_IRQN      I2C2_IRQn
+
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
 
 /* timer instances ------------------------------------------------------- */
 /* Every timer below, for the driver's interrupt handlers. */

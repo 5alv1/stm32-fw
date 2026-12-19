@@ -5,7 +5,8 @@
 #define CFG_TZ_NS_IRQS_FROM_BUILD /* build test only: never flashed */
 #define CFG_TZ_NS_IRQS(X) X(CHIP_RTC_IRQN)                                                     \
     X(TIM_TIM1_IRQN) X(TIM_TIM3_IRQN) X(UART_USART1_IRQN) X(EXTI13_IRQn)      \
-    X(CHIP_DMA_IRQN(DMA_ROUTE_CTRL(ADC_ADC1_DMA), DMA_ROUTE_CH(ADC_ADC1_DMA)))
+    X(CHIP_DMA_IRQN(DMA_ROUTE_CTRL(ADC_ADC1_DMA), DMA_ROUTE_CH(ADC_ADC1_DMA)))           \
+    X(I2C_I2C1_IRQN) X(I2C_I2C1_ER_IRQN) X(I2C_I2C2_IRQN) X(I2C_I2C2_ER_IRQN)
 
 #include "adc.h"
 #include "aes.h"
@@ -57,6 +58,23 @@ static void on_dma(uint32_t ev)
     events += ev;
 }
 
+static void on_i2c_done(I2C_TypeDef *i2c, enum fw_status st, size_t n)
+{
+    (void)i2c;
+    events += (uint32_t)st + (uint32_t)n;
+}
+
+static void on_i2c_target(I2C_TypeDef *i2c, enum i2c_target_event ev, size_t n)
+{
+    static uint8_t reg[4];
+    events += (uint32_t)n;
+    if (ev == I2C_TARGET_WRITE_REQ) {
+        i2c_target_rx(i2c, reg, sizeof reg);
+    } else if (ev == I2C_TARGET_READ_REQ) {
+        i2c_target_tx(i2c, reg, sizeof reg);
+    }
+}
+
 static void on_tick(void)
 {
     events++;
@@ -105,6 +123,16 @@ int main(void)
     events += i2c_write(I2C1, 0x50, buf, sizeof buf);
     events += i2c_read(I2C1, 0x50, buf, sizeof buf);
     events += i2c_write_read(I2C2, 0x50, buf, 1, buf, sizeof buf);
+    i2c_irq_enable(I2C_I2C2, 2u);
+    events += i2c_write_it(I2C2, 0x50, buf, sizeof buf, on_i2c_done);
+    events += i2c_read_it(I2C2, 0x50, buf, sizeof buf, NULL);
+    events += i2c_write_read_it(I2C2, 0x50, buf, 1, buf, sizeof buf, on_i2c_done);
+    events += i2c_busy(I2C2);
+    events += i2c_wait(I2C2);
+    i2c_abort(I2C2);
+    i2c_target_listen(I2C_I2C2, 0x42, on_i2c_target, 3u);
+    events += i2c_target_lost(I2C2);
+    i2c_target_stop(I2C2);
 
     timer_start(TIM_TIM3, 1000u, 1u);
     timer_start(TIM_TIM1, 100u, 1u, on_tick);
@@ -140,6 +168,13 @@ int main(void)
     events += dma_events(UART_USART1_RX_DMA);
     events += dma_remaining(UART_USART1_RX_DMA);
     uart_stop_dma(UART_USART1);
+    i2c_irq_enable(I2C_I2C1, 2u);
+    events += i2c_write_dma(I2C_I2C1, 0x50, buf, sizeof buf, on_i2c_done);
+    events += i2c_wait(I2C1);
+    events += i2c_read_dma(I2C_I2C1, 0x50, buf, sizeof buf, NULL);
+    events += i2c_wait(I2C1);
+    events += i2c_write_read_dma(I2C_I2C1, 0x50, buf, 1, buf, sizeof buf, on_i2c_done);
+    events += i2c_wait(I2C1);
     events += spi_transfer_dma(SPI_SPI1, buf, NULL, sizeof buf);
     events += spi_dma_wait(SPI_SPI1);
     events += adc_start_dma(ADC_ADC1, 4u, samples, FW_ARRAY_LEN(samples));

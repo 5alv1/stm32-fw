@@ -201,12 +201,22 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(2, 0, 0))
 #endif
+/* I2C1 routes: stream and channel from ST's STM32CubeF4 example
+ * Projects/STM32F4-Discovery/Examples/I2C/I2C_TwoBoards_ComDMA (main.h: TX DMA1_Stream6,
+ * RX DMA1_Stream5, both DMA_CHANNEL_1). No source for I2C2: define its routes yourself. */
+#ifndef I2C_I2C1_TX_DMA
+#define I2C_I2C1_TX_DMA FW_DMA_PICK(I2C_I2C1_TX, DMA_ROUTE(1, 6, 1))
+#endif
+#ifndef I2C_I2C1_RX_DMA
+#define I2C_I2C1_RX_DMA FW_DMA_PICK(I2C_I2C1_RX, DMA_ROUTE(1, 5, 1))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(UART_USART6_TX) X(UART_USART6_RX) \
     X(SPI_SPI1_TX) X(SPI_SPI1_RX) X(SPI_SPI2_TX) \
-    X(SPI_SPI2_RX) X(ADC_ADC1)
+    X(SPI_SPI2_RX) X(ADC_ADC1) \
+    X(I2C_I2C1_TX) X(I2C_I2C1_RX)
 
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                        \
@@ -240,10 +250,21 @@ FW_STATIC_ASSERT(CFG_PLL_Q >= 2u && CFG_PLL_Q <= 15u, "PLLQ out of range 2..15")
 #define I2C_I2C1_REG          I2C1
 #define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
+#define I2C_I2C1_IRQN         I2C1_EV_IRQn
+#define I2C_I2C1_ISR          I2C1_EV_IRQHandler
+#define I2C_I2C1_ER_IRQN      I2C1_ER_IRQn
+#define I2C_I2C1_ER_ISR       I2C1_ER_IRQHandler
 
 #define I2C_I2C2_REG          I2C2
 #define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
+#define I2C_I2C2_IRQN         I2C2_EV_IRQn
+#define I2C_I2C2_ISR          I2C2_EV_IRQHandler
+#define I2C_I2C2_ER_IRQN      I2C2_ER_IRQn
+#define I2C_I2C2_ER_ISR       I2C2_ER_IRQHandler
+
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
+#define CHIP_I2C_SPLIT_IRQ 1 /* separate event and error interrupt lines */
 
 /* timer instances ------------------------------------------------------- */
 /* Every timer below, for the driver's interrupt handlers. */

@@ -109,10 +109,15 @@ transfers cannot use one channel at a time:
 
 | Family | Shared by default |
 |---|---|
-| F0 | fixed wiring: USART1 with SPI1 (channels 2 and 3), USART2 with SPI2 (channels 4 and 5) |
-| G0 | USART1 with SPI2 |
+| F0 | fixed wiring: USART1 with SPI1 and I2C1 (channels 2 and 3), USART2 with SPI2 (channels 4 and 5) |
+| G0 | USART1 with SPI2; I2C1 with USART2; I2C2 with SPI1 |
 | F4 | USART1 TX with USART6 TX |
-| L5, G5 | none |
+| L5 | I2C2 RX with I2C1 RX |
+| G5 | none |
+
+The I2C routes are `I2C_I2C1_TX_DMA` and `I2C_I2C1_RX_DMA` (and `I2C_I2C2_...`
+on G0, L5 and G5). F0 and F4 have only I2C1: the channels of I2C2 are not from
+an ST example, so define them yourself. Their sources are in `chip.h`.
 
 To move one, define it in `board.h` or with `EXTRA_CFLAGS`, for example
 `#define UART_USART1_TX_DMA DMA_ROUTE(1, 2, 51)`. G0, L5 and G5 route any

@@ -9,6 +9,7 @@
 
 #include "dma.h"
 #include "gpio_irq.h"
+#include "i2c.h"
 #include "timer.h"
 #include "uart.h"
 
@@ -20,6 +21,13 @@
 static void on_dma(uint32_t ev)
 {
     (void)ev;
+}
+#endif
+
+#if CASE == 7
+static void on_target(I2C_TypeDef *i2c, enum i2c_target_event ev, size_t n)
+{
+    (void)i2c, (void)ev, (void)n;
 }
 #endif
 
@@ -36,6 +44,10 @@ int main(void)
     dma_on_event(ADC_ADC1_DMA, 1u, on_dma);
 #elif CASE == 5 /* NULL goes back to polling: allowed without the list */
     dma_on_event(ADC_ADC1_DMA, 1u, NULL);
+#elif CASE == 6
+    i2c_irq_enable(I2C_I2C1, 1u);
+#elif CASE == 7
+    i2c_target_listen(I2C_I2C1, 0x42, on_target, 1u);
 #endif
     for (;;) {
     }

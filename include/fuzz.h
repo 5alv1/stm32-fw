@@ -50,6 +50,11 @@ void fuzz_irq_timer(TIM_TypeDef *t);
 /* A byte arrives on a port after uart_rx_start(): the next one of the stream is
  * buffered and the handler runs. Does nothing once the stream is used up. */
 void fuzz_irq_uart(USART_TypeDef *u);
+/* Ends a background I2C transfer (its callback runs now), or else plays one
+ * bus transaction to the target (i2c_target_listen()): the next byte of the
+ * stream chooses write (even) or read (odd), then the handler's buffers
+ * take or give the data. */
+void fuzz_irq_i2c(I2C_TypeDef *i2c);
 /* Run the dma_on_event() handler of a route whose transfer has data. */
 void fuzz_irq_dma(uint32_t route);
 #endif
