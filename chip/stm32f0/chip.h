@@ -183,11 +183,22 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 1, 0))
 #endif
+/* I2C1 routes: channels from ST's STM32CubeF0 example
+ * Projects/STM32F030R8-Nucleo/Examples/I2C/I2C_TwoBoards_ComDMA (main.h: TX DMA1_Channel2,
+ * RX DMA1_Channel3). No source for I2C2 at hand, so it has no route: define
+ * I2C_I2C2_TX_DMA / _RX_DMA yourself (RM0360 DMA request table). */
+#ifndef I2C_I2C1_TX_DMA
+#define I2C_I2C1_TX_DMA FW_DMA_PICK(I2C_I2C1_TX, DMA_ROUTE(1, 2, 0))
+#endif
+#ifndef I2C_I2C1_RX_DMA
+#define I2C_I2C1_RX_DMA FW_DMA_PICK(I2C_I2C1_RX, DMA_ROUTE(1, 3, 0))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(SPI_SPI1_TX) X(SPI_SPI1_RX) \
-    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1)
+    X(SPI_SPI2_TX) X(SPI_SPI2_RX) X(ADC_ADC1) \
+    X(I2C_I2C1_TX) X(I2C_I2C1_RX)
 
 /* EXTI lines ------------------------------------------------------------ */
 #define SYSCFG_CLK_ENABLE()                               \
@@ -215,10 +226,20 @@ FW_STATIC_ASSERT(CLK_PLL_IN_HZ * CFG_PLL_MUL == CFG_SYSCLK_HZ,
 #define I2C_I2C1_REG          I2C1
 #define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_I2C1EN)
 #define I2C_I2C1_CLK_HZ       CHIP_HSI_HZ /* RCC_CFGR3.I2C1SW = 0 */
+#define I2C_I2C1_IRQN         I2C1_IRQn
+#define I2C_I2C1_ISR          I2C1_IRQHandler
+#define I2C_I2C1_ER_IRQN      I2C1_IRQn /* one line for both */
 
 #define I2C_I2C2_REG          I2C2
 #define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1ENR, RCC_APB1ENR_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
+#define I2C_I2C2_IRQN         I2C2_IRQn
+#define I2C_I2C2_ISR          I2C2_IRQHandler
+#define I2C_I2C2_ER_IRQN      I2C2_IRQn
+
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
+/* ES0219 2.8.7: reads over 255 bytes in the background step with 1-byte reloads. */
+#define CHIP_I2C_RX_RELOAD_BYTE 1
 
 /* timer instances ------------------------------------------------------- */
 /* Every timer below, for the driver's interrupt handlers. */

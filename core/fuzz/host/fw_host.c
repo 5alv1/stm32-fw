@@ -43,6 +43,19 @@ static struct {
     uint32_t head, tail, lost;
     void (*handler)(void);
 } uart_ports[4];
+static struct { /* a background I2C transfer, finished by fuzz_irq_i2c() */
+    bool pending;
+    i2c_done_fn done;
+    enum fw_status status;
+    size_t count;
+} i2c_bg[2];
+static struct { /* target mode */
+    i2c_target_fn handler;
+    uint8_t *rx;
+    size_t rx_len;
+    const uint8_t *tx;
+    size_t tx_len, lost;
+} i2c_tgt[2];
 static void (*tim_handlers[6])(void);
 static bool tim_enabled[6];
 
@@ -57,6 +70,8 @@ void fuzz_feed(const uint8_t *data, size_t size)
     memset(tim_handlers, 0, sizeof tim_handlers);
     memset(tim_enabled, 0, sizeof tim_enabled);
     memset(uart_ports, 0, sizeof uart_ports);
+    memset(i2c_bg, 0, sizeof i2c_bg);
+    memset(i2c_tgt, 0, sizeof i2c_tgt);
 }
 
 size_t fuzz_left(void)
@@ -628,6 +643,162 @@ enum fw_status i2c_write_read(I2C_TypeDef *i2c, uint8_t addr, const void *tx, si
     (void)i2c, (void)addr;
     touch(tx, tx_len);
     return take_all(rx, rx_len);
+}
+
+/* A transfer in the background happens at once in the model (reads fill the
+ * buffer, a write that finds the stream used up is NACKed), but ends, with its
+ * callback, only when the harness calls fuzz_irq_i2c(), i2c_wait() or polls
+ * i2c_busy(): the callback never runs inside the call that started it. */
+static unsigned i2c_ix(const I2C_TypeDef *i2c)
+{
+    return i2c == I2C2 ? 1u : 0u;
+}
+
+static void i2c_finish(I2C_TypeDef *i2c)
+{
+    unsigned i = i2c_ix(i2c);
+    if (i2c_bg[i].pending) {
+        i2c_done_fn done = i2c_bg[i].done;
+        i2c_bg[i].pending = false;
+        if (done) {
+            done(i2c, i2c_bg[i].status, i2c_bg[i].count);
+        }
+    }
+}
+
+enum fw_status i2c_xfer(I2C_TypeDef *i2c, uint8_t addr, const void *tx, size_t tx_len, void *rx,
+                        size_t rx_len, uint32_t tx_route, uint32_t rx_route, i2c_done_fn done)
+{
+    unsigned i = i2c_ix(i2c);
+    (void)addr;
+    if (i2c_bg[i].pending) {
+        return FW_ERR_BUSY;
+    }
+    if ((tx_route && tx_len > 0xFFFFu) || (rx_route && rx_len > 0xFFFFu)) {
+        return FW_ERR_RANGE;
+    }
+    enum fw_status st = FW_OK;
+    touch(tx, tx_len);
+    if (!tx_len && !rx_len) {
+        st = stream_left ? FW_OK : FW_ERR_NACK;
+    } else {
+        if (tx_len && !stream_left) {
+            st = FW_ERR_NACK;
+        }
+        if (st == FW_OK && rx_len) {
+            st = take_all(rx, rx_len) == FW_OK ? FW_OK : FW_ERR_NACK;
+        }
+    }
+    i2c_bg[i].pending = true;
+    i2c_bg[i].done = done;
+    i2c_bg[i].status = st;
+    i2c_bg[i].count = st == FW_OK ? tx_len + rx_len : 0u;
+    return FW_OK;
+}
+
+enum fw_status i2c_write_it(I2C_TypeDef *i2c, uint8_t addr, const void *data, size_t len,
+                            i2c_done_fn done)
+{
+    return i2c_xfer(i2c, addr, data, len, NULL, 0u, 0u, 0u, done);
+}
+
+enum fw_status i2c_read_it(I2C_TypeDef *i2c, uint8_t addr, void *data, size_t len,
+                           i2c_done_fn done)
+{
+    return len ? i2c_xfer(i2c, addr, NULL, 0u, data, len, 0u, 0u, done) : FW_OK;
+}
+
+enum fw_status i2c_write_read_it(I2C_TypeDef *i2c, uint8_t addr, const void *tx, size_t tx_len,
+                                 void *rx, size_t rx_len, i2c_done_fn done)
+{
+    return i2c_xfer(i2c, addr, tx, tx_len, rx, rx_len, 0u, 0u, done);
+}
+
+bool i2c_busy(I2C_TypeDef *i2c)
+{
+    if (i2c_bg[i2c_ix(i2c)].pending) {
+        (void)millis(); /* every look at the clock moves it, so polling loops end */
+        i2c_finish(i2c);
+    }
+    return i2c_bg[i2c_ix(i2c)].pending;
+}
+
+enum fw_status i2c_wait(I2C_TypeDef *i2c)
+{
+    unsigned i = i2c_ix(i2c);
+    enum fw_status st = i2c_bg[i].status;
+    i2c_finish(i2c);
+    return st;
+}
+
+void i2c_abort(I2C_TypeDef *i2c)
+{
+    i2c_bg[i2c_ix(i2c)].pending = false;
+}
+
+void i2c_irq_priority(I2C_TypeDef *i2c, uint32_t priority)
+{
+    (void)i2c, (void)priority;
+}
+
+void fuzz_irq_i2c(I2C_TypeDef *i2c)
+{
+    unsigned i = i2c_ix(i2c);
+    if (i2c_bg[i].pending) {
+        i2c_finish(i2c);
+        return;
+    }
+    if (!i2c_tgt[i].handler) {
+        return;
+    }
+    /* One bus transaction to us, as far as the stream goes: its next byte
+     * chooses a write (even) or a read (odd), the bytes after it are the data. */
+    int dir = take_byte();
+    if (dir < 0) {
+        return;
+    }
+    i2c_target_fn h = i2c_tgt[i].handler;
+    i2c_tgt[i].rx = NULL;
+    i2c_tgt[i].rx_len = 0;
+    i2c_tgt[i].tx = NULL;
+    i2c_tgt[i].tx_len = 0;
+    if (dir & 1) {
+        h(i2c, I2C_TARGET_READ_REQ, 0u);
+        touch(i2c_tgt[i].tx, i2c_tgt[i].tx_len);
+        h(i2c, I2C_TARGET_READ_DONE, i2c_tgt[i].tx_len);
+    } else {
+        h(i2c, I2C_TARGET_WRITE_REQ, 0u);
+        size_t n = i2c_tgt[i].rx ? fuzz_take(i2c_tgt[i].rx, i2c_tgt[i].rx_len) : 0u;
+        h(i2c, I2C_TARGET_WRITE_DONE, n);
+    }
+}
+
+void i2c_target_start(I2C_TypeDef *i2c, uint8_t addr, i2c_target_fn handler)
+{
+    (void)addr;
+    i2c_tgt[i2c_ix(i2c)].handler = handler;
+}
+
+void i2c_target_stop(I2C_TypeDef *i2c)
+{
+    i2c_tgt[i2c_ix(i2c)].handler = NULL;
+}
+
+void i2c_target_rx(I2C_TypeDef *i2c, void *buf, size_t len)
+{
+    i2c_tgt[i2c_ix(i2c)].rx = buf;
+    i2c_tgt[i2c_ix(i2c)].rx_len = len;
+}
+
+void i2c_target_tx(I2C_TypeDef *i2c, const void *data, size_t len)
+{
+    i2c_tgt[i2c_ix(i2c)].tx = data;
+    i2c_tgt[i2c_ix(i2c)].tx_len = len;
+}
+
+size_t i2c_target_lost(I2C_TypeDef *i2c)
+{
+    return i2c_tgt[i2c_ix(i2c)].lost;
 }
 
 enum fw_status adc_setup(ADC_TypeDef *a)

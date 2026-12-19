@@ -15,6 +15,10 @@
 #define CFG_DMA_USES(X) X(UART_USART1_TX) X(SPI_SPI1_RX)
 #elif CASE == 3 /* one stream on F4 */
 #define CFG_DMA_USES(X) X(UART_USART1_TX) X(UART_USART6_TX)
+#elif CASE == 5 /* I2C1 by DMA: fits everywhere */
+#define CFG_DMA_USES(X) X(I2C_I2C1_TX) X(I2C_I2C1_RX)
+#elif CASE == 6 /* F0: I2C1 TX is channel 2, the same as USART1 TX */
+#define CFG_DMA_USES(X) X(UART_USART1_TX) X(I2C_I2C1_TX)
 #else /* nine transfers, seven channels on G071 */
 #define CFG_DMA_USES(X)                                                  \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX)                \
@@ -28,6 +32,10 @@ int main(void)
 {
 #if CASE == 1
     return (int)dma_remaining(UART_USART1_RX_DMA);
+#elif CASE == 5
+    return (int)(dma_remaining(I2C_I2C1_TX_DMA) + dma_remaining(I2C_I2C1_RX_DMA));
+#elif CASE == 6
+    return (int)(dma_remaining(UART_USART1_TX_DMA) + dma_remaining(I2C_I2C1_TX_DMA));
 #else
     return (int)dma_remaining(UART_USART1_TX_DMA);
 #endif

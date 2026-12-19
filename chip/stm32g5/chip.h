@@ -222,12 +222,28 @@ static inline void chip_flash_for_hsi(void)
 #ifndef ADC_ADC1_DMA
 #define ADC_ADC1_DMA           FW_DMA_PICK(ADC_ADC1, DMA_ROUTE(1, 0, 0))
 #endif
+/* I2C routes: request numbers from ST's stm32g5xx_ll_dma.h (stm32g5xx-drivers repo,
+ * LL_GPDMA1_REQUEST_I2C1_RX/TX = 12, 13; I2C2 = 15, 16; the same on GPDMA2). The channels
+ * are free to choose with CFG_DMA_USES. */
+#ifndef I2C_I2C1_TX_DMA
+#define I2C_I2C1_TX_DMA FW_DMA_PICK(I2C_I2C1_TX, DMA_ROUTE(2, 4, 13))
+#endif
+#ifndef I2C_I2C1_RX_DMA
+#define I2C_I2C1_RX_DMA FW_DMA_PICK(I2C_I2C1_RX, DMA_ROUTE(2, 5, 12))
+#endif
+#ifndef I2C_I2C2_TX_DMA
+#define I2C_I2C2_TX_DMA FW_DMA_PICK(I2C_I2C2_TX, DMA_ROUTE(2, 6, 16))
+#endif
+#ifndef I2C_I2C2_RX_DMA
+#define I2C_I2C2_RX_DMA FW_DMA_PICK(I2C_I2C2_RX, DMA_ROUTE(2, 7, 15))
+#endif
 /* For CFG_DMA_USES (dma.h): every route above, and where a channel is free to choose. */
 #define CHIP_DMA_NAMES(X) \
     X(UART_USART1_TX) X(UART_USART1_RX) X(UART_USART2_TX) \
     X(UART_USART2_RX) X(UART_LPUART1_TX) X(UART_LPUART1_RX) \
     X(SPI_SPI1_TX) X(SPI_SPI1_RX) X(SPI_SPI2_TX) \
-    X(SPI_SPI2_RX) X(ADC_ADC1)
+    X(SPI_SPI2_RX) X(ADC_ADC1) \
+    X(I2C_I2C1_TX) X(I2C_I2C1_RX) X(I2C_I2C2_TX) X(I2C_I2C2_RX)
 #define CHIP_DMA_COUNT        16u
 #define CHIP_DMA_AUTO_CTRL(k) (1u + (k) / 8u)
 #define CHIP_DMA_AUTO_CH(k)   ((k) % 8u)
@@ -257,10 +273,21 @@ static inline void chip_flash_for_hsi(void)
 #define I2C_I2C1_REG          I2C1
 #define I2C_I2C1_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_I2C1EN)
 #define I2C_I2C1_CLK_HZ       APB1_HZ
+#define I2C_I2C1_IRQN         I2C1_EV_IRQn
+#define I2C_I2C1_ISR          I2C1_EV_IRQHandler
+#define I2C_I2C1_ER_IRQN      I2C1_ERR_IRQn
+#define I2C_I2C1_ER_ISR       I2C1_ERR_IRQHandler
 
 #define I2C_I2C2_REG          I2C2
 #define I2C_I2C2_CLK_ENABLE() CHIP_RCC_ENABLE(APB1LENR, RCC_APB1LENR_I2C2EN)
 #define I2C_I2C2_CLK_HZ       APB1_HZ
+#define I2C_I2C2_IRQN         I2C2_EV_IRQn
+#define I2C_I2C2_ISR          I2C2_EV_IRQHandler
+#define I2C_I2C2_ER_IRQN      I2C2_ERR_IRQn
+#define I2C_I2C2_ER_ISR       I2C2_ERR_IRQHandler
+
+#define I2C_VECTORS(X) X(I2C_I2C1) X(I2C_I2C2)
+#define CHIP_I2C_SPLIT_IRQ 1 /* separate event and error interrupt lines */
 
 /* timer instances ------------------------------------------------------- */
 /* Every timer below, for the driver's interrupt handlers. */

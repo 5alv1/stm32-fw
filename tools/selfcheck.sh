@@ -102,7 +102,7 @@ tz_irq() { # toolchain board case flags expected-message ("" = must build)
     else bad "$1 $2 TZ interrupt case $3 not refused"; fi
 }
 job_tz() { # toolchain board
-    for c in 1 2 3 4; do
+    for c in 1 2 3 4 6 7; do
         tz_irq "$1" "$2" "$c" "" "this interrupt is secure"
         tz_irq "$1" "$2" "$c" "-include tests/tz_irq_list.h" ""
     done
@@ -212,6 +212,8 @@ add job_dma nucleo_f401re 3 "DMA clash: UART_USART6_TX"
 add job_dma nucleo_g071rb 2
 add job_dma nucleo_l552ze_q 2
 add job_dma nucleo_g564re 2
+for b in $boards; do add job_dma "$b" 5; done
+add job_dma nucleo_f030r8 6 "DMA clash: I2C_I2C1_TX"
 add job_dma nucleo_g071rb 4 "more transfers than the chip has DMA channels"
 
 echo "== builds and host tests (${TOOLCHAINS# }; $njobs jobs, $JOBS at a time)"

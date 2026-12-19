@@ -64,5 +64,4 @@ int main(void)
 
 ## Not implemented
 
-DMA for I2C, interrupt-driven SPI and I2C transfers, SPI and I2C target mode,
-I2S, CAN, AES and public-key crypto.
+Interrupt-driven SPI transfers, SPI target mode, I2S, CAN, AES and public-key crypto.
