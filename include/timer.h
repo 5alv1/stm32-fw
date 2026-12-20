@@ -80,7 +80,7 @@ void pwm_set(TIM_TypeDef *t, unsigned channel, uint32_t permille);
 /* Clear the update flag; first thing in the handler. */
 static inline void timer_ack(TIM_TypeDef *t)
 {
-    t->SR = ~TIM_SR_UIF;
+    t->SR = ~(uint32_t)TIM_SR_UIF;
 }
 
 #endif

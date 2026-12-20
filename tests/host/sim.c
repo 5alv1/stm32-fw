@@ -5,6 +5,11 @@
 
 #include "sim.h"
 
+#ifdef __APPLE__
+/* What --defsym=_image_end=0x08004100 does on Linux (Mach-O prefixes C names with _). */
+__asm__(".globl __image_end\n.set __image_end, 0x08004100\n");
+#endif
+
 void (*sim_hw)(void);
 void (*sim_wfi)(void);
 uint32_t sim_primask;

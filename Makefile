@@ -212,6 +212,15 @@ HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT
     $(filter-out -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC),$(INCLUDES)) \
     -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS) $(EXTRA_CFLAGS)
 
+# Linker options of the host programs. macOS has Mach-O's ld: no --defsym (sim.c
+# defines _image_end in assembler), a page zero of 16 KB so that the simulated
+# flash and peripherals can be mapped, and the image above them.
+ifeq ($(shell uname -s),Darwin)
+HOST_LINK = -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
+else
+HOST_LINK = -no-pie -Wl,-Ttext-segment=0x70000000 -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100
+endif
+
 # The programs are linked high so that the randomised heap cannot land on the
 # simulated flash or peripherals.
 host-test: vendor-check
@@ -219,8 +228,8 @@ host-test: vendor-check
 	$(Q)for t in $(HOST_TESTS); do \
 	    dcd="$(addprefix $(ROOT)/,$(filter drivers/usb_%,$(DRIVER_SRCS)))"; \
 	    case $$t in test_usb) dcd= ;; esac; \
-	    $(HOSTCC) $(HOST_FLAGS) -no-pie -Wl,-Ttext-segment=0x70000000 -fsanitize=undefined -fno-sanitize-recover \
-	        -ffunction-sections -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100 $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
+	    $(HOSTCC) $(HOST_FLAGS) $(HOST_LINK) -fsanitize=undefined -fno-sanitize-recover \
+	        -ffunction-sections $(ROOT)/tests/host/$$t.c $(ROOT)/tests/host/sim.c \
 	        $(addprefix $(ROOT)/,$(filter-out drivers/usb_%,$(DRIVER_SRCS)) $(PORTABLE_SRCS)) $$dcd -o $(OUT)/host/$$t && $(OUT)/host/$$t || exit 1; \
 	done
 
