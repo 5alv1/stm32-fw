@@ -95,7 +95,7 @@ variable, then `fw.env`, then the default.
 | `FW_TZ` | `0` | `1` = TrustZone build (secure + non-secure images) |
 | `FW_TOOLCHAIN` | `gcc` | `gcc` (arm-none-eabi) or `clang` (clang + lld; links no compiler runtime, so 64-bit division, and on Cortex-M0 64-bit multiplication, need gcc) |
 | `FW_PROBE` | `openocd` | `openocd`, `stlink` (stlink-tools), `probe-rs` |
-| `FW_GDB` | `gdb-multiarch` | debugger executable (see below) |
+| `FW_GDB` | `gdb-multiarch` (macOS: `arm-none-eabi-gdb`) | debugger executable (see below) |
 | `FW_GDB_FLAGS` | `-q` | extra debugger arguments |
 | `FW_GDB_PORT` | `3333` | GDB server port |
 | `FW_GDB_LISTEN` | `localhost` | `0.0.0.0` lets other machines attach |
@@ -568,14 +568,19 @@ roughly 150 lines per RCC style.
 
 ## Requirements
 
-| | Debian/Ubuntu | Arch | Fedora |
-|---|---|---|---|
-| build | `make python3 git` | same | same |
-| GCC toolchain | `gcc-arm-none-eabi` | `arm-none-eabi-gcc` | `arm-none-eabi-gcc-cs` |
-| or LLVM | `clang lld llvm` | same | same |
-| probe | `openocd` / `stlink-tools` / [probe-rs](https://probe.rs) | same | same |
-| debugger | `gdb-multiarch` | `gdb` | `gdb` |
-| IntelliSense | `clangd` | same | `clang-tools-extra` |
+| | Debian/Ubuntu | Arch | Fedora | macOS (Homebrew) |
+|---|---|---|---|---|
+| build | `make python3 git` | same | same | `make python git` (Xcode tools also work) |
+| GCC toolchain | `gcc-arm-none-eabi` | `arm-none-eabi-gcc` | `arm-none-eabi-gcc-cs` | `arm-none-eabi-gcc` |
+| or LLVM | `clang lld llvm` | same | same | `llvm lld` |
+| probe | `openocd` / `stlink-tools` / [probe-rs](https://probe.rs) | same | same | `open-ocd` / `stlink` / probe-rs |
+| debugger | `gdb-multiarch` | `gdb` | `gdb` | `arm-none-eabi-gdb` |
+| IntelliSense | `clangd` | same | `clang-tools-extra` | `llvm` (has clangd) |
+
+macOS: the serial console is `/dev/cu.usbmodem*` (found automatically), and
+there are no udev rules or `dialout` group to set up. macOS support is new and
+has not been run on a Mac yet; `tools/selfcheck.sh` may still hit BSD-tool
+differences.
 
 ST's newest families need recent probe tools. OpenOCD 0.12 handles F0 and
 L5, including `stm32l4x trustzone`. Check that your OpenOCD or probe-rs knows

@@ -41,6 +41,7 @@ import fuzz  # noqa: E402  (tools/fuzz.py)
 import libs  # noqa: E402  (tools/libs.py)
 import serve_docs  # noqa: E402  (tools/serve_docs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
+MACOS = sys.platform == "darwin"
 
 DEFAULTS = {
     "FW_BOARD": "nucleo_f030r8",
@@ -51,7 +52,8 @@ DEFAULTS = {
     # Debugger: any GDB-compatible front end. It is started as
     #   $FW_GDB $FW_GDB_FLAGS <elf> -x build/<board>/fw-debug.gdb
     # e.g. FW_GDB=gdb-multiarch, FW_GDB=pwndbg, or FW_GDB=gdb FW_GDB_FLAGS="-q -x ~/.gef.py"
-    "FW_GDB": "gdb-multiarch",
+    # (macOS: Homebrew has no gdb-multiarch; arm-none-eabi-gdb comes with the Arm toolchain)
+    "FW_GDB": "arm-none-eabi-gdb" if MACOS else "gdb-multiarch",
     "FW_GDB_FLAGS": "-q",
     "FW_GDB_PORT": "3333",
     "FW_GDB_REMOTE": "",              # host:port of a GDB server on another machine
@@ -657,14 +659,26 @@ DOCS_LOG = os.path.join(ROOT, ".cache", "docs-server.log")
 SERVER = os.path.join(ROOT, "tools", "serve_docs.py")
 
 
+def process_argv(pid):
+    """Command line of a process as a list (Linux: /proc; macOS and BSD: ps).
+    Raises OSError when there is no such process."""
+    if not MACOS:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return f.read().decode(errors="replace").split("\0")
+    r = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise OSError(f"no process {pid}")
+    return shlex.split(r.stdout)  # ps joins argv with spaces: paths with spaces are not exact
+
+
 def docs_server():
     """State of the background server started by 'fw docs serve', or None. The
     PID is trusted only while it still runs our command line."""
     try:
         with open(DOCS_STATE, encoding="utf-8") as f:
             state = json.load(f)
-        with open(f"/proc/{int(state['pid'])}/cmdline", "rb") as f:
-            argv = f.read().decode(errors="replace").split("\0")
+        argv = process_argv(int(state["pid"]))
     except (OSError, ValueError, KeyError):
         return None
     return state if SERVER in argv and state["dir"] in argv else None
@@ -1054,7 +1068,7 @@ def gdb_supports_arm(gdb):
 
 def find_serial_port():
     for pat in ("/dev/serial/by-id/*STLINK*", "/dev/serial/by-id/*STMicroelectronics*",
-                "/dev/ttyACM*"):
+                "/dev/ttyACM*", "/dev/cu.usbmodem*"):
         hits = sorted(glob.glob(pat))
         if hits:
             return hits[0]
@@ -1067,7 +1081,7 @@ def open_serial(port=None, baud=None):
 
     port = setting("FW_PORT", port) or find_serial_port()
     if not port:
-        die("no serial port found; pass --port /dev/ttyACM0 (is the board plugged in?)")
+        die("no serial port found; pass --port /dev/ttyACM0 (macOS: /dev/cu.usbmodem*) (is the board plugged in?)")
     baud = int(setting("FW_BAUD", baud))
     speed = getattr(termios, f"B{baud}", None)
     if speed is None:
@@ -1420,10 +1434,10 @@ def cmd_doctor(a):
                                      "probe-rs": "https://probe.rs"}.get(tool, ""))
     g = c.gdb()
     check(f"debugger FW_GDB={g}", shutil.which(g),
-          "install it, or set FW_GDB (default: gdb-multiarch)")
+          "install it, or set FW_GDB (default: gdb-multiarch, macOS: arm-none-eabi-gdb)")
     if shutil.which(g):
         check(f"{g} understands Arm targets", gdb_supports_arm(g),
-              "this build of gdb is host-only: use gdb-multiarch or arm-none-eabi-gdb")
+              "this build of gdb is host-only: use gdb-multiarch (Linux) or arm-none-eabi-gdb")
     vendor_ok = c.make("vendor-check", quiet=True).returncode == 0
     check("vendor headers", vendor_ok, "./fw vendor")
     check("git", shutil.which("git"), "apt install git")
@@ -1436,19 +1450,20 @@ def cmd_doctor(a):
         check("libraries (fw.libs)", True)
     except libs.LibError as e:
         check("libraries (fw.libs)", False, str(e))
-    rules = glob.glob("/etc/udev/rules.d/*") + glob.glob("/usr/lib/udev/rules.d/*") + \
-        glob.glob("/lib/udev/rules.d/*")
-    st_rules = [r for r in rules if re.search(r"stlink|openocd|probe-rs|stm32", r, re.I)]
-    check("udev rules for ST-LINK", st_rules,
-          "sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/ && "
-          "sudo udevadm control --reload && sudo udevadm trigger")
-    try:
-        import grp
-        groups = {grp.getgrgid(g).gr_name for g in os.getgroups()}
-    except Exception:
-        groups = set()
-    check("user in 'dialout' (serial console)", "dialout" in groups or os.geteuid() == 0,
-          "sudo usermod -aG dialout $USER (then log in again)")
+    if not MACOS:  # macOS has no udev and no dialout group: the port needs no setup
+        rules = glob.glob("/etc/udev/rules.d/*") + glob.glob("/usr/lib/udev/rules.d/*") + \
+            glob.glob("/lib/udev/rules.d/*")
+        st_rules = [r for r in rules if re.search(r"stlink|openocd|probe-rs|stm32", r, re.I)]
+        check("udev rules for ST-LINK", st_rules,
+              "sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/ && "
+              "sudo udevadm control --reload && sudo udevadm trigger")
+        try:
+            import grp
+            groups = {grp.getgrgid(g).gr_name for g in os.getgroups()}
+        except Exception:
+            groups = set()
+        check("user in 'dialout' (serial console)", "dialout" in groups or os.geteuid() == 0,
+              "sudo usermod -aG dialout $USER (then log in again)")
     port = find_serial_port()
     check("ST-LINK virtual COM port", port, "plug the board in (USB)")
     if port:
