@@ -45,7 +45,7 @@ fi
 [ -n "$TOOLCHAINS" ] || { echo "no toolchain found"; exit 1; }
 if [ -n "$quick" ]; then TOOLCHAINS=${TOOLCHAINS# }; TOOLCHAINS=${TOOLCHAINS%% *}; fi
 
-boards=${sel:-$(ls boards)}
+boards=$(echo ${sel:-$(ls boards)})  # one line, single spaces: add() matches " $boards "
 
 tc=${TOOLCHAINS##* }
 case $tc in clang) NM=llvm-nm; OBJDUMP=llvm-objdump; OBJCOPY=llvm-objcopy ;;
