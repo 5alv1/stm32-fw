@@ -31,6 +31,11 @@ NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 PROJECT_INCLUDES = ("include", "chip/*", "boards/*", "drivers", "app",
                     "vendor/CMSIS_6/CMSIS/Core/Include", "vendor/*/Include")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
+# What a project checks out of a library (git sparse checkout, cone mode): the
+# code the build compiles, what 'fw docs' and 'fw fuzz' read, and the files at the
+# top level (fw.libs, fw.boards, README). Anything else a repository holds, such
+# as example/, tests or a whole copy of the template, stays in .git, not in libs/.
+CHECKOUT_DIRS = ("include", "src", "docs", "fuzz")
 
 
 class LibError(Exception):
@@ -222,7 +227,7 @@ class Tree:
         fresh = not os.path.exists(path)
         if fresh:
             os.makedirs(self.dir, exist_ok=True)
-            git(self.dir, "clone", "--quiet", "--", lib.url, lib.name, capture=False)
+            git(self.dir, "clone", "--quiet", "--no-checkout", "--", lib.url, lib.name, capture=False)
         elif not os.path.isdir(os.path.join(path, ".git")):
             raise LibError(f"{path} exists and is not a git checkout")
         elif git(path, "remote", "get-url", "origin") != lib.url:
@@ -232,6 +237,8 @@ class Tree:
                                                 lib.ref + "^{commit}", check=False)):
             # A full commit id that is already here needs no network.
             git(path, "fetch", "--quiet", "--tags", "origin")
+
+        git(path, "sparse-checkout", "set", "--cone", *CHECKOUT_DIRS)
 
         # A branch name means the remote's branch, not a stale local one.
         names = [f"origin/{lib.ref}", lib.ref] if lib.ref else ["origin/HEAD"]

@@ -123,6 +123,20 @@ class Fetch(Base):
         self.sync()
         self.assertEqual(self.head("a"), git(r, "rev-parse", "HEAD"))
 
+    def test_checkout_is_stripped(self):
+        r = self.remote("a", files={"example/main.c": "x", "tests/t.c": "x", "template/core/c.c": "x",
+                                    "docs/index.md": "x", "fuzz/f.c": "x", "fw.boards": "b\n"})
+        self.manifest(("a", r))
+        self.sync()
+        top = set(os.listdir(os.path.join(self.proj, "libs", "a")))
+        self.assertTrue({"include", "src", "docs", "fuzz", "fw.boards"} <= top)
+        self.assertFalse({"example", "tests", "template"} & top)
+        # a second sync, and a move to another commit, keep it that way
+        self.put(r, "example/more.c", "y")
+        self.manifest(("a", r, self.commit(r)))
+        self.sync()
+        self.assertFalse(os.path.exists(os.path.join(self.proj, "libs", "a", "example")))
+
     def test_tag_branch_and_sha(self):
         r = self.remote("a")
         first = git(r, "rev-parse", "HEAD")

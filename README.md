@@ -266,8 +266,10 @@ fw.boards         boards it needs, if only some will do
 ```
 
 This writes a line to `fw.libs` and checks the repository out into
-`libs/ssd1306/`, along with everything it needs. Commit `fw.libs`; `libs/` is
-git-ignored. On another machine, or after `fw.libs` changes, run
+`libs/ssd1306/`, along with everything it needs. Only what a project uses is
+checked out (`include/`, `src/`, `docs/`, `fuzz/` and the top-level files):
+`example/`, tests and anything else the repository holds stay in its `.git`.
+Commit `fw.libs`; `libs/` is git-ignored. On another machine, or after `fw.libs` changes, run
 `./fw lib sync`. The build never uses the network and stops if `fw.libs` and the
 checkouts disagree. Access is whatever your `git` can already do (SSH keys,
 credential helper).
