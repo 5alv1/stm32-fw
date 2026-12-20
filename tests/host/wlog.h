@@ -5,7 +5,9 @@
  * opens the page and sets the x86 trap flag, the store completes, and the
  * single-step trap (SIGTRAP) records the address and the value now in memory
  * and closes the page again. The driver is the real, unchanged object code.
- * Host is x86-64 Linux (as the rest of the tests assume for the address map).
+ * Host is x86-64 Linux (as the rest of the tests assume for the address map),
+ * or x86-64 macOS (under Rosetta on Apple Silicon): there a store to a read-only
+ * page raises SIGBUS, and the thread state is uc_mcontext->__ss.
  * Every 32-bit-or-narrower store to a watched page is logged, the test's own
  * HW() stores too: call wlog_clear() before the action under test. */
 #ifndef FW_WLOG_H
@@ -18,8 +20,13 @@
 #include <sys/mman.h>
 #include <ucontext.h>
 
+#ifdef __APPLE__
+#define WLOG_EFLAGS(ctx) (((ucontext_t *)(ctx))->uc_mcontext->__ss.__rflags)
+#else
 #ifndef REG_EFL
 #define REG_EFL 17 /* index of EFLAGS in gregs (x86-64, glibc) */
+#endif
+#define WLOG_EFLAGS(ctx) (((ucontext_t *)(ctx))->uc_mcontext.gregs[REG_EFL])
 #endif
 
 struct wlog_entry {
@@ -50,20 +57,20 @@ static void wlog_segv(int sig, siginfo_t *si, void *ctx)
     (void)sig;
     uintptr_t a = (uintptr_t)si->si_addr;
     if (!wlog_watched(a)) {
-        signal(SIGSEGV, SIG_DFL); /* a real crash: fault again, die */
+        signal(sig, SIG_DFL); /* a real crash: fault again, die */
         return;
     }
     wlog_cur_addr = a;
     wlog_cur_page = a & ~0xFFFul;
     mprotect((void *)wlog_cur_page, 0x1000, PROT_READ | PROT_WRITE);
-    ((ucontext_t *)ctx)->uc_mcontext.gregs[REG_EFL] |= 0x100; /* TF: trap after one insn */
+    WLOG_EFLAGS(ctx) |= 0x100; /* TF: trap after one insn */
 }
 
 static void wlog_trap(int sig, siginfo_t *si, void *ctx)
 {
     (void)sig;
     (void)si;
-    ((ucontext_t *)ctx)->uc_mcontext.gregs[REG_EFL] &= ~0x100;
+    WLOG_EFLAGS(ctx) &= ~0x100u;
     if (wlog_cur_page) {
         if (wlog_n < WLOG_MAX) {
             wlog_buf[wlog_n].addr = wlog_cur_addr;
@@ -85,6 +92,9 @@ __attribute__((unused)) static void wlog_watch(const volatile void *reg)
         sa.sa_flags = SA_SIGINFO | SA_NODEFER;
         sa.sa_sigaction = wlog_segv;
         sigaction(SIGSEGV, &sa, NULL);
+#ifdef __APPLE__
+        sigaction(SIGBUS, &sa, NULL);
+#endif
         sa.sa_sigaction = wlog_trap;
         sigaction(SIGTRAP, &sa, NULL);
         installed = 1;

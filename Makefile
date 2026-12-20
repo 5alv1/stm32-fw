@@ -218,7 +218,7 @@ HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT
 # a 4 GB page zero there), so the tests are built for x86_64 and run under
 # Rosetta (softwareupdate --install-rosetta) with a small page zero.
 ifeq ($(shell uname -s),Darwin)
-HOST_LINK = -arch x86_64 -Wl,-no_pie -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
+HOST_LINK = -arch x86_64 -D_XOPEN_SOURCE=600 -D_DARWIN_C_SOURCE -Wl,-no_pie -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
 else
 HOST_LINK = -no-pie -Wl,-Ttext-segment=0x70000000 -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100
 endif
