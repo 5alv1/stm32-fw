@@ -88,7 +88,7 @@ job_smoke() { # toolchain board
 
 # Driver logic, run on the PC against each board's device header.
 job_host() { # board
-    log=$($MK -s BOARD="$1" BUILD_DIR="$dir/build" host-test 2>&1) || { bad "host test $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
+    log=$($MK -s BOARD="$1" BUILD_DIR="$dir/build" host-test 2>&1) || { bad "host test $1"; echo "$log" | grep -m12 -E 'error|failed|sim:|ld:|undefined|Undefined' || true; return; }
     if echo "$log" | grep -q "warning:"; then bad "host test $1 has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   host test: $1"; fi
 }
 
@@ -98,7 +98,7 @@ job_clock() { # "board flags"
     b=${1%% *} flags=${1#* }
     log=$($MK -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
           $MK -s BOARD="$b" BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags" host-test 2>&1) ||
-        { bad "clock $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
+        { bad "clock $1"; echo "$log" | grep -m12 -E 'error|failed|sim:|ld:|undefined|Undefined' || true; return; }
     if echo "$log" | grep -q "warning:"; then bad "clock $1 has warnings"; else echo "  ok   clock: $1"; fi
 }
 

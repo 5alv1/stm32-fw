@@ -59,6 +59,12 @@ WARN   := -Wall -Wextra -Wshadow -Wundef -Wstrict-prototypes -Werror=implicit-fu
 CFLAGS += $(CPU_FLAGS) $(OPT) -g3 -std=c11 -ffreestanding -ffunction-sections -fdata-sections \
           -fno-common $(WARN) $(INCLUDES) $(DEFS) -MMD -MP $(EXTRA_CFLAGS)
 LDFLAGS += $(CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--print-memory-usage $(EXTRA_LDFLAGS)
+# binutils 2.39+ warns about a RWX LOAD segment. There is no MMU here, and .data
+# holds the code that runs from RAM (.ramfunc), so the warning means nothing.
+# Older linkers do not know the option: ask the linker first.
+ifneq ($(shell $(CC) -Wl,--help 2>&1 | grep -c -e --no-warn-rwx-segments),0)
+LDFLAGS += -Wl,--no-warn-rwx-segments
+endif
 
 # ------------------------------------------------------------ libraries ----
 # Fetched by './fw lib sync' (the build never touches the network).
