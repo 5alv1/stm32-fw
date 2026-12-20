@@ -16,6 +16,7 @@ import random
 import re
 import select
 import subprocess
+import sys
 import time
 
 MODES = ("rehost", "target")
@@ -148,6 +149,11 @@ def build_rehost(tree, harness, board, wanted_cc):
     log = ""
     objects = [argv[-1] for _, argv in commands]
     link = [cc, *objects, *(ENGINE_FLAGS if engine == "libfuzzer" else SANITIZERS).split(), "-o", binary]
+    if sys.platform == "darwin":
+        # The host model declares the application's handlers weak (stem_ISR) and
+        # tests them for NULL; ELF resolves an undefined weak reference to 0,
+        # Mach-O's ld refuses it unless undefined symbols are looked up at run time.
+        link += ["-Wl,-undefined,dynamic_lookup"]
     for argv in [argv for _, argv in commands] + [link]:
         r = subprocess.run(argv, capture_output=True, text=True)
         log += r.stderr
