@@ -342,7 +342,7 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t co
 rm -f build/selfcheck-lib.log
 # fw.boards: a library limited to one board is refused on the others, also
 # when it only comes in as a dependency.
-echo nucleo_l552ze_q >$t/libs/leaf/fw.boards
+if [ -d $t/libs/leaf ]; then echo nucleo_l552ze_q >$t/libs/leaf/fw.boards; else bad "fw.boards: the libraries step above left no libs/leaf"; fi
 board_build() {
     $MK -s -B BOARD="$1" LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
         APP_SRCS=$t/demo/example/main.c 2>&1
