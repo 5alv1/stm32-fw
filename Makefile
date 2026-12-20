@@ -208,18 +208,22 @@ endif
 # drivers against memory at the peripherals' addresses (tests/host/sim.h).
 HOSTCC ?= cc
 HOST_TESTS := $(basename $(notdir $(wildcard $(ROOT)/tests/host/test_*.c)))
-HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT_MS=20u -g -Wall -Wextra -Wshadow -Wno-overflow -Wno-constant-conversion -include $(ROOT)/tests/host/host_cmsis.h \
+HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT_MS=20u -g -Wall -Wextra -Wshadow -Wno-overflow -Wno-constant-conversion $(HOST_PLAT) -include $(ROOT)/tests/host/host_cmsis.h \
     $(filter-out -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC),$(INCLUDES)) \
     -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS) $(EXTRA_CFLAGS)
 
-# Linker options of the host programs. macOS has Mach-O's ld: no --defsym (sim.c
-# defines _image_end in assembler). The simulated flash and peripherals sit at
-# the chip's low addresses, which an arm64 process cannot map (the kernel needs
-# a 4 GB page zero there), so the tests are built for x86_64 and run under
-# Rosetta (softwareupdate --install-rosetta) with a small page zero.
+# Platform options of the host programs. They are in HOST_FLAGS too, so that
+# clangd (fw compdb, host-flags) sees what the compiler sees.
+# macOS has Mach-O's ld: no --defsym (sim.c defines _image_end in assembler). The
+# simulated flash and peripherals sit at the chip's low addresses, which an arm64
+# process cannot map (the kernel needs a 4 GB page zero there), so the tests are
+# built for x86_64 and run under Rosetta (softwareupdate --install-rosetta) with
+# a small page zero. ucontext.h (wlog.h) wants _XOPEN_SOURCE.
 ifeq ($(shell uname -s),Darwin)
-HOST_LINK = -arch x86_64 -D_XOPEN_SOURCE=600 -D_DARWIN_C_SOURCE -Wl,-no_pie -Wl,-w -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
+HOST_PLAT = -arch x86_64 -D_XOPEN_SOURCE=600 -D_DARWIN_C_SOURCE
+HOST_LINK = -Wl,-no_pie -Wl,-w -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
 else
+HOST_PLAT =
 HOST_LINK = -no-pie -Wl,-Ttext-segment=0x70000000 -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100
 endif
 

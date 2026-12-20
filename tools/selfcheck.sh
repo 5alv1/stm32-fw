@@ -390,7 +390,9 @@ for h in fuzz/*.c; do
     ./fw fuzz run "$h" --runs 20000 >build/selfcheck-fuzz.log 2>&1 || { bad "fuzz run $h"; tail -5 build/selfcheck-fuzz.log; }
 done
 printf '#include <stdint.h>\n#include <stdlib.h>\nint LLVMFuzzerTestOneInput(const uint8_t *d, size_t n);\nint LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) { if (n > 3 && d[0] > 127) abort(); return 0; }\n' >build/selfcheck-bug.c
-if gcc build/selfcheck-bug.c core/fuzz/standalone.c -o build/selfcheck-bug 2>/dev/null &&
+# Mach-O's ld refuses the driver's undefined weak LLVMFuzzerInitialize otherwise.
+weak_ld=; [ "$(uname -s)" != Darwin ] || weak_ld=-Wl,-undefined,dynamic_lookup
+if gcc build/selfcheck-bug.c core/fuzz/standalone.c $weak_ld -o build/selfcheck-bug 2>/dev/null &&
     ! build/selfcheck-bug -artifact_prefix=build/selfcheck- -runs=10000 >/dev/null 2>&1 &&
     [ -s build/selfcheck-crash-input ]; then
     echo "  ok   standalone driver finds a planted crash and saves it"
