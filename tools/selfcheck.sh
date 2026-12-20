@@ -306,8 +306,8 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t co
     echo "demo $PWD/$t/demo" >$t/fw.libs &&
     python3 -I tools/libs.py --file $t/fw.libs --dir $t/libs sync &&
     make -s -B LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
-        APP_SRCS=$t/libs/demo/example/main.c &&
-    [ -f $t/libs/leaf/src/leaf.c ] &&
+        APP_SRCS=$t/demo/example/main.c &&
+    [ -f $t/libs/leaf/src/leaf.c ] && [ ! -e $t/libs/demo/example ] && [ -d $t/libs/demo/include ] &&
     mkdir -p $t/proj/docs/hal && echo '# HAL' >$t/proj/docs/hal/index.md &&
     ./fw docs new $t/proj && grep -q 'hal/index.md' $t/proj/docs/index.md && echo "demo $PWD/$t/demo" >$t/proj/fw.libs &&
     python3 -I tools/libs.py --root $t/proj sync &&
@@ -329,7 +329,7 @@ rm -f build/selfcheck-lib.log
 echo nucleo_l552ze_q >$t/libs/leaf/fw.boards
 board_build() {
     make -s -B BOARD="$1" LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
-        APP_SRCS=$t/libs/demo/example/main.c 2>&1
+        APP_SRCS=$t/demo/example/main.c 2>&1
 }
 if log=$(board_build nucleo_f030r8); then bad "fw.boards: a wrong board was accepted"
 elif echo "$log" | grep -q "library 'leaf' needs board nucleo_l552ze_q"; then echo "  ok   wrong board refused"
