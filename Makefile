@@ -213,10 +213,12 @@ HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT
     -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS) $(EXTRA_CFLAGS)
 
 # Linker options of the host programs. macOS has Mach-O's ld: no --defsym (sim.c
-# defines _image_end in assembler), a page zero of 16 KB so that the simulated
-# flash and peripherals can be mapped, and the image above them.
+# defines _image_end in assembler). The simulated flash and peripherals sit at
+# the chip's low addresses, which an arm64 process cannot map (the kernel needs
+# a 4 GB page zero there), so the tests are built for x86_64 and run under
+# Rosetta (softwareupdate --install-rosetta) with a small page zero.
 ifeq ($(shell uname -s),Darwin)
-HOST_LINK = -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
+HOST_LINK = -arch x86_64 -Wl,-no_pie -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
 else
 HOST_LINK = -no-pie -Wl,-Ttext-segment=0x70000000 -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100
 endif

@@ -61,7 +61,7 @@ static void drop_unhandled_wakeup(void)
  * flash straight after the wake-up they arrived corrupted (F030: HardFault in
  * the middle of an instruction, depending on where the code happened to lie). */
 #ifdef __APPLE__ /* host tests on macOS: Mach-O wants "segment,section" */
-#define STOP_WAIT_SECTION "__TEXT,__ramfunc"
+#define STOP_WAIT_SECTION "__TEXT,__ramfunc,regular,pure_instructions"
 #else
 #define STOP_WAIT_SECTION ".ramfunc"
 #endif
