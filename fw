@@ -42,6 +42,12 @@ import libs  # noqa: E402  (tools/libs.py)
 import serve_docs  # noqa: E402  (tools/serve_docs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
 MACOS = sys.platform == "darwin"
+if MACOS and not shutil.which("llvm-objcopy"):
+    # Homebrew's llvm is keg-only: its tools are not on PATH
+    for _p in ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"):
+        if os.path.isdir(_p):
+            os.environ["PATH"] = _p + os.pathsep + os.environ["PATH"]
+            break
 MAKE = shutil.which("gmake") or "make"  # GNU make 4+; macOS ships 3.81, Homebrew installs gmake
 
 DEFAULTS = {

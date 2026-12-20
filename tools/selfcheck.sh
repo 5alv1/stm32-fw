@@ -37,13 +37,25 @@ done
 # GNU make 4+ (the Makefile uses $(file)): macOS ships 3.81, Homebrew installs gmake
 MK=$(command -v gmake || echo make)
 
+# Homebrew's llvm is keg-only: its tools are not on PATH (Apple's clang is, but it
+# has no llvm-objcopy, llvm-nm, ld.lld...).
+if [ "$(uname -s)" = Darwin ] && ! command -v llvm-objcopy >/dev/null 2>&1; then
+    for p in /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin; do
+        if [ -d "$p" ]; then PATH="$p:$PATH"; break; fi
+    done
+fi
+
 fail=0
 bad() { echo "  FAIL $*"; fail=1; }
 
 if [ -z "${TOOLCHAINS:-}" ]; then
     TOOLCHAINS=""
     command -v "${ARM_GCC_PREFIX:-arm-none-eabi-}gcc" >/dev/null 2>&1 && TOOLCHAINS="gcc"
-    command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1 && TOOLCHAINS="$TOOLCHAINS clang"
+    have_llvm=1
+    for t in clang ld.lld llvm-objcopy llvm-nm llvm-objdump llvm-size; do
+        command -v $t >/dev/null 2>&1 || have_llvm=
+    done
+    [ -z "$have_llvm" ] || TOOLCHAINS="$TOOLCHAINS clang"
 fi
 [ -n "$TOOLCHAINS" ] || { echo "no toolchain found"; exit 1; }
 if [ -n "$quick" ]; then TOOLCHAINS=${TOOLCHAINS# }; TOOLCHAINS=${TOOLCHAINS%% *}; fi
@@ -80,7 +92,8 @@ job_smoke() { # toolchain board
         # vectors.c (it depends on link order).
         elf="$dir/build/$2/app.elf"
         [ "$tz" = 1 ] && elf="$dir/build/$2/nonsecure.elf"
-        $NM "$elf" | awk '$3 == "Default_Handler" { d = $1 }
+        case $1 in clang) nm=llvm-nm ;; *) nm=${ARM_GCC_PREFIX:-arm-none-eabi-}nm ;; esac
+        $nm "$elf" | awk '$3 == "Default_Handler" { d = $1 }
                           $3 ~ /^TIM1_([A-Z0-9_]*_)?UP[A-Z0-9_]*_IRQHandler$/ { t = $1 }
                           END { exit !(t != "" && t != d) }' || bad "$1 $2 TZ=$tz: TIM1 vector is not the driver's handler"
     done
