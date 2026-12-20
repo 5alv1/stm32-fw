@@ -11,11 +11,16 @@ uint32_t sim_primask;
 void (*sim_unmask)(void);
 uint32_t SystemCoreClock = HCLK_HZ;
 
+#ifdef MAP_FIXED_NOREPLACE
+#define SIM_MAP_FLAGS (MAP_FIXED_NOREPLACE | MAP_NORESERVE)
+#else /* macOS: the address is only a hint, and the result is checked below */
+#define SIM_MAP_FLAGS 0
+#endif
+
 static void map(uintptr_t base, size_t size)
 {
     if (mmap((void *)base, size, PROT_READ | PROT_WRITE,
-             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0) !=
-        (void *)base) {
+             MAP_PRIVATE | MAP_ANONYMOUS | SIM_MAP_FLAGS, -1, 0) != (void *)base) {
         perror("sim: mmap");
         exit(1);
     }

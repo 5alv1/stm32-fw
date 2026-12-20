@@ -42,6 +42,7 @@ import libs  # noqa: E402  (tools/libs.py)
 import serve_docs  # noqa: E402  (tools/serve_docs.py)
 ENV_FILE = os.path.join(ROOT, "fw.env")
 MACOS = sys.platform == "darwin"
+MAKE = shutil.which("gmake") or "make"  # GNU make 4+; macOS ships 3.81, Homebrew installs gmake
 
 DEFAULTS = {
     "FW_BOARD": "nucleo_f030r8",
@@ -148,7 +149,7 @@ class Ctx:
         return args + self.extra
 
     def make(self, *targets, check=True, quiet=False):
-        cmd = ["make", "-C", ROOT, f"-j{setting('FW_JOBS')}"] + self.make_args() + list(targets)
+        cmd = [MAKE, "-C", ROOT, f"-j{setting('FW_JOBS')}"] + self.make_args() + list(targets)
         if quiet:
             return subprocess.run(cmd + ["-s"], capture_output=True, text=True)
         return run(cmd, check=check)
@@ -581,7 +582,7 @@ def lib_check(a):
             continue
         built.append(board)
         for tz in ("0", "1"):
-            args = ["make", "-s", "-C", ROOT, f"BOARD={board}", f"TZ={tz}", f"TOOLCHAIN={toolchain}"]
+            args = [MAKE, "-s", "-C", ROOT, f"BOARD={board}", f"TZ={tz}", f"TOOLCHAIN={toolchain}"]
             if tz == "1" and subprocess.run(args + ["info"], capture_output=True).returncode != 0:
                 continue  # board without TrustZone
             r = subprocess.run(args + [f"LIBS_FILE={work}/fw.libs", f"LIBS_DIR={work}/libs",
@@ -1252,7 +1253,7 @@ def cmd_provision_tz(a):
 
 
 def _compile_entries(make_args):
-    r = subprocess.run(["make", "-C", ROOT, "-Bn", "V=1"] + make_args + ["all"],
+    r = subprocess.run([MAKE, "-C", ROOT, "-Bn", "V=1"] + make_args + ["all"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         return None, r.stderr.strip()
@@ -1300,7 +1301,7 @@ def cmd_compdb(a, quiet=False):
         if board != c.board and not every_board:
             continue
         base = [f"BOARD={board}", f"TOOLCHAIN={c.toolchain}"]
-        if subprocess.run(["make", "-s", "-C", ROOT] + base + ["vendor-check"],
+        if subprocess.run([MAKE, "-s", "-C", ROOT] + base + ["vendor-check"],
                           capture_output=True).returncode != 0:
             skipped.append(board)
             continue
@@ -1319,7 +1320,7 @@ def cmd_compdb(a, quiet=False):
                     seen.add(e["file"])
                     entries.append(e)
     # Host driver tests are built for the PC, with the current board's headers.
-    p = subprocess.run(["make", "-s", "-C", ROOT, f"BOARD={c.board}", "host-flags"],
+    p = subprocess.run([MAKE, "-s", "-C", ROOT, f"BOARD={c.board}", "host-flags"],
                        capture_output=True, text=True)
     if p.returncode == 0:
         flags = shlex.split(p.stdout)
@@ -1419,7 +1420,11 @@ def cmd_doctor(a):
     print(f"board {c.board}, toolchain {c.toolchain}, probe {c._probe}, TZ={c.tz}")
     check(f"FW_PROBE={c._probe} is a known probe", c._probe in PROBES,
           "./fw set FW_PROBE=" + "|".join(PROBES))
-    check("make", shutil.which("make"), "apt install make")
+    check("make", shutil.which(MAKE), "apt install make (macOS: brew install make)")
+    mv = subprocess.run([MAKE, "--version"], capture_output=True, text=True).stdout
+    mv = re.search(r"GNU Make (\d+)", mv)
+    check("GNU make 4 or newer", mv and int(mv.group(1)) >= 4,
+          "macOS ships make 3.81: brew install make (it is then used as gmake)")
     if c.toolchain == "gcc":
         pre = os.environ.get("ARM_GCC_PREFIX", "arm-none-eabi-")
         check(f"{pre}gcc", shutil.which(pre + "gcc"),

@@ -7,6 +7,10 @@
 #
 # Every variable below can also come from the environment.
 
+ifneq ($(filter 3.% 2.% 1.%,$(MAKE_VERSION)),)
+$(error GNU make 4.0 or newer is needed (this is $(MAKE_VERSION)); on macOS: brew install make, then run gmake or ./fw)
+endif
+
 BOARD      ?= nucleo_f401re
 TOOLCHAIN  ?= gcc
 OPT        ?= -Og

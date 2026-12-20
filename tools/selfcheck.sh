@@ -34,6 +34,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+# GNU make 4+ (the Makefile uses $(file)): macOS ships 3.81, Homebrew installs gmake
+MK=$(command -v gmake || echo make)
+
 fail=0
 bad() { echo "  FAIL $*"; fail=1; }
 
@@ -57,12 +60,12 @@ case $tc in clang) NM=llvm-nm; OBJDUMP=llvm-objdump; OBJCOPY=llvm-objcopy ;;
 # (build_check, whose output the later checks read, has one per toolchain and
 # board). Its output is printed in one piece when it finishes.
 
-has_tz() { make -s BOARD="$1" TZ=1 info >/dev/null 2>&1; }
+has_tz() { $MK -s BOARD="$1" TZ=1 info >/dev/null 2>&1; }
 
 job_build() { # toolchain board
     for tz in 0 1; do
         if [ "$tz" = 1 ] && ! has_tz "$2"; then continue; fi
-        log=$(make -s -B BOARD="$2" TOOLCHAIN="$1" TZ="$tz" BUILD_DIR="build/selfcheck-$1" 2>&1) || { bad "$1 $2 TZ=$tz"; echo "$log" | grep -m5 -i error || true; continue; }
+        log=$($MK -s -B BOARD="$2" TOOLCHAIN="$1" TZ="$tz" BUILD_DIR="build/selfcheck-$1" 2>&1) || { bad "$1 $2 TZ=$tz"; echo "$log" | grep -m5 -i error || true; continue; }
         if echo "$log" | grep -q "warning:"; then bad "$1 $2 TZ=$tz has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   build: $1 $2 TZ=$tz"; fi
     done
 }
@@ -71,7 +74,7 @@ job_build() { # toolchain board
 job_smoke() { # toolchain board
     for tz in 0 1; do
         if [ "$tz" = 1 ] && ! has_tz "$2"; then continue; fi
-        log=$(make -s -B BOARD="$2" TOOLCHAIN="$1" TZ="$tz" APP_SRCS=tests/hal_smoke.c EXTRA_CFLAGS=-DFW_DMA_IGNORE_USES BUILD_DIR="$dir/build" 2>&1) || { bad "$1 $2 TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
+        log=$($MK -s -B BOARD="$2" TOOLCHAIN="$1" TZ="$tz" APP_SRCS=tests/hal_smoke.c EXTRA_CFLAGS=-DFW_DMA_IGNORE_USES BUILD_DIR="$dir/build" 2>&1) || { bad "$1 $2 TZ=$tz smoke"; echo "$log" | grep -m5 -i error || true; continue; }
         if echo "$log" | grep -q "warning:"; then bad "$1 $2 TZ=$tz smoke has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   smoke: $1 $2 TZ=$tz"; fi
         # The timer driver's weak handler must have beaten the weak alias in
         # vectors.c (it depends on link order).
@@ -85,7 +88,7 @@ job_smoke() { # toolchain board
 
 # Driver logic, run on the PC against each board's device header.
 job_host() { # board
-    log=$(make -s BOARD="$1" BUILD_DIR="$dir/build" host-test 2>&1) || { bad "host test $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
+    log=$($MK -s BOARD="$1" BUILD_DIR="$dir/build" host-test 2>&1) || { bad "host test $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
     if echo "$log" | grep -q "warning:"; then bad "host test $1 has warnings"; echo "$log" | grep -m5 warning: || true; else echo "  ok   host test: $1"; fi
 }
 
@@ -93,8 +96,8 @@ job_host() { # board
 # arithmetic and clock_init() itself.
 job_clock() { # "board flags"
     b=${1%% *} flags=${1#* }
-    log=$(make -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
-          make -s BOARD="$b" BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags" host-test 2>&1) ||
+    log=$($MK -s -B BOARD="$b" APP_SRCS=tests/hal_smoke.c BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags -DFW_DMA_IGNORE_USES" all 2>&1 &&
+          $MK -s BOARD="$b" BUILD_DIR="$dir/build" EXTRA_CFLAGS="$flags" host-test 2>&1) ||
         { bad "clock $1"; echo "$log" | grep -m8 -E 'error|failed|sim:' || true; return; }
     if echo "$log" | grep -q "warning:"; then bad "clock $1 has warnings"; else echo "  ok   clock: $1"; fi
 }
@@ -105,7 +108,7 @@ job_refused() { # "board flags|expected message"
     b=${cfg%% *} flags=${cfg#* }
     app=
     case $flags in *SMOKE_*) app="APP_SRCS=tests/hal_smoke.c" flags="$flags -DFW_DMA_IGNORE_USES" ;; esac
-    if log=$(make -s -B BOARD="$b" BUILD_DIR="$dir/build" $app EXTRA_CFLAGS="$flags" all 2>&1); then
+    if log=$($MK -s -B BOARD="$b" BUILD_DIR="$dir/build" $app EXTRA_CFLAGS="$flags" all 2>&1); then
         bad "$cfg was accepted"
     elif echo "$log" | grep -q "$msg"; then
         echo "  ok   refused: $cfg"
@@ -116,7 +119,7 @@ job_refused() { # "board flags|expected message"
 
 # TrustZone: an interrupt the non-secure image does not own is a build error.
 tz_irq() { # toolchain board case flags expected-message ("" = must build)
-    log=$(make -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 APP_SRCS=tests/tz_irq.c EXTRA_CFLAGS="-DCASE=$3 -DFW_DMA_IGNORE_USES $4" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
+    log=$($MK -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 APP_SRCS=tests/tz_irq.c EXTRA_CFLAGS="-DCASE=$3 -DFW_DMA_IGNORE_USES $4" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
     if [ -z "$5" ]; then
         if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 $2 TZ interrupt case $3 builds"
         else bad "$1 $2 TZ interrupt case $3"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
@@ -133,7 +136,7 @@ job_tz() { # toolchain board
     # The secure image really hands the listed lines over: it differs.
     d=$dir/build/$2
     for l in "" "-include tests/tz_irq_list.h"; do
-        make -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 EXTRA_CFLAGS="$l -DFW_DMA_IGNORE_USES" BUILD_DIR="$dir/build" "$d/secure.elf" "$d/secure_phys.hex" >/dev/null 2>&1 || bad "$1 $2: secure image with list '$l'"
+        $MK -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 EXTRA_CFLAGS="$l -DFW_DMA_IGNORE_USES" BUILD_DIR="$dir/build" "$d/secure.elf" "$d/secure_phys.hex" >/dev/null 2>&1 || bad "$1 $2: secure image with list '$l'"
         cp "$d/secure_phys.hex" "$dir/${l:+listed}plain.hex" 2>/dev/null || true
     done
     if cmp -s "$dir/plain.hex" "$dir/listedplain.hex"; then bad "$1 $2: secure image ignores CFG_TZ_NS_IRQS"
@@ -142,13 +145,13 @@ job_tz() { # toolchain board
 
 # The USB echo program and the hash and AES known-answer programs must build.
 job_program() { # name toolchain board tz [flags]
-    log=$(make -s -B BOARD="$3" TOOLCHAIN="$2" TZ="$4" APP_SRCS="tests/$1.c" EXTRA_CFLAGS="${5:-}" BUILD_DIR="$dir/build" 2>&1) || { bad "$2 $3 TZ=$4 $1"; echo "$log" | grep -m5 -i error || true; return; }
+    log=$($MK -s -B BOARD="$3" TOOLCHAIN="$2" TZ="$4" APP_SRCS="tests/$1.c" EXTRA_CFLAGS="${5:-}" BUILD_DIR="$dir/build" 2>&1) || { bad "$2 $3 TZ=$4 $1"; echo "$log" | grep -m5 -i error || true; return; }
     if echo "$log" | grep -q "warning:"; then bad "$2 $3 TZ=$4 $1 has warnings"; else echo "  ok   $1: $2 $3 TZ=$4"; fi
 }
 
 # CFG_DMA_USES: lists that must build, and mistakes that must be named.
 job_dma() { # board case [expected-message; none = must build]
-    log=$(make -s -B BOARD="$1" APP_SRCS=tests/dma_uses.c EXTRA_CFLAGS="-DCASE=$2" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
+    log=$($MK -s -B BOARD="$1" APP_SRCS=tests/dma_uses.c EXTRA_CFLAGS="-DCASE=$2" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
     if [ -z "${3:-}" ]; then
         if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 DMA case $2 builds"
         else bad "$1 DMA case $2"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
@@ -305,7 +308,7 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t co
     ./fw lib check $t/demo &&
     echo "demo $PWD/$t/demo" >$t/fw.libs &&
     python3 -I tools/libs.py --file $t/fw.libs --dir $t/libs sync &&
-    make -s -B LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
+    $MK -s -B LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
         APP_SRCS=$t/demo/example/main.c &&
     [ -f $t/libs/leaf/src/leaf.c ] && [ ! -e $t/libs/demo/example ] && [ -d $t/libs/demo/include ] &&
     mkdir -p $t/proj/docs/hal && echo '# HAL' >$t/proj/docs/hal/index.md &&
@@ -328,7 +331,7 @@ rm -f build/selfcheck-lib.log
 # when it only comes in as a dependency.
 echo nucleo_l552ze_q >$t/libs/leaf/fw.boards
 board_build() {
-    make -s -B BOARD="$1" LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
+    $MK -s -B BOARD="$1" LIBS_FILE=$t/fw.libs LIBS_DIR=$t/libs BUILD_DIR=$t/out \
         APP_SRCS=$t/demo/example/main.c 2>&1
 }
 if log=$(board_build nucleo_f030r8); then bad "fw.boards: a wrong board was accepted"

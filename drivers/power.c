@@ -60,7 +60,12 @@ static void drop_unhandled_wakeup(void)
 /* The wait and the first instructions after it run from RAM: fetched from
  * flash straight after the wake-up they arrived corrupted (F030: HardFault in
  * the middle of an instruction, depending on where the code happened to lie). */
-__attribute__((section(".ramfunc"), noinline)) static void stop_wait(void)
+#ifdef __APPLE__ /* host tests on macOS: Mach-O wants "segment,section" */
+#define STOP_WAIT_SECTION "__TEXT,__ramfunc"
+#else
+#define STOP_WAIT_SECTION ".ramfunc"
+#endif
+__attribute__((section(STOP_WAIT_SECTION), noinline)) static void stop_wait(void)
 {
     __DSB();
     __WFI();
