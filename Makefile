@@ -203,12 +203,12 @@ else
 endif
 
 # -------------------------------------------------------------- targets ----
-# -Wno-overflow: the headers' UL masks are 64 bits wide there.
+# -Wno-overflow, -Wno-constant-conversion (clang): the headers' UL masks are 64 bits wide there.
 # Driver logic on the PC: each tests/host/test_*.c runs this board's real
 # drivers against memory at the peripherals' addresses (tests/host/sim.h).
 HOSTCC ?= cc
 HOST_TESTS := $(basename $(notdir $(wildcard $(ROOT)/tests/host/test_*.c)))
-HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT_MS=20u -g -Wall -Wextra -Wshadow -Wno-overflow -include $(ROOT)/tests/host/host_cmsis.h \
+HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT_MS=20u -g -Wall -Wextra -Wshadow -Wno-overflow -Wno-constant-conversion -include $(ROOT)/tests/host/host_cmsis.h \
     $(filter-out -I$(CMSIS_CORE_INC) -I$(CMSIS_DEV_INC),$(INCLUDES)) \
     -isystem $(CMSIS_CORE_INC) -isystem $(CMSIS_DEV_INC) -I$(ROOT)/tests/host $(DEFS) $(EXTRA_CFLAGS)
 
@@ -218,7 +218,7 @@ HOST_FLAGS = -std=c11 -D_DEFAULT_SOURCE -DFW_DMA_IGNORE_USES -DCFG_FLASH_TIMEOUT
 # a 4 GB page zero there), so the tests are built for x86_64 and run under
 # Rosetta (softwareupdate --install-rosetta) with a small page zero.
 ifeq ($(shell uname -s),Darwin)
-HOST_LINK = -arch x86_64 -D_XOPEN_SOURCE=600 -D_DARWIN_C_SOURCE -Wl,-no_pie -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
+HOST_LINK = -arch x86_64 -D_XOPEN_SOURCE=600 -D_DARWIN_C_SOURCE -Wl,-no_pie -Wl,-w -Wl,-dead_strip -Wl,-pagezero_size,0x4000 -Wl,-image_base,0x70000000
 else
 HOST_LINK = -no-pie -Wl,-Ttext-segment=0x70000000 -Wl,--gc-sections -Wl,--defsym=_image_end=0x08004100
 endif
