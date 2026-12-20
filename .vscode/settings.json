@@ -1,7 +1,7 @@
 {
     // IntelliSense: clangd reads compile_commands.json (written by './fw use' and
-    // './fw compdb'), which holds the exact flags of every source file for
-    // every board, so nothing shows red whichever board is selected.
+    // './fw compdb'), which holds the exact flags of the source files of
+    // the current board only (add --all to './fw compdb' for every board).
     "clangd.arguments": [
         "--compile-commands-dir=${workspaceFolder}",
         "--query-driver=**/arm-none-eabi-*,**/clang*",

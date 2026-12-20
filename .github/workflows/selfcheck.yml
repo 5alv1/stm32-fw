@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y make gcc-arm-none-eabi binutils-arm-none-eabi clang lld clangd llvm
       - name: Fetch CMSIS headers
-        run: ./fw vendor
+        run: ./fw vendor --all
       - name: Check the tools are there
         # selfcheck.sh skips what is missing; CI must not.
         run: |

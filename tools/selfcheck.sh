@@ -390,7 +390,7 @@ if [ -n "$CLANGD" ] && ! "$CLANGD" --version >/dev/null 2>&1; then
     bad "$CLANGD does not run"
 elif [ -n "$CLANGD" ]; then
     echo "== clangd ($(basename "$CLANGD"))"
-    ./fw compdb >/dev/null
+    ./fw compdb --all >/dev/null
     out=build/selfcheck-clangd
     rm -rf "$out"
     mkdir -p "$out"

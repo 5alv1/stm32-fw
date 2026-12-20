@@ -41,7 +41,8 @@ sudo cp tools/udev/60-stm32-fw.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 sudo usermod -aG dialout $USER          # serial console; log out and back in
 
-# 2. Setup: .venv (requirements.txt), and CMSIS core + device headers from GitHub
+# 2. Setup: .venv (requirements.txt), and CMSIS core + the current board's device
+#    headers from GitHub (pick the board first: ./fw use <board>; --all fetches every family)
 ./fw vendor
 
 # 3. Pick a board (stored in fw.env), then build, flash, watch
@@ -75,9 +76,9 @@ Makefile for builds and wraps the probe tools for everything else.
 | `fw erase`, `fw reset` | Mass-erase / reset the target |
 | `fw boards` | List boards (`TZ` = TrustZone-capable) |
 | `fw new-board <name> [--from <board>]` | Copy a board as a starting point |
-| `fw vendor [--current]` | Fetch CMSIS + device headers for every family (or only the current board's) |
+| `fw vendor [--all]` | Fetch CMSIS + device headers for the current board's family (or for every family) |
 | `fw provision-tz [--yes]` | STM32L5/G5: enable TrustZone in the option bytes (dry run without `--yes`) |
-| `fw compdb`, `fw vscode` | Regenerate `compile_commands.json` / `.vscode/launch.json` |
+| `fw compdb [--all]`, `fw vscode` | Regenerate `compile_commands.json` (current board; `--all` for every board) / `.vscode/launch.json` |
 | `fw doctor` | Check tools, debugger, udev rules, groups, serial port |
 
 Any option can be passed per command (`./fw build -b nucleo_g564re`) without
@@ -149,12 +150,14 @@ Everything runs over SSH: there's no GUI and nothing to install from ST.
 Open the folder and install the recommended extensions when asked:
 **clangd** (IntelliSense) and **Cortex-Debug** (debugging). Then:
 
-- **IntelliSense works without red squiggles.** The `fw: setup IntelliSense`
+- **IntelliSense follows the selected board.** The `fw: setup IntelliSense`
   task runs when the folder opens; VS Code asks once to allow automatic tasks.
-  It fetches the headers and writes `compile_commands.json`. That file holds
-  the exact compiler flags of *every* source file, taken from a build that
-  really compiles it. A file from another board's chip family therefore gets
-  its own flags too, whichever board is selected. Inactive code (say, the
+  It fetches the headers of the current board's family and writes
+  `compile_commands.json`, which holds the exact compiler flags of the files
+  that board (and its TrustZone variant and test programs) compiles. Other
+  boards' and families' files are not part of it, and their headers are not
+  needed. `./fw use <board>` rewrites it; if the new board's family has no
+  headers yet it tells you to run `./fw vendor`. Inactive code (say, the
   USART v1 driver on a v2 chip) shows greyed out, not as errors.
 - **Tasks** (`Ctrl+Shift+B` builds; *Terminal → Run Task* for the rest):
   build, flash, monitor, gdbserver, size, clean, doctor, and

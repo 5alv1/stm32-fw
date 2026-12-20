@@ -207,6 +207,9 @@ def cmd_use(a):
     note(f"now using {a.board}" + (" (TrustZone)" if a.tz else ""))
     if not a.no_ide:
         a2 = argparse.Namespace(board=None, tz=None, toolchain=None, probe=None, release=False)
+        if Ctx(a2).make("vendor-check", quiet=True).returncode != 0:
+            note("no headers for this board's family yet: run './fw vendor', then './fw vscode'")
+            return
         cmd_vscode(a2)
 
 
@@ -276,11 +279,11 @@ def venv_python():
 
 
 def cmd_vendor(a):
-    """Project setup: the Python environment, and headers for every chip family
-    (default), so that IntelliSense has exact flags for all files, or only the
-    current board's with --current."""
+    """Project setup: the Python environment, and the headers of the current
+    board's chip family (default), or of every family with --all (what
+    tools/selfcheck.sh and CI need, since they build every board)."""
     venv_python()
-    if a.current:
+    if not a.all:
         Ctx(a).make("vendor")
         return
     vendor_dir = os.environ.get("VENDOR_DIR", "vendor")
@@ -1264,11 +1267,13 @@ def _has_usb_fs(board_mk):
 def cmd_compdb(a, quiet=False):
     """compile_commands.json for clangd / VS Code IntelliSense.
 
-    The current board's flags come first. Then every other board (and the
-    TrustZone variant of TZ-capable ones) contributes entries for the files
-    only it compiles, so a file from another family still gets its own exact
-    flags and nothing shows up red, whichever board is selected."""
+    Only the current board counts: its selected configuration first, then its
+    other variants (the TrustZone image, the test programs) for the files only
+    they compile. Files of other boards and families are left out, so the
+    editor shows one board's world. With --all every board contributes too
+    (tools/selfcheck.sh runs clangd over every file and needs that)."""
     c = Ctx(a)
+    every_board = getattr(a, "all", False)
     if c.make("vendor-check", quiet=True).returncode != 0:
         die("vendor headers missing: run './fw vendor' first (IntelliSense needs them)")
     entries, err = _compile_entries(c.make_args())
@@ -1278,6 +1283,8 @@ def cmd_compdb(a, quiet=False):
     skipped = []
     for mk in sorted(glob.glob(os.path.join(ROOT, "boards", "*", "board.mk"))):
         board = os.path.basename(os.path.dirname(mk))
+        if board != c.board and not every_board:
+            continue
         base = [f"BOARD={board}", f"TOOLCHAIN={c.toolchain}"]
         if subprocess.run(["make", "-s", "-C", ROOT] + base + ["vendor-check"],
                           capture_output=True).returncode != 0:
@@ -1326,7 +1333,7 @@ def cmd_compdb(a, quiet=False):
         note(f"wrote compile_commands.json ({len(entries)} files, current board {c.board})")
     if skipped:
         note("no headers for " + ", ".join(sorted(set(skipped)))
-             + ": their files will show errors in the editor. Run './fw vendor' to fetch all.")
+             + ": their files will show errors in the editor. Run './fw vendor --all' to fetch all.")
 
 
 def find_svd(c):
@@ -1512,8 +1519,8 @@ def main():
 
     add("build", cmd_build, "build all images for the board")
     add("clean", cmd_clean, "remove this board's build output")
-    sp = add("vendor", cmd_vendor, "set up the project: .venv, and CMSIS core + device headers")
-    sp.add_argument("--current", action="store_true", help="only the current board's family")
+    sp = add("vendor", cmd_vendor, "set up the project: .venv, and CMSIS core + the current board's device headers")
+    sp.add_argument("--all", action="store_true", help="every chip family, not only the current board's")
     sp = add("size", cmd_size, "build and print image sizes")
     sp.add_argument("-A", dest="sections", action="store_true", help="per-section sizes")
     sub.add_parser("boards", help="list boards").set_defaults(fn=cmd_boards)
@@ -1575,7 +1582,8 @@ def main():
              "STM32L5/G5: enable TrustZone and set flash watermarks (option bytes)", probe=True)
     sp.add_argument("--yes", action="store_true", help="actually write the option bytes")
 
-    add("compdb", cmd_compdb, "write compile_commands.json")
+    sp = add("compdb", cmd_compdb, "write compile_commands.json for the current board")
+    sp.add_argument("--all", action="store_true", help="every board, not only the current one")
     add("vscode", cmd_vscode, "regenerate .vscode/launch.json + compile_commands.json")
     add("doctor", cmd_doctor, "check tools, permissions and udev rules", probe=True)
 

@@ -19,7 +19,7 @@ prove the layering. Keep them building, but the owner's boards come first.
 ## Commands
 
 ```sh
-./fw vendor                    # fetch CMSIS headers for ALL families into vendor/ (IntelliSense needs all)
+./fw vendor [--all]            # fetch CMSIS headers for the current board's family (--all: every family; selfcheck and CI need it)
 ./fw use <board> [--tz]        # select board; regenerates compile_commands.json + .vscode/launch.json
 ./fw build [-t clang]          # build (gcc default, clang + lld also supported)
 tools/selfcheck.sh             # ALL verification that does not need hardware; run after every change
@@ -111,10 +111,13 @@ host-test`): extend it with every driver change.
 - Debugger: anything GDB-compatible, `FW_GDB` + `FW_GDB_FLAGS`. Session
   commands go in the generated `build/<b>/fw-debug.gdb` and must stay plain
   GDB (works with gdb-multiarch, pwndbg, gef).
-- VS Code: `fw compdb` puts the current board's flags first, then adds every
-  other board's and TZ variant's unique files, so no file is ever red. A new
-  generated or optional source must appear in some build, or clangd will
-  guess its flags.
+- VS Code: `fw compdb` covers the current board only: its selected flags
+  first, then its TZ variant and test programs. Other boards' and families'
+  files are deliberately left out (the owner wants IntelliSense for the board
+  fixed for the project); `fw compdb --all` keeps the all-boards database that
+  `tools/selfcheck.sh` needs for `clangd --check`. A new generated or optional
+  source must appear in some build of the current board, or clangd will guess
+  its flags.
 
 ## Facts learned the hard way (keep these true)
 
