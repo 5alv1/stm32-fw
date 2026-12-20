@@ -51,7 +51,7 @@ DEFAULTS = {
     # Debugger: any GDB-compatible front end. It is started as
     #   $FW_GDB $FW_GDB_FLAGS <elf> -x build/<board>/fw-debug.gdb
     # e.g. FW_GDB=gdb-multiarch, FW_GDB=pwndbg, or FW_GDB=gdb FW_GDB_FLAGS="-q -x ~/.gef.py"
-    "FW_GDB": "gdb",
+    "FW_GDB": "gdb-multiarch",
     "FW_GDB_FLAGS": "-q",
     "FW_GDB_PORT": "3333",
     "FW_GDB_REMOTE": "",              # host:port of a GDB server on another machine
@@ -1420,7 +1420,7 @@ def cmd_doctor(a):
                                      "probe-rs": "https://probe.rs"}.get(tool, ""))
     g = c.gdb()
     check(f"debugger FW_GDB={g}", shutil.which(g),
-          "install it, or set FW_GDB (e.g. gdb-multiarch on Debian/Ubuntu)")
+          "install it, or set FW_GDB (default: gdb-multiarch)")
     if shutil.which(g):
         check(f"{g} understands Arm targets", gdb_supports_arm(g),
               "this build of gdb is host-only: use gdb-multiarch or arm-none-eabi-gdb")

@@ -95,7 +95,7 @@ variable, then `fw.env`, then the default.
 | `FW_TZ` | `0` | `1` = TrustZone build (secure + non-secure images) |
 | `FW_TOOLCHAIN` | `gcc` | `gcc` (arm-none-eabi) or `clang` (clang + lld; links no compiler runtime, so 64-bit division, and on Cortex-M0 64-bit multiplication, need gcc) |
 | `FW_PROBE` | `openocd` | `openocd`, `stlink` (stlink-tools), `probe-rs` |
-| `FW_GDB` | `gdb` | debugger executable (see below) |
+| `FW_GDB` | `gdb-multiarch` | debugger executable (see below) |
 | `FW_GDB_FLAGS` | `-q` | extra debugger arguments |
 | `FW_GDB_PORT` | `3333` | GDB server port |
 | `FW_GDB_LISTEN` | `localhost` | `0.0.0.0` lets other machines attach |
@@ -122,7 +122,7 @@ loading the non-secure symbols with TrustZone, `target extended-remote`, a reset
 an optional `load`, and `break main`. So any GDB front end works:
 
 ```sh
-FW_GDB=gdb-multiarch ./fw debug                  # Debian/Ubuntu: plain gdb is x86-only
+FW_GDB=gdb ./fw debug                            # host-only gdb (Fedora, Arch with arm support)
 FW_GDB=arm-none-eabi-gdb ./fw debug              # Arm GNU Toolchain
 FW_GDB=pwndbg ./fw debug
 FW_GDB=gdb FW_GDB_FLAGS="-q -x ~/.gef.py" ./fw debug
