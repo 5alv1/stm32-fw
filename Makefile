@@ -70,15 +70,22 @@ endif
 # Fetched by './fw lib sync' (the build never touches the network).
 LIBS_FILE ?= fw.libs
 LIBS_DIR  ?= libs
-LIB_TOOL := python3 -I $(ROOT)/tools/libs.py --root $(ROOT) --file $(LIBS_FILE) --dir $(LIBS_DIR) --board $(BOARD)
+LIB_TOOL := python3 -I $(ROOT)/tools/libs.py --root $(ROOT) --file $(LIBS_FILE) --dir $(LIBS_DIR) --board $(BOARD) --tz $(if $(filter 1,$(TZ)),1,0)
 LIB_MANIFEST := $(wildcard $(abspath $(if $(filter /%,$(LIBS_FILE)),,$(ROOT)/)$(LIBS_FILE)))
 ifneq ($(LIB_MANIFEST),)
   LIB_VARS := $(shell $(LIB_TOOL) make-vars)
   ifneq ($(.SHELLSTATUS),0)
     $(error cannot read the library list, see the message above)
   endif
-  LIB_SRCS := $(patsubst src:%,%,$(filter src:%,$(LIB_VARS)))
-  INCLUDES += $(patsubst inc:%,-I$(ROOT)/%,$(filter inc:%,$(LIB_VARS)))
+  # inc:/src: go into the non-secure (or only) image, sinc:/ssrc: into the secure one.
+  LIB_SRCS  := $(patsubst src:%,%,$(filter src:%,$(LIB_VARS)))
+  LIB_SSRCS := $(patsubst ssrc:%,%,$(filter ssrc:%,$(LIB_VARS)))
+  LIB_INCS  := $(patsubst inc:%,-I$(ROOT)/%,$(filter inc:%,$(LIB_VARS)))
+  LIB_SINCS := $(patsubst sinc:%,-I$(ROOT)/%,$(filter sinc:%,$(LIB_VARS)))
+  # With TrustZone each image gets its own libraries' headers (below).
+  ifneq ($(TZ),1)
+    INCLUDES += $(LIB_INCS)
+  endif
 endif
 
 # -------------------------------------------------------------- sources ----
@@ -180,14 +187,14 @@ endef
 
 ifeq ($(TZ),1)
   SEC_IMPLIB := $(OUT)/secure_nsc.o
-  $(eval $(call IMAGE,secure,S,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(SEC_SRCS) core/tz_m33.c chip/$(CHIP_FAMILY)/tz.c,\
-      -mcmse $(TZ_DEFS),\
+  $(eval $(call IMAGE,secure,S,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(SEC_SRCS) $(LIB_SSRCS) core/tz_m33.c chip/$(CHIP_FAMILY)/tz.c,\
+      -mcmse $(TZ_DEFS) $(LIB_SINCS),\
       -DFLASH_ORG=$(S_FLASH_ORG) -DFLASH_LEN=$(S_FLASH_LEN) -DRAM_ORG=$(S_RAM_ORG) -DRAM_LEN=$(TZ_S_RAM) \
       -DNSC_ORG=$(NSC_ORG) -DNSC_LEN=$(TZ_NSC),\
       -Wl$(comma)--cmse-implib -Wl$(comma)--out-implib=$(SEC_IMPLIB) \
       -Wl$(comma)--section-start=.gnu.sgstubs=$(NSC_ORG),))
   $(eval $(call IMAGE,nonsecure,NS,$(CORE_SRCS) $(CHIP_SRCS) $(BOARD_SRCS) $(APP_SRCS) $(LIB_SRCS),\
-      $(TZ_DEFS),\
+      $(TZ_DEFS) $(LIB_INCS),\
       -DFLASH_ORG=$(NS_FLASH_ORG) -DFLASH_LEN=$(NS_FLASH_LEN) -DRAM_ORG=$(NS_RAM_ORG) -DRAM_LEN=$(NS_RAM_LEN),\
       $(SEC_IMPLIB),$(secure_ELF)))
   # The import library is a by-product of linking the secure image.

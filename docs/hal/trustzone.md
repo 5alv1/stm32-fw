@@ -13,7 +13,7 @@ README before running `./fw provision-tz`.
 | `pins_init()` | pins marked `S` | pins marked `NS` |
 | `time_init()` | own tick | own tick |
 | Interrupts | all by default | those in `BOARD_TZ_NS_IRQS` and `CFG_TZ_NS_IRQS` |
-| Libraries | no | yes |
+| Libraries | those with `world=secure` in `fw.libs` | the others (the default) |
 
 Every interrupt starts out secure, and the application cannot enable a secure
 one. List those it handles in `app/config.h` (`board.h` uses

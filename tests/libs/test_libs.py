@@ -390,6 +390,123 @@ class Check(Base):
         self.assertIsNone(t.refusal("b1"))
 
 
+class Worlds(Base):
+    """TrustZone: fw.worlds in a library, world= in fw.libs."""
+    def lib(self, name, worlds=None, deps=(), **kw):
+        files = {"fw.worlds": worlds} if worlds is not None else {}
+        return self.remote(name, deps=deps, files=files, **kw)
+
+    def vars(self, tz):
+        self.sync()
+        return self.tree().make_vars(tz)
+
+    def parse(self, text):
+        p = os.path.join(self.tmp, "m")
+        with open(p, "w") as f:
+            f.write(text)
+        return libs.parse(p)
+
+    def test_world_word(self):
+        got = self.parse("a u v1 world=secure\nb u world=both\nc u world=nonsecure v2\nd u\n")
+        self.assertEqual([l.worlds for l in got],
+                         [frozenset(["secure"]), frozenset(["nonsecure", "secure"]),
+                          frozenset(["nonsecure"]), None])
+        self.assertEqual(got[2].ref, "v2")
+
+    def test_world_word_rejects(self):
+        for bad in ("a u world=x", "a u world=", "a u world=secure world=both", "a world=secure"):
+            with self.subTest(bad=bad), self.assertRaises(libs.LibError):
+                self.parse(bad + "\n")
+
+    def test_worlds_file(self):
+        p = os.path.join(self.tmp, "w")
+        self.assertEqual(libs.parse_worlds(p), ["nonsecure"])
+        with open(p, "w") as f:
+            f.write("# c\nsecure\nsecure  # again\n")
+        self.assertEqual(libs.parse_worlds(p), ["secure"])
+        with open(p, "w") as f:
+            f.write("trusted\n")
+        with self.assertRaises(libs.LibError):
+            libs.parse_worlds(p)
+
+    def test_default_is_nonsecure(self):
+        self.manifest(("a", self.lib("a")))
+        for tz in (0, 1):
+            v = self.vars(tz)
+            self.assertIn("src:libs/a/src/a.c", v)
+            self.assertFalse([w for w in v if w.startswith(("ssrc:", "sinc:"))])
+
+    def test_secure_only_library_goes_to_the_secure_image(self):
+        self.manifest(("a", self.lib("a", "secure\n")))
+        v = self.vars(1)
+        self.assertIn("ssrc:libs/a/src/a.c", v)
+        self.assertIn("sinc:libs/a/include", v)
+        self.assertFalse([w for w in v if w.startswith(("src:", "inc:"))])
+        with self.assertRaisesRegex(libs.LibError, "only runs in the secure world"):
+            self.tree().make_vars(0)
+        with self.assertRaisesRegex(libs.LibError, "only runs in the secure world"):
+            self.tree().check("b", 0)
+        self.tree().check("b", 1)
+        self.tree().check("b")  # no TZ given: only the worlds are validated
+
+    def test_both(self):
+        self.manifest(("a", self.lib("a", "nonsecure\nsecure\n"), "world=both"))
+        v = self.vars(1)
+        self.assertIn("src:libs/a/src/a.c", v)
+        self.assertIn("ssrc:libs/a/src/a.c", v)
+        self.assertEqual(self.tree().make_vars(0), [w for w in v if w.startswith(("src:", "inc:"))])
+
+    def test_two_worlds_listed_goes_nonsecure_by_default(self):
+        self.manifest(("a", self.lib("a", "secure\nnonsecure\n")))
+        v = self.vars(1)
+        self.assertIn("src:libs/a/src/a.c", v)
+        self.assertFalse([w for w in v if w.startswith("ssrc:")])
+
+    def test_unlisted_world_is_refused(self):
+        self.manifest(("a", self.lib("a"), "world=secure"))
+        self.sync()
+        for tz in (0, 1):
+            with self.assertRaisesRegex(libs.LibError, "library 'a' is to be built for the secure "
+                                                       "world .*fw.worlds lists only: nonsecure"):
+                self.tree().make_vars(tz)
+        with self.assertRaisesRegex(libs.LibError, "fw.worlds"):
+            self.tree().check()
+        r = self.lib("b", "secure\n")
+        self.manifest(("b", r, "world=nonsecure"))
+        self.sync()
+        with self.assertRaisesRegex(libs.LibError, "nonsecure world"):
+            self.tree().make_vars(1)
+
+    def test_dependency_follows_its_dependent(self):
+        dep = self.lib("dep")
+        top = self.lib("top", "secure\n", deps=[("dep", dep, "")])
+        self.manifest(("top", top))
+        self.sync()
+        with self.assertRaisesRegex(libs.LibError, "library 'dep' .*secure world \\(needed by 'top'\\)"):
+            self.tree().make_vars(1)
+        # the dependent's own line may choose another world for it
+        dep2 = self.lib("dep2", "secure\n")
+        top2 = self.lib("top2", "secure\n", deps=[("dep2", dep2, "")])
+        self.manifest(("top2", top2))
+        v = self.vars(1)
+        self.assertIn("ssrc:libs/dep2/src/dep2.c", v)
+        self.assertIn("ssrc:libs/top2/src/top2.c", v)
+
+    def test_explicit_world_of_a_dependency(self):
+        dep = self.lib("dep")
+        top = self.lib("top", "secure\n", deps=[("dep", dep, "world=nonsecure")])
+        self.manifest(("top", top))
+        v = self.vars(1)
+        self.assertIn("src:libs/dep/src/dep.c", v)
+        self.assertIn("ssrc:libs/top/src/top.c", v)
+        self.assertNotIn("ssrc:libs/dep/src/dep.c", v)
+
+    def test_host_builds_take_everything(self):
+        self.manifest(("a", self.lib("a", "secure\n")))
+        self.sync()
+        self.assertIn("src:libs/a/src/a.c", self.tree().make_vars(None))
+
+
 class Submodules(Base):
     def test_sync_initialises_and_follows(self):
         sub = self.remote("sub")

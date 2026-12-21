@@ -80,7 +80,7 @@ def find(tree, name):
 
 def lib_sources(tree):
     srcs, includes = [], []
-    for word in tree.make_vars():
+    for word in tree.make_vars(tz=None):  # a host build has no worlds
         kind, _, value = word.partition(":")
         (srcs if kind == "src" else includes).append(value)
     return srcs, includes

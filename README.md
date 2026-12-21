@@ -259,6 +259,7 @@ example/main.c    example and build test
 docs/             documentation, see "Documentation"
 fw.libs           libraries it needs, if any
 fw.boards         boards it needs, if only some will do
+fw.worlds         TrustZone worlds it can be built for (default: nonsecure)
 ```
 
 ### Using one
@@ -278,7 +279,7 @@ checkouts disagree. Access is whatever your `git` can already do (SSH keys,
 credential helper).
 
 ```
-# fw.libs: <name> <git url> [<tag, branch or commit>]
+# fw.libs: <name> <git url> [<tag, branch or commit>] [world=secure|nonsecure|both]
 ssd1306  git@example.com:me/ssd1306.git  v1.0
 ```
 
@@ -329,7 +330,48 @@ checkout that has uncommitted or unpushed work to another one.
 - Name settings `CFG_<LIB>_*` and give defaults in the public header.
 - Header names must not clash with the template's (`include/`, `chip/`, `boards/`,
   `drivers/`, `app/`, the CMSIS headers) or another library's.
-- With TrustZone, libraries go into the non-secure image only.
+- With TrustZone, a library goes into the non-secure image unless it says
+  otherwise: see "Libraries and TrustZone" below.
+
+### Libraries and TrustZone
+
+With TrustZone (`TZ=1`) there are two images, and a library can go into either.
+Two files decide it:
+
+- **The library** says which worlds it is written for, in `fw.worlds` (`nonsecure`
+  and/or `secure`, one per line; no file means `nonsecure`). Say `secure` only if
+  the code works there: it runs from the secure image's own flash and RAM, which
+  are small, and it handles the interrupts it enables as the secure image does
+  (they are secure unless listed, see [TrustZone](docs/hal/trustzone.md)). It
+  can use any peripheral, but peripherals reset to non-secure, so the
+  non-secure image can use the same ones: nothing in the template makes one
+  secure yet. It cannot call into the non-secure image except through a
+  function pointer it was given. A library with the secure world only is a secure-side service: the
+  non-secure application reaches it through your own `cmse_nonsecure_entry`
+  functions in `app/secure/nsc.c`, which must check every pointer a non-secure
+  caller passes (`cmse_check_address_range`).
+- **The project** says where it goes, with `world=` on the line in `fw.libs`
+  (`./fw lib add <url> --world secure`): `nonsecure`, `secure` or `both`. Without
+  it, a library goes into the non-secure image if it lists that, and into the
+  secure one if that is all it lists. With `both`, the code is built twice and
+  each world has its own copy of the library's variables.
+
+```
+# fw.libs
+ssd1306  git@example.com:me/ssd1306.git  v1.0
+vault    git@example.com:me/vault.git    v0.3  world=secure
+```
+
+A library another one needs is built for the worlds of the one that needs it,
+unless its own line (in the other library's `fw.libs`) has a `world=`. The build
+stops, and names the file, when a world is asked for that the library does not
+list, and when a library for the secure world only is built without TrustZone
+(`TZ=0`, or a board without it). `fw lib list` shows the worlds of the ones that
+are not non-secure only. `lib check` builds a library once per world it lists,
+on every TrustZone board. `example/main.c` is the non-secure application of
+the non-secure build; in the secure build `example/secure.c` is the secure
+image's main (without it, the template's `app/secure`) and the non-secure side
+is the template's `app/nonsecure`.
 
 ---
 

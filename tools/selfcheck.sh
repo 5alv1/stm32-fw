@@ -351,6 +351,34 @@ if log=$(board_build nucleo_f030r8); then bad "fw.boards: a wrong board was acce
 elif echo "$log" | grep -q "library 'leaf' needs board nucleo_l552ze_q"; then echo "  ok   wrong board refused"
 else bad "fw.boards: refused without the reason"; echo "$log" | tail -5; fi
 board_build nucleo_l552ze_q >/dev/null && echo "  ok   listed board builds" || bad "fw.boards: listed board does not build"
+# fw.worlds (TrustZone): a library that lists 'secure' and is asked for it goes
+# into the secure image too, one that does not list it is refused there, and a
+# secure-only one is refused without TrustZone.
+printf 'nonsecure\nsecure\n' >$t/libs/leaf/fw.worlds
+echo "leaf $PWD/$t/leaf world=both" >$t/fw.libs.worlds
+world_build() {
+    $MK -s -B BOARD=nucleo_l552ze_q TZ="$1" LIBS_FILE=$t/fw.libs.worlds LIBS_DIR=$t/libs BUILD_DIR=$t/out-worlds 2>&1
+}
+rm -rf $t/out-worlds
+if log=$(world_build 1) && ! echo "$log" | grep -q "warning:" &&
+   [ -n "$(find $t/out-worlds -path '*/secure/*' -name leaf.o)" ] &&
+   [ -n "$(find $t/out-worlds -path '*/nonsecure/*' -name leaf.o)" ]; then
+    echo "  ok   world=both: the library is built into both images"
+else bad "fw.worlds: world=both did not build into both images"; echo "$log" | tail -5; fi
+printf 'nonsecure\n' >$t/libs/leaf/fw.worlds
+if log=$(world_build 1); then bad "fw.worlds: an unlisted world was accepted"
+elif echo "$log" | grep -q "fw.worlds lists only: nonsecure"; then echo "  ok   unlisted world refused"
+else bad "fw.worlds: refused without the reason"; echo "$log" | tail -5; fi
+printf 'secure\n' >$t/libs/leaf/fw.worlds
+echo "leaf $PWD/$t/leaf" >$t/fw.libs.worlds
+if log=$(world_build 0); then bad "fw.worlds: a secure-only library built without TrustZone"
+elif echo "$log" | grep -q "only runs in the secure world"; then echo "  ok   secure-only library refused without TZ"
+else bad "fw.worlds: refused without the reason"; echo "$log" | tail -5; fi
+rm -rf $t/out-worlds
+world_build 1 >/dev/null && [ -z "$(find $t/out-worlds -path '*/nonsecure/*' -name leaf.o)" ] &&
+    [ -n "$(find $t/out-worlds -path '*/secure/*' -name leaf.o)" ] &&
+    echo "  ok   secure-only library goes to the secure image alone" ||
+    bad "fw.worlds: a secure-only library was not built into the secure image alone"
 rm -rf build/libcheck/demo
 
 python3 -I -m unittest discover -s tests/libs >build/selfcheck-libtests.log 2>&1 &&

@@ -432,6 +432,12 @@ A library for stm32-fw projects.
 | `example/main.c` | example, and the build test for `./fw lib check` |
 | `fw.libs` | libraries this one needs |
 | `fw.boards` | boards this one needs, if only some will do |
+| `fw.worlds` | TrustZone worlds it can be built for (default: nonsecure) |
+"""
+
+LIB_WORLDS = """# TrustZone: the worlds this library can be built for, `nonsecure` and/or `secure`,
+# one per line. None: nonsecure. A library that lists `secure` must work there:
+# no registers of its own, nothing the secure image does not have.
 """
 
 LIB_DEPS = """# Libraries this one needs: <name> <git url> [<tag, branch or commit>]
@@ -458,7 +464,7 @@ def lib_new(a):
     for rel, text in ((f"include/{name}.h", LIB_HEADER), (f"src/{name}.c", LIB_SOURCE),
                       ("example/main.c", LIB_EXAMPLE), ("README.md", LIB_README),
                       ("fw.libs", LIB_DEPS),
-                      ("fw.boards", LIB_BOARDS), (f"fuzz/{ident}_fuzz.c", LIB_FUZZ)):
+                      ("fw.boards", LIB_BOARDS), ("fw.worlds", LIB_WORLDS), (f"fuzz/{ident}_fuzz.c", LIB_FUZZ)):
         dst = os.path.join(path, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "w", encoding="utf-8") as f:
@@ -490,9 +496,10 @@ def lib_add(a):
 
     def write(ref):
         head = before if before is not None else \
-            "# Libraries: <name> <git url> [<tag, branch or commit>]\n"
+            "# Libraries: <name> <git url> [<tag, branch or commit>] [world=secure|nonsecure|both]\n"
+        line = f"{name} {url} {ref}".rstrip() + (f" world={a.world}" if a.world else "")
         with open(tree.manifest, "w", encoding="utf-8") as f:
-            f.write(head.rstrip("\n") + "\n" + f"{name} {url} {ref}".rstrip() + "\n")
+            f.write(head.rstrip("\n") + "\n" + line + "\n")
 
     try:
         write(a.ref or "")
@@ -548,6 +555,8 @@ def lib_list(a):
         via = "" if lib.name in direct else f"  (needed by {os.path.basename(os.path.dirname(lib.origin))})"
         boards = tree.boards(lib) if os.path.isdir(path) else []
         only = f"  [only {', '.join(boards)}]" if boards else ""
+        worlds = tree.declared_worlds(lib) if os.path.isdir(path) else ["nonsecure"]
+        only += f"  [worlds {', '.join(worlds)}]" if worlds != ["nonsecure"] else ""
         print(f"{lib.name:16} {state:24} {lib.url} {lib.ref}{via}{only}")
 
 
@@ -567,6 +576,8 @@ def lib_check(a):
     os.symlink(src, os.path.join(ROOT, work, "libs", name))
     with open(os.path.join(ROOT, work, "fw.libs"), "w", encoding="utf-8") as f:
         f.write(f"{name} local\n")
+    with open(os.path.join(ROOT, work, "fw.libs.secure"), "w", encoding="utf-8") as f:
+        f.write(f"{name} local world=secure\n")
     tree = libs.Tree(ROOT, f"{work}/fw.libs", f"{work}/libs")
     tree.sync()
     tree.check()
@@ -587,21 +598,34 @@ def lib_check(a):
             print(f"  skip {board}: {reason}")
             continue
         built.append(board)
+        declared = tree.declared_worlds(tree.walk()[0])
         for tz in ("0", "1"):
             args = [MAKE, "-s", "-C", ROOT, f"BOARD={board}", f"TZ={tz}", f"TOOLCHAIN={toolchain}"]
             if tz == "1" and subprocess.run(args + ["info"], capture_output=True).returncode != 0:
                 continue  # board without TrustZone
-            r = subprocess.run(args + [f"LIBS_FILE={work}/fw.libs", f"LIBS_DIR={work}/libs",
-                                       f"APP_SRCS={work}/libs/{name}/example/main.c",
-                                       f"BUILD_DIR={work}/out", "all"],
-                               capture_output=True, text=True)
-            log = r.stdout + r.stderr
-            bad = r.returncode != 0 or "warning:" in log
-            failed += bad
-            print(f"  {'FAIL' if bad else 'ok  '} {board} TZ={tz}")
-            if bad:
-                print("\n".join([l for l in log.splitlines()
-                                 if re.search(r"error|warning:", l, re.I)][:8]))
+            # Without TrustZone there is one image (non-secure); with it, one build
+            # per world the library lists, the secure one with example/secure.c.
+            worlds = [w for w in declared if tz == "1" or w == "nonsecure"]
+            if not worlds:
+                print(f"  skip {board} TZ={tz}: the library is for the secure world only")
+            for world in worlds:
+                extra = [f"LIBS_FILE={work}/{'fw.libs' if world == 'nonsecure' else 'fw.libs.secure'}",
+                         f"LIBS_DIR={work}/libs", f"BUILD_DIR={work}/out"]
+                if world == "nonsecure":
+                    extra.append(f"APP_SRCS={work}/libs/{name}/example/main.c")
+                # In the secure build the library is not in the non-secure image: that
+                # one is the template's own application, and the example is secure.c.
+                elif os.path.isfile(os.path.join(src, "example", "secure.c")):
+                    extra.append(f"SEC_SRCS={work}/libs/{name}/example/secure.c")
+                r = subprocess.run(args + extra + ["all"], capture_output=True, text=True)
+                log = r.stdout + r.stderr
+                bad = r.returncode != 0 or "warning:" in log
+                failed += bad
+                label = f" ({world} world)" if tz == "1" and len(declared) > 1 else ""
+                print(f"  {'FAIL' if bad else 'ok  '} {board} TZ={tz}{label}")
+                if bad:
+                    print("\n".join([l for l in log.splitlines()
+                                     if re.search(r"error|warning:", l, re.I)][:8]))
     if failed:
         die(f"{failed} builds failed")
     if not built:
@@ -1570,6 +1594,9 @@ def main():
     sp = lib_cmd("add", lib_add, "add a library to fw.libs and fetch it")
     sp.add_argument("url")
     sp.add_argument("--ref", help="tag, branch or commit (default: pin the current commit)")
+    sp.add_argument("--world", choices=("secure", "nonsecure", "both"),
+                    help="TrustZone: the image(s) it goes into (default: nonsecure, or secure if "
+                         "that is all it supports); its fw.worlds must list them")
     sp.add_argument("--name", help="(default: from the URL)")
     sp = lib_cmd("remove", lib_remove, "remove a library from fw.libs")
     sp.add_argument("name")

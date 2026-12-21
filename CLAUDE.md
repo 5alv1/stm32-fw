@@ -47,7 +47,7 @@ the chip.
 | chip | `chip/<family>/` | `chip.h` (clock math + limits + `UART_<INST>_*` + `GPIO_CLK_ENABLE`), `rcc.c`, `tz.c` | facts about the silicon family |
 | drivers | `drivers/` | peripheral drivers **by IP version** (`gpio_v2`, `usart_v1/v2`, `spi_v1/v2/v3`, `i2c_v1/v2`, `adc_v1/v2/v3`, `exti_v1/v2`, `tim`, `iwdg`); `usb_core` (the device API, `include/usb.h`) has no registers and sits on `include/usb_dcd.h`, `usb_serial` is written on `usb.h` alone. The controller interface is what `usb_fs` (L5, G5) and `usb_otg` (F4) implement | no family `#ifdef`s; family differences go through chip.h macros |
 | core | `core/`, `include/` | startup, linker template, SysTick, runtime helpers, public headers | generic Cortex-M only |
-| libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/<name>.h` (all exposed functions), `src/`, `example/`, `docs/`, `fw.libs`, `fw.boards` (boards it is limited to) | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
+| libraries | `fw.libs`, `libs/` (fetched), `tools/libs.py` | reusable code from git remotes: `include/<name>.h` (all exposed functions), `src/`, `example/`, `docs/`, `fw.libs`, `fw.boards` (boards it is limited to), `fw.worlds` (TrustZone worlds it supports; the project's `world=` in `fw.libs` picks) | like app: driver APIs, no registers; `fw lib new` writes the skeleton |
 | tools | `tools/`, `fw` | generators, fetch, checks, CLI | Python (external packages only from `.venv`), POSIX sh |
 
 Include model: `fw.h` = `fw_base.h` (device header + `config.h` + `board.h`)
