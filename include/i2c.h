@@ -24,6 +24,7 @@
         FW_STATIC_ASSERT((bus_hz) > 0u && (bus_hz) <= 400000u,                     \
                          "I2C bus speed must be 1..400000 Hz");                    \
         I2C_TIMING_CHECK(FW_XCAT(inst, _CLK_HZ), bus_hz);                          \
+        FW_CHECK_NS_PERIPH(inst);                                                 \
         FW_XCAT(inst, _CLK_ENABLE)();                                              \
         i2c_setup(FW_XCAT(inst, _REG), I2C_TIMING(FW_XCAT(inst, _CLK_HZ), bus_hz)); \
     } while (0)
@@ -33,6 +34,7 @@
 #include "i2c_v1.h"
 #else
 #include "i2c_v2.h"
+#include "tz_periph.h"
 #endif
 
 /* ---- Transfers in the background -------------------------------------------

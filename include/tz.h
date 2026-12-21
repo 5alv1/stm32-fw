@@ -16,7 +16,8 @@ void tz_init(void);
 void tz_cpu_init(void);
 
 /* Hand the pins marked NS in BOARD_PINS and the BOARD_TZ_NS_IRQS interrupts
- * to the non-secure world. Peripherals themselves (TZSC) reset to non-secure. */
+ * to the non-secure world, and make the peripherals of BOARD_TZ_S_PERIPHS /
+ * CFG_TZ_S_PERIPHS (tz_periph.h) secure; the others reset to non-secure (TZSC). */
 void tz_release_board(void);
 
 /* Point the non-secure VTOR/MSP at the non-secure image and branch to it.

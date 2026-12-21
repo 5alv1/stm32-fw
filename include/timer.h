@@ -21,6 +21,7 @@
 #define FW_TIMER_H
 
 #include "fw.h"
+#include "tz_periph.h"
 
 #define TIM_TICKS(clk, hz) ((clk) / (hz))
 #define TIM_PSC(clk, hz)   ((TIM_TICKS(clk, hz) - 1u) / 65536u)
@@ -40,6 +41,7 @@
     do {                                                                          \
         TIM_CHECK(FW_XCAT(inst, _CLK_HZ), hz);                                    \
         FW_CHECK_NS_IRQ(FW_XCAT(inst, _IRQN));                                    \
+        FW_CHECK_NS_PERIPH(inst);                                                \
         FW_XCAT(inst, _CLK_ENABLE)();                                             \
         timer_set_handler(FW_XCAT(inst, _REG), (handler));                        \
         timer_setup(FW_XCAT(inst, _REG), TIM_PSC(FW_XCAT(inst, _CLK_HZ), hz),     \
@@ -53,6 +55,7 @@
 #define timer_trigger_start(inst, hz)                                             \
     do {                                                                          \
         TIM_CHECK(FW_XCAT(inst, _CLK_HZ), hz);                                    \
+        FW_CHECK_NS_PERIPH(inst);                                                \
         FW_XCAT(inst, _CLK_ENABLE)();                                             \
         timer_trigger_setup(FW_XCAT(inst, _REG), TIM_PSC(FW_XCAT(inst, _CLK_HZ), hz), \
                             TIM_ARR(FW_XCAT(inst, _CLK_HZ), hz));                 \
@@ -63,6 +66,7 @@
     do {                                                                          \
         TIM_CHECK(FW_XCAT(inst, _CLK_HZ), hz);                                    \
         FW_STATIC_ASSERT((channel) >= 1 && (channel) <= 4, "PWM channel is 1..4"); \
+        FW_CHECK_NS_PERIPH(inst);                                                \
         FW_XCAT(inst, _CLK_ENABLE)();                                             \
         pwm_setup(FW_XCAT(inst, _REG), (channel), TIM_PSC(FW_XCAT(inst, _CLK_HZ), hz), \
                   TIM_ARR(FW_XCAT(inst, _CLK_HZ), hz));                           \

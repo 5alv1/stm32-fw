@@ -29,6 +29,7 @@
 
 #include "dma.h"
 #include "fw.h"
+#include "tz_periph.h"
 
 /* chip.h sets this where there is a DAC. */
 #ifndef FW_DAC_VERSION
@@ -49,6 +50,7 @@
         FW_STATIC_ASSERT(FW_DAC_VERSION != 0, "this chip has no DAC");              \
         FW_STATIC_ASSERT((channel) >= 1u && (channel) <= FW_XCAT(inst, _CHANNELS),  \
                          "this DAC has no such channel");                           \
+        FW_CHECK_NS_PERIPH(inst);                                                  \
         FW_XCAT(inst, _CLK_ENABLE)();                                               \
         dac_setup(FW_XCAT(inst, _REG), (channel));                                  \
     } while (0)

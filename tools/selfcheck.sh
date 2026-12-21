@@ -139,6 +139,16 @@ tz_irq() { # toolchain board case flags expected-message ("" = must build)
     elif [ "$built" = 0 ] && echo "$log" | grep -q "$5"; then echo "  ok   $1 $2 TZ interrupt case $3 unlisted: refused"
     else bad "$1 $2 TZ interrupt case $3 not refused"; fi
 }
+# TrustZone: a peripheral listed in CFG_TZ_S_PERIPHS cannot be initialised by the
+# non-secure image (tests/tz_periph.c), and the secure image sets its TZSC bit.
+tz_periph() { # toolchain board case stem expected-message ("" = must build)
+    log=$($MK -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 APP_SRCS=tests/tz_periph.c EXTRA_CFLAGS="-DCASE=$3 -DTZP_STEM=$4 -include tests/tz_periph_list.h -include tests/tz_irq_list.h -DFW_DMA_IGNORE_USES" BUILD_DIR="$dir/build" all 2>&1) && built=1 || built=0
+    if [ -z "$5" ]; then
+        if [ "$built" = 1 ] && ! echo "$log" | grep -q "warning:"; then echo "  ok   $1 $2 TZ peripheral case $3 ($4 listed) builds"
+        else bad "$1 $2 TZ peripheral case $3 ($4 listed)"; echo "$log" | grep -m5 -E 'error|warning:' || true; fi
+    elif [ "$built" = 0 ] && echo "$log" | grep -q "$5"; then echo "  ok   $1 $2 TZ peripheral case $3 listed: refused"
+    else bad "$1 $2 TZ peripheral case $3 not refused"; fi
+}
 job_tz() { # toolchain board
     for c in 1 2 3 4 6 7 8; do
         tz_irq "$1" "$2" "$c" "" "this interrupt is secure"
@@ -146,6 +156,11 @@ job_tz() { # toolchain board
     done
     tz_irq "$1" "$2" 5 "" ""
     tz_irq "$1" "$2" 1 -DSOURCE_LIST "define CFG_TZ_NS_IRQS in app/config.h"
+    for c in "1 UART_USART1" "2 SPI_SPI1" "3 I2C_I2C1" "4 TIM_TIM3" "5 ADC_ADC1" "6 DAC_DAC1"; do
+        set -- "$1" "$2" $c
+        tz_periph "$1" "$2" "$3" "$4" "this peripheral is secure"
+        tz_periph "$1" "$2" "$3" PERIPH_RNG ""
+    done
     # The secure image really hands the listed lines over: it differs.
     d=$dir/build/$2
     for l in "" "-include tests/tz_irq_list.h"; do
@@ -154,6 +169,10 @@ job_tz() { # toolchain board
     done
     if cmp -s "$dir/plain.hex" "$dir/listedplain.hex"; then bad "$1 $2: secure image ignores CFG_TZ_NS_IRQS"
     else echo "  ok   $1 $2: secure image hands the listed interrupts over"; fi
+    # ... and makes the listed peripherals secure.
+    $MK -s -B BOARD="$2" TOOLCHAIN="$1" TZ=1 EXTRA_CFLAGS="-DTZP_STEM=UART_USART2 -include tests/tz_periph_list.h -DFW_DMA_IGNORE_USES" BUILD_DIR="$dir/build" "$d/secure.elf" "$d/secure_phys.hex" >/dev/null 2>&1 || bad "$1 $2: secure image with CFG_TZ_S_PERIPHS"
+    if cmp -s "$dir/plain.hex" "$d/secure_phys.hex"; then bad "$1 $2: secure image ignores CFG_TZ_S_PERIPHS"
+    else echo "  ok   $1 $2: secure image makes the listed peripherals secure"; fi
 }
 
 # The USB echo program and the hash and AES known-answer programs must build.

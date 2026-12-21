@@ -344,9 +344,9 @@ Two files decide it:
   are small, and it handles the interrupts it enables as the secure image does
   (they are secure unless listed, see [TrustZone](docs/hal/trustzone.md)). It
   can use any peripheral, but peripherals reset to non-secure, so the
-  non-secure image can use the same ones: nothing in the template makes one
-  secure yet. It cannot call into the non-secure image except through a
-  function pointer it was given. A library with the secure world only is a secure-side service: the
+  non-secure image can use the same ones unless you list them in
+  `CFG_TZ_S_PERIPHS` (see [TrustZone](docs/hal/trustzone.md)). It cannot call
+  into the non-secure image except through a function pointer it was given. A library with the secure world only is a secure-side service: the
   non-secure application reaches it through your own `cmse_nonsecure_entry`
   functions in `app/secure/nsc.c`, which must check every pointer a non-secure
   caller passes (`cmse_check_address_range`).
@@ -559,6 +559,12 @@ non-secure-jump code is `core/tz_m33.c`.
 - **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS`. List the
   interrupts the non-secure image handles in `CFG_TZ_NS_IRQS` (config.h), or in
   `BOARD_TZ_NS_IRQS` (board.h) for the board's own.
+- **Secure peripherals.** Peripherals reset to non-secure. List the ones only the
+  secure image may use, by driver stem, in `CFG_TZ_S_PERIPHS` (config.h) or
+  `BOARD_TZ_S_PERIPHS` (board.h): `X(UART_USART2) X(PERIPH_RNG)`. The secure image
+  sets their TZSC bits, and the non-secure build refuses to initialise one. Their
+  pins, interrupt and DMA stay yours to keep secure: see
+  [TrustZone](docs/hal/trustzone.md).
 - **Factory data.** The non-secure image can read the unique ID, flash size,
   package and ADC calibration values (256 bytes, `CHIP_TZ_NS_FACTORY_BASE` in
   `chip.h`). The OTP area and the system bootloader stay secure.

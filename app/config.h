@@ -46,6 +46,12 @@
  * #define CFG_TZ_NS_IRQS(X) X(TIM3_IRQn) X(EXTI13_IRQn)
  */
 
+/* TrustZone: peripherals only the secure image may use, besides the board's
+ * BOARD_TZ_S_PERIPHS (include/tz_periph.h). Their pins and interrupts are yours
+ * to keep secure too.
+ * #define CFG_TZ_S_PERIPHS(X) X(UART_USART2) X(PERIPH_RNG)
+ */
+
 /* SysTick ------------------------------------------------------------------ */
 /* Must divide 1000: millis() counts whole milliseconds per tick. */
 #ifndef CFG_TICK_HZ

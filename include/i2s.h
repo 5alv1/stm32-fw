@@ -24,6 +24,7 @@
 
 #include "dma.h"
 #include "status.h"
+#include "tz_periph.h"
 
 #ifndef CHIP_HAS_I2S
 #error "i2s.h: this chip's SPI has no I2S mode (STM32F030 and STM32L5 have none: the L5 has SAI instead)"
@@ -101,6 +102,7 @@
         FW_STATIC_ASSERT(!((mode) & 2u) ||                                          \
                              I2S_RATE_OK(FW_XCAT(inst, _CLK_HZ), rate, format, mode), \
                          "I2S rate not reachable within 1 % (or the divider is out of range) from this peripheral clock"); \
+        FW_CHECK_NS_PERIPH(inst);                                                  \
         FW_XCAT(inst, _CLK_ENABLE)();                                               \
         i2s_setup(FW_XCAT(inst, _REG), (mode), (standard), (format),                \
                   (uint32_t)(I2S_PRESCALER(FW_XCAT(inst, _CLK_HZ), rate, format, mode) / 2u), \

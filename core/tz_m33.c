@@ -11,6 +11,7 @@
 #include "dma.h" /* CFG_TZ_NS_IRQS may name a route's interrupt */
 #include "gpio.h"
 #include "tz.h"
+#include "tz_periph.h"
 
 #if !defined(__ARM_FEATURE_CMSE) || __ARM_FEATURE_CMSE != 3
 #error "tz_m33.c belongs to the secure image (compile with -mcmse)"
@@ -57,10 +58,14 @@ void tz_cpu_init(void)
 /* NVIC lines reset to secure; tz_irq.h names the ones for the NS world. */
 #define TZ_IRQ_TO_NS(irqn) NVIC_SetTargetState(irqn);
 
+/* Peripherals reset to non-secure (TZSC); tz_periph.h names the secure ones. */
+#define TZ_PERIPH_SECURE(stem) FW_XCAT(stem, _TZSEC)(CHIP_TZSC_SECURE);
+
 void tz_release_board(void)
 {
     BOARD_PINS(TZ_PIN_RELEASE)
     FW_TZ_NS_IRQS(TZ_IRQ_TO_NS)
+    FW_TZ_S_PERIPHS(TZ_PERIPH_SECURE)
 }
 
 typedef void __attribute__((cmse_nonsecure_call)) ns_entry_t(void);

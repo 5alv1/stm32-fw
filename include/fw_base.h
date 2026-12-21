@@ -50,6 +50,9 @@
 #if defined(CFG_TZ_NS_IRQS) && !defined(CFG_TZ_NS_IRQS_FROM_BUILD)
 #error "define CFG_TZ_NS_IRQS in app/config.h: the secure image must see it too"
 #endif
+#if defined(CFG_TZ_S_PERIPHS) && !defined(CFG_TZ_S_PERIPHS_FROM_BUILD)
+#error "define CFG_TZ_S_PERIPHS in app/config.h: the secure image must see it too"
+#endif
 #include "config.h"
 #include "board.h"
 

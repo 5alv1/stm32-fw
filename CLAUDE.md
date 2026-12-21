@@ -154,6 +154,13 @@ host-test`): extend it with every driver change.
   TZEN=1; TZSC peripherals reset to non-secure; NVIC lines reset to secure
   (`BOARD_TZ_NS_IRQS` and `CFG_TZ_NS_IRQS` route them; `include/tz_irq.h` makes an unlisted one a build error, so a new call that enables an interrupt needs `FW_CHECK_NS_IRQ` and a case in `tests/tz_irq.c`). G5 is the same, with MPCBB `SECCFGR[]` (set bit = secure) instead of `VCTR[]`, 8 KB flash pages, and three SRAMs with one MPCBB each. RCC/PWR `SECCFGR` reset to 0 (non-secure) on both. The non-secure FPU needs `SCB->NSACR`
   CP10/CP11.
+- TrustZone peripherals: `BOARD_TZ_S_PERIPHS`/`CFG_TZ_S_PERIPHS` (include/tz_periph.h)
+  list driver stems. A new peripheral instance in a TZ family's chip.h also gets
+  `<stem>_TZSEC(op) = op(<SECCFGR register>, <NAME>)` (GTZC_CFGRn_<NAME>_Msk, from
+  the device header), and `_REG` for the build check; the name must reach
+  `CHIP_TZSC_SECURE` only through `##`, since the header defines USART1 and the
+  like as macros. A new `*_init` macro takes `FW_CHECK_NS_PERIPH(inst)` and a case
+  in `tests/tz_periph.c`. Not run on hardware.
 - L5 Nucleo console = LPUART1 on PG7/PG8, AF8. Port G needs `PWR_CR2_IOSV`
   (`boards/nucleo_l552ze_q/board.c`).
 - G5 console = LPUART1 on PA2/PA3, **AF3** (from ST's DFP pin descriptor), on

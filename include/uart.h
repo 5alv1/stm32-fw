@@ -19,6 +19,7 @@
 
 #include "dma.h"
 #include "status.h"
+#include "tz_periph.h"
 
 /* Divider for a UART_<INST> stem, computed by the compiler. */
 #define UART_BRR(inst, baud)                                                        \
@@ -35,6 +36,7 @@
     do {                                                                            \
         FW_STATIC_ASSERT(UART_BRR_OK(inst, baud),                                   \
                          "baud rate not reachable from this peripheral clock");     \
+        FW_CHECK_NS_PERIPH(inst);                                                  \
         FW_XCAT(inst, _CLK_ENABLE)();                                               \
         uart_setup(FW_XCAT(inst, _REG), UART_BRR(inst, baud));                      \
     } while (0)

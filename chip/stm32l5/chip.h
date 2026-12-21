@@ -529,4 +529,37 @@ static inline void chip_usb_enable(void)
 /* Word i of the result. */
 #define CHIP_HASH_DIGEST(i) (HASH_DIGEST->HR[i])
 
+/* ---------------------------------------------- TrustZone: TZSC security bits --
+ * <stem>_TZSEC(op) = op(SECCFGR register, <NAME> of GTZC_CFGRn_<NAME>_Msk): what
+ * the secure image does for a stem in BOARD_TZ_S_PERIPHS (include/tz_periph.h).
+ * The name stays unexpanded (the device header defines USART1 and the like as
+ * macros), so it must only reach CHIP_TZSC_SECURE through ##. */
+#define CHIP_TZSC_SECURE(reg, name) \
+    (GTZC_TZSC->SECCFGR##reg |= GTZC_CFGR##reg##_##name##_Msk)
+#define UART_USART1_TZSEC(op) op(2, USART1)
+#define UART_USART2_TZSEC(op) op(1, USART2)
+#define UART_USART3_TZSEC(op) op(1, USART3)
+#define UART_LPUART1_TZSEC(op) op(1, LPUART1)
+#define SPI_SPI1_TZSEC(op) op(1, SPI1)
+#define SPI_SPI2_TZSEC(op) op(1, SPI2)
+#define I2C_I2C1_TZSEC(op) op(1, I2C1)
+#define I2C_I2C2_TZSEC(op) op(1, I2C2)
+#define TIM_TIM1_TZSEC(op) op(1, TIM1)
+#define TIM_TIM2_TZSEC(op) op(1, TIM2)
+#define TIM_TIM3_TZSEC(op) op(1, TIM3)
+#define TIM_TIM6_TZSEC(op) op(1, TIM6)
+#define ADC_ADC1_TZSEC(op) op(2, ADC)
+#define DAC_DAC1_TZSEC(op) op(1, DAC1)
+/* Units without a driver stem. */
+#define PERIPH_RNG_REG     RNG
+#define PERIPH_RNG_TZSEC(op) op(2, RNG)
+#define PERIPH_HASH_REG    HASH
+#define PERIPH_HASH_TZSEC(op) op(2, HASH)
+#define PERIPH_CRC_REG     CRC
+#define PERIPH_CRC_TZSEC(op) op(2, CRC)
+#define PERIPH_IWDG_REG    IWDG
+#define PERIPH_IWDG_TZSEC(op) op(1, IWDG)
+#define PERIPH_USB_REG     USB
+#define PERIPH_USB_TZSEC(op) op(1, USBFS)
+
 #endif

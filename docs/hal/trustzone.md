@@ -31,6 +31,43 @@ pin or route in a variable or passed through your own function, and your own
 `NVIC_EnableIRQ`. Define the list in `config.h` or `board.h` only: the secure
 image has to see it.
 
+## Secure peripherals (`tz_periph.h`)
+
+Peripherals reset to non-secure, so the application can use every one. To keep
+one for the secure image, list its driver stem in `board.h`
+(`BOARD_TZ_S_PERIPHS`) or `app/config.h` (`CFG_TZ_S_PERIPHS`), like the
+interrupts above:
+
+```c
+#define CFG_TZ_S_PERIPHS(X) X(UART_USART2) X(SPI_SPI2) X(PERIPH_RNG)
+```
+
+- The secure image sets the unit's TZSC bit (`<stem>_TZSEC` in `chip.h`).
+  Non-secure accesses to it then fail.
+- The non-secure build stops, naming the problem, when the application
+  initialises a listed peripheral: `uart_init`, `console_init`, `spi_init`,
+  `spi_target_init`, `i2c_init`, `adc_init`, `dac_init`, `i2s_init`, `timer_start`
+  and the timer trigger and PWM calls. A list written in an application source
+  instead of `board.h` or `config.h` is refused, as for the interrupts.
+- Stems are those of the drivers: `UART_*`, `SPI_*`, `I2C_*`, `TIM_*`, `ADC_*`,
+  `DAC_*`, `I2S_*`. For the units that have none: `PERIPH_RNG`, `PERIPH_HASH`,
+  `PERIPH_CRC`, `PERIPH_IWDG`, `PERIPH_USB` and, on the G5, `PERIPH_AES`. Their
+  functions (`rng_read`, `hash_*`, ...) are not checked at build time: the
+  non-secure access fails when it runs.
+
+The list does **not** secure the rest of what a peripheral touches. Do these
+too, in the same places:
+
+| What | How |
+|---|---|
+| Its pins | mark them `S` in `BOARD_PINS` (the pin attribute only guards the GPIO registers, not the peripheral's) |
+| Its interrupt | leave it out of `BOARD_TZ_NS_IRQS` and `CFG_TZ_NS_IRQS` |
+| Its DMA channel | keep the transfers in the secure image (a GPDMA/DMA channel has its own attribute, not set by the template) |
+| Its clock | RCC resets non-secure and the template leaves it so: the application can still gate a secure peripheral's clock |
+
+Not run on hardware yet: that a non-secure access to a listed peripheral fails,
+and what the fault looks like.
+
 Code that must be built differently can test `FW_WORLD` against `FW_WORLD_S`,
 `FW_WORLD_NS` and `FW_WORLD_ANY` (no TrustZone).
 
@@ -67,6 +104,8 @@ status and address.
 | `FW_TZ` | 1 in a TrustZone build, else 0 |
 | `BOARD_TZ_NS_IRQS(X)` | In `board.h`: interrupts handed to the application |
 | `CFG_TZ_NS_IRQS(X)` | In `config.h`: more of them, for this application |
+| `BOARD_TZ_S_PERIPHS(X)` | In `board.h`: peripherals only the secure image may use |
+| `CFG_TZ_S_PERIPHS(X)` | In `config.h`: more of them, for this application |
 | `BOARD_SECURE_LED` | In `board.h`: the pin only the secure image drives |
 
 ```c

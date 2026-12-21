@@ -12,13 +12,15 @@
 
 #include "dma.h"
 #include "status.h"
+#include "tz_periph.h"
 
 #ifndef CFG_ADC_SMP
 #define CFG_ADC_SMP 7u
 #endif
 
 #define adc_init(inst)                  \
-    (FW_XCAT(inst, _CLK_ENABLE)(),      \
+    (FW_CHECK_NS_PERIPH(inst),          \
+     FW_XCAT(inst, _CLK_ENABLE)(),      \
      adc_setup(FW_XCAT(inst, _REG)))
 
 /* Converts `channel` over and over into the ring `buf` of `count` uint16_t,

@@ -25,6 +25,7 @@
 
 #include "dma.h"
 #include "status.h"
+#include "tz_periph.h"
 
 /* The divider is 2 << n: smallest n (0..7) that keeps SCK at or under max_hz. */
 #define SPI_DIV_BITS(clk, max_hz)                                                  \
@@ -39,6 +40,7 @@
         FW_STATIC_ASSERT(FW_XCAT(inst, _CLK_HZ) / 256u <= (max_hz),                \
                          "SPI clock too slow for this peripheral clock");          \
         FW_STATIC_ASSERT((mode) >= 0 && (mode) <= 3, "SPI mode is 0..3");          \
+        FW_CHECK_NS_PERIPH(inst);                                                 \
         FW_XCAT(inst, _CLK_ENABLE)();                                              \
         spi_setup(FW_XCAT(inst, _REG), SPI_DIV_BITS(FW_XCAT(inst, _CLK_HZ), max_hz), (mode)); \
     } while (0)
@@ -53,6 +55,7 @@
         FW_STATIC_ASSERT((mode) >= 0 && (mode) <= 3, "SPI mode is 0..3");          \
         FW_STATIC_ASSERT((nss) == SPI_NSS_PIN || (nss) == SPI_NSS_SOFT,            \
                          "SPI target: nss is SPI_NSS_PIN or SPI_NSS_SOFT");        \
+        FW_CHECK_NS_PERIPH(inst);                                                 \
         FW_XCAT(inst, _CLK_ENABLE)();                                              \
         spi_target_setup(FW_XCAT(inst, _REG), (mode), (nss));                      \
     } while (0)
