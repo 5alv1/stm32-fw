@@ -61,9 +61,13 @@ CFLAGS += $(CPU_FLAGS) $(OPT) -g3 -std=c11 -ffreestanding -ffunction-sections -f
 LDFLAGS += $(CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--print-memory-usage $(EXTRA_LDFLAGS)
 # binutils 2.39+ warns about a RWX LOAD segment. There is no MMU here, and .data
 # holds the code that runs from RAM (.ramfunc), so the warning means nothing.
-# Older linkers do not know the option: ask the linker first.
+# Older linkers do not know the option: ask the linker first. GNU ld only: with
+# clang the link is lld's, which has neither the warning nor the option (asking
+# `clang -Wl,--help` would name the host's GNU ld, not the one used).
+ifeq ($(TOOLCHAIN),gcc)
 ifneq ($(shell $(CC) -Wl,--help 2>&1 | grep -c -e --no-warn-rwx-segments),0)
 LDFLAGS += -Wl,--no-warn-rwx-segments
+endif
 endif
 
 # ------------------------------------------------------------ libraries ----
