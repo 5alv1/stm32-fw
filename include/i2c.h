@@ -18,6 +18,7 @@
 #include "dma.h"
 #include "status.h"
 #include "tz_irq.h"
+#include "tz_periph.h"
 
 #define i2c_init(inst, bus_hz)                                                     \
     do {                                                                           \
@@ -34,7 +35,6 @@
 #include "i2c_v1.h"
 #else
 #include "i2c_v2.h"
-#include "tz_periph.h"
 #endif
 
 /* ---- Transfers in the background -------------------------------------------
