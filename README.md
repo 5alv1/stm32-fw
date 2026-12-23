@@ -508,7 +508,9 @@ Each board declares its pins once, as an X-macro table:
 ```
 
 That table produces the constants `PIN_LED` and `PIN_CON_TX`, and a
-`pins_init()` that configures them. With TrustZone, the `world` column also
+`pins_init()` that configures the alternate-function ones (console, USB, buses).
+Inputs and outputs such as LEDs and buttons are only named: call `gpio_config()`
+for them. With TrustZone, the `world` column also
 decides which image owns each pin, and the secure image releases the `NS` pins
 to the non-secure world. Use `pin_write()`, `pin_read()` and `pin_toggle()` in
 code.
@@ -557,7 +559,9 @@ non-secure-jump code is `core/tz_m33.c`.
 - **Secure LED.** The L5 board has a spare LED (`BOARD_SECURE_LED`) that only
   the secure world drives. The G564RE Nucleo has a single user LED, so there
   `s_led_toggle()` only counts calls.
-- **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS`. List the
+- **Pins and interrupts.** Mark pins `S` or `NS` in `BOARD_PINS` (`pins_init()`
+  configures the AF ones). For a pin only handed over, list
+  it in `CFG_TZ_NS_PINS` (config.h): `#define CFG_TZ_NS_PINS(X) X(B, 8)`. List the
   interrupts the non-secure image handles in `CFG_TZ_NS_IRQS` (config.h), or in
   `BOARD_TZ_NS_IRQS` (board.h) for the board's own.
 - **Secure peripherals.** Peripherals reset to non-secure. List the ones only the

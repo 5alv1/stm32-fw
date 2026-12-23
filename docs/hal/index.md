@@ -53,9 +53,10 @@ int main(void)
 {
     board_early_init();
     clock_init();    /* not in a TrustZone non-secure image */
-    pins_init();     /* every pin in BOARD_PINS */
+    pins_init();     /* the AF pins in BOARD_PINS */
     time_init();     /* millis(), delays, driver timeouts */
     console_init();
+    gpio_config(PIN_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
 
     console_puts("hello\n");
     for (;;) {

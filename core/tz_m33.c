@@ -55,6 +55,11 @@ void tz_cpu_init(void)
         gpio_port(PIN_##name)->SECCFGR &= ~(1u << (PIN_##name & 15u));     \
     }
 
+/* CFG_TZ_NS_PINS: released only, never configured. */
+#define TZ_PIN_RELEASE_ONLY(port, n)                                       \
+    GPIO_CLK_ENABLE(GPIO_PORT_IDX_##port);                                 \
+    gpio_port(PIN(port, n))->SECCFGR &= ~(1u << (n));
+
 /* NVIC lines reset to secure; tz_irq.h names the ones for the NS world. */
 #define TZ_IRQ_TO_NS(irqn) NVIC_SetTargetState(irqn);
 
@@ -64,6 +69,7 @@ void tz_cpu_init(void)
 void tz_release_board(void)
 {
     BOARD_PINS(TZ_PIN_RELEASE)
+    CFG_TZ_NS_PINS(TZ_PIN_RELEASE_ONLY)
     FW_TZ_NS_IRQS(TZ_IRQ_TO_NS)
     FW_TZ_S_PERIPHS(TZ_PERIPH_SECURE)
 }

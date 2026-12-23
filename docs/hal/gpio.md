@@ -24,19 +24,20 @@ A board declares its pins once, in `boards/<name>/board.h`:
 | AF | alternate function number (datasheet), used in `AF` mode |
 | world | `S` secure or `NS` non-secure; only matters with TrustZone |
 
-`pins_init()` configures every pin of the table that belongs to the running
-image.
+`pins_init()` configures the `AF` pins of the table that belong to the running
+image: a console or bus cannot work without them. `IN`, `OUT` and `ANALOG` pins
+(LEDs, buttons) are only named, and have no default: call `gpio_config()`
+yourself, for example `gpio_config(PIN_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE,
+GPIO_SPEED_LOW, 0)`. Their mode columns in the table are then documentation, and
+can be left as they are.
 
-**Initial level of an output.** The table has no column for it. `pins_init()`
-only sets the mode, so an `OUT` pin is driven low from that moment (ODR is 0
-after reset) until the application writes it. A pin that has to be high (an
-active-low chip select, reset or enable) glitches low in between. Call
-`pin_write(PIN_CS, true)` as the first thing after `pins_init()` to keep the
-glitch short. To avoid it, leave the pin out of `BOARD_PINS`, name it with
-`PIN_DEFINE` and set ODR before the pin becomes an output:
+**Initial level of an output.** `gpio_config()` only sets the mode, so an `OUT`
+pin is driven low from that moment (ODR is 0 after reset) until the application
+writes it. A pin that has to be high (an active-low chip select, reset or
+enable) glitches low in between. Set ODR before the pin becomes an output:
 
 ```c
-PIN_DEFINE(CS, B, 6);
+PIN_DEFINE(CS, B, 6); /* with TrustZone also: CFG_TZ_NS_PINS(X) X(B, 6) in config.h */
 gpio_config(PIN_CS, GPIO_IN, GPIO_PP, GPIO_PULL_UP, GPIO_SPEED_LOW, 0); /* clock on, pulled up */
 pin_write(PIN_CS, true);                                                /* ODR = 1 */
 gpio_config(PIN_CS, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
@@ -75,7 +76,7 @@ enum gpio_speed { GPIO_SPEED_LOW, GPIO_SPEED_MED, GPIO_SPEED_HIGH, GPIO_SPEED_VH
 
 | Function | Does |
 |---|---|
-| `void pins_init(void)` | Configures the pin table |
+| `void pins_init(void)` | Configures the table's AF pins |
 | `void pin_write(pin_t p, bool high)` | Sets the output; atomic |
 | `bool pin_read(pin_t p)` | Reads the input level |
 | `void pin_toggle(pin_t p)` | Inverts the output |
@@ -83,6 +84,8 @@ enum gpio_speed { GPIO_SPEED_LOW, GPIO_SPEED_MED, GPIO_SPEED_HIGH, GPIO_SPEED_VH
 | `GPIO_TypeDef *gpio_port(pin_t p)` | The pin's port registers |
 
 ```c
+gpio_config(PIN_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
+gpio_config(PIN_BUTTON, GPIO_IN, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
 pin_write(PIN_LED, true);
 if (!pin_read(PIN_BUTTON)) {
     pin_toggle(PIN_LED);

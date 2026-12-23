@@ -115,6 +115,7 @@ int main(void)
     time_init();
     gpio_config(PIN_SPARE, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
 
+    gpio_config(PIN_BUTTON, GPIO_IN, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
     gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 1u);
     gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 1u, on_button);
 

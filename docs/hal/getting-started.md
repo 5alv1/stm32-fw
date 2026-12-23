@@ -71,7 +71,7 @@ and the user LED blinking twice a second. If you get nothing or garbage, run
 |---|---|
 | `app/nonsecure/main.c` | Replace the example. Every `.c` file in this directory is built, so add yours beside it. Without TrustZone it is the whole firmware. |
 | `app/config.h` | Settings (`CFG_*`): clock, console baud rate, buffers. Checked at compile time. |
-| `boards/<board>/board.h` | Pins for your wiring: one line in `BOARD_PINS` gives you `PIN_<NAME>` and the setup in `pins_init()`. See [GPIO](gpio.md). |
+| `boards/<board>/board.h` | Pins for your wiring: one line in `BOARD_PINS` gives you `PIN_<NAME>`; `pins_init()` sets up the AF ones, and you call `gpio_config()` for LEDs and buttons. See [GPIO](gpio.md). |
 | `app/secure/` | Only for TrustZone builds. |
 
 Include `fw.h` and use the drivers from this reference: [Basics](basics.md) first,

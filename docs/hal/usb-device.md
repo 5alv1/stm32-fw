@@ -94,6 +94,7 @@ int main(void)
 #endif
     pins_init();
     time_init();           /* before usb_init */
+    gpio_config(PIN_BUTTON, GPIO_IN, GPIO_PP, GPIO_PULL_DOWN, GPIO_SPEED_LOW, 0);
     __enable_irq();
     usb_init(&mouse, 2u);  /* 2 is the interrupt priority */
 

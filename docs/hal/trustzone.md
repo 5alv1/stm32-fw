@@ -10,7 +10,8 @@ README before running `./fw provision-tz`.
 | | Secure | Non-secure |
 |---|---|---|
 | `clock_init()` | yes | no |
-| `pins_init()` | pins marked `S` | pins marked `NS` |
+| `pins_init()` | AF pins marked `S` | AF pins marked `NS` |
+| Pin ownership | every pin starts secure | only pins in `BOARD_PINS` as `NS` or in `CFG_TZ_NS_PINS`; others ignore writes |
 | `time_init()` | own tick | own tick |
 | Interrupts | all by default | those in `BOARD_TZ_NS_IRQS` and `CFG_TZ_NS_IRQS` |
 | Libraries | those with `world=secure` in `fw.libs` | the others (the default) |
@@ -104,6 +105,7 @@ status and address.
 | `FW_TZ` | 1 in a TrustZone build, else 0 |
 | `BOARD_TZ_NS_IRQS(X)` | In `board.h`: interrupts handed to the application |
 | `CFG_TZ_NS_IRQS(X)` | In `config.h`: more of them, for this application |
+| `CFG_TZ_NS_PINS(X)` | In `config.h`: pins handed to the application without being in `BOARD_PINS`, e.g. `X(B, 8)`; not configured |
 | `BOARD_TZ_S_PERIPHS(X)` | In `board.h`: peripherals only the secure image may use |
 | `CFG_TZ_S_PERIPHS(X)` | In `config.h`: more of them, for this application |
 | `BOARD_SECURE_LED` | In `board.h`: the pin only the secure image drives |

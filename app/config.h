@@ -46,6 +46,11 @@
  * #define CFG_TZ_NS_IRQS(X) X(TIM3_IRQn) X(EXTI13_IRQn)
  */
 
+/* TrustZone: pins the non-secure image drives that are not in BOARD_PINS. They
+ * are only handed over, not configured: call gpio_config() yourself.
+ * #define CFG_TZ_NS_PINS(X) X(B, 8)
+ */
+
 /* TrustZone: peripherals only the secure image may use, besides the board's
  * BOARD_TZ_S_PERIPHS (include/tz_periph.h). Their pins and interrupts are yours
  * to keep secure too.

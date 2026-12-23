@@ -264,7 +264,7 @@ host-test`): extend it with every driver change.
 - F0 `OSPEEDR` high speed is 11 (10 is not "high"); `CHIP_GPIO_SPEED` maps it.
 - L5 SRAM needs a dummy read after reset before its first use (ES0448 2.2.19).
 - `rtc_wake_after(N)` is N-1..N+1 s with a wake-up timer, up to 1 s early on the
-  F030's alarm; an `OUT` pin is low from `pins_init` until written (ODR resets to 0).
+  F030's alarm; an `OUT` pin is low from its `gpio_config` until written (ODR resets to 0).
 
 ## Verification status
 

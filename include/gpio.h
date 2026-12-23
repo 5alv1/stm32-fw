@@ -8,7 +8,8 @@
  *          name  port pin mode otype pull speed af world
  *
  * That table expands into PIN_LED, PIN_CON_TX constants (below) and into
- * pins_init(), which configures each pin owned by the image being built.
+ * pins_init(), which configures the AF pins owned by the image being built.
+ * IN, OUT and ANALOG pins are only named: call gpio_config() for them.
  * The world column only matters with TrustZone (S = secure, NS = non-secure).
  */
 #ifndef FW_GPIO_H
@@ -29,6 +30,16 @@ typedef uint8_t pin_t; /* (port index << 4) | pin number */
 #define GPIO_PORT_IDX_I 8
 
 #define PIN(port, n) ((pin_t)((GPIO_PORT_IDX_##port << 4) | (n)))
+
+/* TrustZone: pins the non-secure image uses without them being in BOARD_PINS.
+ * With TZEN=1 every pin starts secure, and a non-secure write to one is ignored.
+ * The secure image hands over what is listed here, and configures nothing:
+ * the non-secure code calls gpio_config() itself.
+ *   #define CFG_TZ_NS_PINS(X) X(B, 8) X(D, 3)
+ * (BOARD_PINS entries marked NS are released too, and also configured.) */
+#ifndef CFG_TZ_NS_PINS
+#define CFG_TZ_NS_PINS(X)
+#endif
 
 /* Name a pin that is not in BOARD_PINS:  PIN_DEFINE(SENSOR_EN, B, 5);
  * gives the constant PIN_SENSOR_EN. It only names the pin: configure it with
@@ -72,7 +83,8 @@ static inline void pin_toggle(pin_t p)
 void gpio_config(pin_t p, enum gpio_mode mode, enum gpio_otype otype, enum gpio_pull pull,
                  enum gpio_speed speed, unsigned af);
 
-/* Configure every pin in BOARD_PINS that belongs to this image. */
+/* Configure every AF pin in BOARD_PINS that belongs to this image. Other pins
+ * are left as reset: use gpio_config(). */
 void pins_init(void);
 
 #endif

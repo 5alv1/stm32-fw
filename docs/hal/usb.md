@@ -96,6 +96,7 @@ int main(void)
 #endif
     pins_init();
     time_init();
+    gpio_config(PIN_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
     __enable_irq();
     usb_serial_init(2u);
 

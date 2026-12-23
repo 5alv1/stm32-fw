@@ -8,7 +8,10 @@ int main(void)
 {
     board_early_init();
     clock_init(); /* RCC stays non-secure-accessible, but only we configure it */
-    pins_init();  /* secure-owned pins only (world column = S) */
+    pins_init();  /* secure-owned AF pins only (world column = S) */
+#ifdef BOARD_SECURE_LED
+    gpio_config(BOARD_SECURE_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
+#endif
     tz_init();
     tz_start_nonsecure();
 }

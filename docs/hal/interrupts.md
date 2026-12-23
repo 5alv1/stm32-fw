@@ -22,6 +22,9 @@ static void on_button(unsigned line)
     pin_toggle(PIN_LED);
 }
 
+/* PIN_LED and PIN_BUTTON are not configured by pins_init(): */
+gpio_config(PIN_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
+gpio_config(PIN_BUTTON, GPIO_IN, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
 gpio_irq_enable(PIN_BUTTON, GPIO_EDGE_FALLING, 2u, on_button);
 ```
 

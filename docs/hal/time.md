@@ -63,6 +63,7 @@ supply of port G there).
 correct across the wrap:
 
 ```c
+gpio_config(PIN_LED, GPIO_OUT, GPIO_PP, GPIO_PULL_NONE, GPIO_SPEED_LOW, 0);
 uint32_t last = millis();
 for (;;) {
     if (millis() - last >= 500u) {
