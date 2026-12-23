@@ -8,6 +8,7 @@ are in [Basics](basics.md#useful-macros).
 
 | Page | What is in it |
 |---|---|
+| [Starting a project](getting-started.md) | From a copy of the template to a blinking LED |
 | [Basics](basics.md) | The model behind every driver, types, errors, timeouts |
 | [Clock and time](time.md) | Clock tree, milliseconds, delays |
 | [GPIO](gpio.md) | Pins and the board's pin table |
