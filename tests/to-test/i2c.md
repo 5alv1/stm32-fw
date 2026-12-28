@@ -54,6 +54,7 @@ add `I2C_I2C1_IRQN`, `I2C_I2C1_ER_IRQN` (and the I2C2 ones) to `CFG_TZ_NS_IRQS`.
 | 15 | Target and master on the same controller (blocking `i2c_write` while the address is enabled, a background transfer between two target transactions) | all work; the blocking call returns `FW_ERR_BUSY` only during a target transaction |
 | 16 | Repeat 1, 2, 6, 11, 12 on the L552 with TZEN=1 (non-secure image) and the interrupts in `CFG_TZ_NS_IRQS` | as above; without the list the build must fail (already tested) |
 | 17 | Scope: SCL frequency of the background transfers equals that of the blocking calls | same TIMINGR, so identical |
+| 18 | `i2c_bus_recover`: reset the master in the middle of a long read of 0x00 bytes (SDA held low), then `i2c_init` with the pins | SDA free, STOP on the analyser, the next transfer works; the pins are AF again |
 
 ## Unverified assumptions (check these first if something fails)
 

@@ -162,6 +162,8 @@ int main(void)
 
     i2c_init(I2C_I2C1, 100000u);
     i2c_init(I2C_I2C2, 400000u);
+    i2c_init(I2C_I2C1, 100000u, PIN(B, 6), PIN(B, 7));
+    events += i2c_bus_recover(PIN(B, 6), PIN(B, 7));
     events += i2c_write(I2C1, 0x50, buf, sizeof buf);
     events += i2c_read(I2C1, 0x50, buf, sizeof buf);
     events += i2c_write_read(I2C2, 0x50, buf, 1, buf, sizeof buf);

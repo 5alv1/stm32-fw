@@ -1,6 +1,7 @@
 /* i2c.h - I2C controller (master and target), 7-bit addresses, up to 400 kHz.
  *
  *   i2c_init(I2C_I2C1, 100000u);
+ *   i2c_init(I2C_I2C1, 100000u, PIN_SCL, PIN_SDA);       // frees a stuck bus first
  *   i2c_write_read(I2C1, 0x68, &reg, 1, buf, 6);          // blocking
  *
  * In the background (the transfer ends in the I2C interrupt):
@@ -16,11 +17,26 @@
 #define FW_I2C_H
 
 #include "dma.h"
+#include "gpio.h"
 #include "status.h"
 #include "tz_irq.h"
 #include "tz_periph.h"
 
-#define i2c_init(inst, bus_hz)                                                     \
+/* i2c_init(inst, bus_hz) or i2c_init(inst, bus_hz, scl, sda): with the pins,
+ * i2c_bus_recover() runs first. */
+#define i2c_init(inst, ...) \
+    FW_I2C_INIT_PICK(__VA_ARGS__, FW_I2C_INIT_PINS, FW_I2C_INIT_ONE_PIN, FW_I2C_INIT, ) \
+    (inst, __VA_ARGS__)
+#define FW_I2C_INIT_PICK(a, b, c, name, ...) name
+#define FW_I2C_INIT_ONE_PIN(inst, ...)                                             \
+    FW_STATIC_ASSERT(0, "i2c_init takes both pins (SCL, SDA) or none")
+#define FW_I2C_INIT_PINS(inst, bus_hz, scl, sda)                                   \
+    do {                                                                           \
+        FW_CHECK_NS_PERIPH(inst);                                                  \
+        (void)i2c_bus_recover((scl), (sda)); /* the first transfer reports it */   \
+        FW_I2C_INIT(inst, bus_hz);                                                 \
+    } while (0)
+#define FW_I2C_INIT(inst, bus_hz)                                                  \
     do {                                                                           \
         FW_STATIC_ASSERT((bus_hz) > 0u && (bus_hz) <= 400000u,                     \
                          "I2C bus speed must be 1..400000 Hz");                    \
@@ -135,6 +151,16 @@ void i2c_target_rx(I2C_TypeDef *i2c, void *buf, size_t len);
 void i2c_target_tx(I2C_TypeDef *i2c, const void *data, size_t len);
 /* Bytes dropped or padded since i2c_target_start(). */
 size_t i2c_target_lost(I2C_TypeDef *i2c);
+
+/* Frees a bus that a device holds: after a reset in the middle of a transfer it
+ * can keep SDA low, waiting for clocks. Drives the two pins as open-drain GPIOs
+ * (up to 100 kHz): SCL is clocked until SDA is free, then a STOP is sent. The
+ * pins' mode is put back afterwards (they are left open-drain).
+ *
+ * Configure the pins (AF, OD) before the call. It takes the bus, so not with a
+ * transfer running, nor with another controller using the bus. FW_ERR_TIMEOUT:
+ * SCL or SDA stays low (short, missing pull-up, or a device that wants a reset). */
+enum fw_status i2c_bus_recover(pin_t scl, pin_t sda);
 
 void i2c_setup(I2C_TypeDef *i2c, uint32_t timing);
 enum fw_status i2c_write(I2C_TypeDef *i2c, uint8_t addr, const void *data, size_t len);

@@ -867,6 +867,12 @@ void i2c_setup(I2C_TypeDef *i2c, uint32_t timing)
     (void)i2c, (void)timing;
 }
 
+enum fw_status i2c_bus_recover(pin_t scl, pin_t sda)
+{
+    (void)scl, (void)sda;
+    return stream_left ? FW_OK : FW_ERR_TIMEOUT;
+}
+
 enum fw_status i2c_write(I2C_TypeDef *i2c, uint8_t addr, const void *data, size_t len)
 {
     (void)i2c, (void)addr;

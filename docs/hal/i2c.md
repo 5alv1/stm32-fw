@@ -3,7 +3,7 @@
 Header: `i2c.h`. Controller (master) and target (slave), 7-bit addresses, up to
 400 kHz. Transfers can run in the background, by interrupt or by DMA.
 
-## `i2c_init(stem, bus_hz)`
+## `i2c_init(stem, bus_hz[, scl, sda])`
 
 `bus_hz` is a constant, typically `100000u` or `400000u`. The real bus runs a
 little slower than asked. On every family but F4, the timing allows for SCL and
@@ -12,6 +12,27 @@ at 400 kHz, 300 ns fall).
 
 On the F4, between 88 and 100 kHz the setup time of a repeated START can be
 slightly short (ES0287 2.9.4); use 88 kHz or 400 kHz if a device minds.
+
+## Stuck bus
+
+A reset or a lost connection in the middle of a transfer can leave a device
+holding SDA low: it waits for clocks that never come, and resetting the MCU or
+its I2C block does not help. Pass the pins to `i2c_init` to free the bus first:
+
+```c
+i2c_init(I2C_I2C1, 100000u, PIN_SCL, PIN_SDA);
+```
+
+This calls `i2c_bus_recover(scl, sda)`, which can also be called on its own, for
+example after `FW_ERR_TIMEOUT`. It drives the pins as open-drain GPIOs at up to
+100 kHz, clocks SCL until SDA is free, sends a STOP and puts the pins' mode
+back. Configure the pins (`AF`, `OD`, any pull-up) **before** the call: without a
+pull-up the lines never rise. Don't call it while a transfer runs, or on a bus
+with a second controller.
+
+It returns `FW_OK`, or `FW_ERR_TIMEOUT` if a line stays low (`i2c_init` ignores
+this; the first transfer then fails). A device cut off while being written may
+take the STOP's clock pulse as one data bit, which it discards at the STOP.
 
 ## Transfers
 
